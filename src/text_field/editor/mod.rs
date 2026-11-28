@@ -214,21 +214,36 @@ impl TemporaryFile {
     /// Writes `text` to a new file that only the owner can read and write. The name carries the
     /// process id and a sequence, so two edits never share a file.
     fn create(text: &str) -> io::Result<Self> {
-        let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = env::temp_dir().join(format!(
-            "{}-edit-{}-{sequence}.txt",
-            crate::text_field::editor_app_name(),
-            std::process::id()
-        ));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)?;
+        let (path, mut file) = Self::open_new()?;
         let temporary = Self { path };
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         Ok(temporary)
+    }
+
+    /// Creates the file. A name that exists (a leftover of a killed process with the same id)
+    /// makes the next sequence number try again, up to 16 opens.
+    fn open_new() -> io::Result<(PathBuf, fs::File)> {
+        let mut tries = 0;
+        loop {
+            let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+            let path = env::temp_dir().join(format!(
+                "{}-edit-{}-{sequence}.txt",
+                crate::text_field::editor_app_name(),
+                std::process::id()
+            ));
+            match OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && tries < 15 => {
+                    tries += 1;
+                }
+                opened => return opened.map(|file| (path, file)),
+            }
+        }
     }
 }
 

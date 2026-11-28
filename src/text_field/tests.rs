@@ -699,3 +699,25 @@ fn the_cell_of_a_line_break_or_a_dropped_space_after_a_full_row_takes_the_next_r
     assert_eq!(dropped.rows, ["0123456789", "abc"]);
     assert_eq!(dropped.cursor, (1, 0));
 }
+
+#[test]
+fn from_a_string_changes_carriage_returns_to_line_feeds() {
+    let field = TextField::from("ab\r\ncd\ref");
+    assert_eq!(field.text(), "ab\ncd\nef");
+    assert_eq!(field.cursor(), 8);
+}
+
+#[test]
+fn word_left_does_not_stop_inside_a_cluster() {
+    let mut field = TextField::from("x \u{301}");
+    assert!(field.move_word_left());
+    assert_eq!(field.cursor(), 1);
+}
+
+#[test]
+fn delete_before_does_not_leave_the_cursor_inside_a_cluster() {
+    let mut field = field_at("e\n\u{301}", 2);
+    field.delete_before();
+    assert_eq!(field.text(), "e\u{301}");
+    assert_eq!(field.cursor(), 2);
+}

@@ -142,3 +142,20 @@ fn an_unsynced_write_replaces_the_file_with_its_mode() {
     assert_eq!(mode & 0o777, 0o600);
     assert_eq!(names(&dir.path().join("cache")), ["thumb.bin"]);
 }
+
+#[test]
+fn a_write_through_a_symlink_keeps_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target.txt");
+    let link = dir.path().join("link.txt");
+    fs::write(&target, b"old").unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    write_atomic(&link, b"new", None).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"new");
+}

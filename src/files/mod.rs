@@ -32,6 +32,8 @@ const TEMP_SUFFIX: &str = ".tmp";
 ///
 /// A crash between the create and the rename leaves one temp file beside `path`. Call
 /// `remove_stale_temps` on the folder at the start of the app, so these files do not collect.
+/// If `path` is a symlink, the write goes to the target. The temp file then sits beside the
+/// target, and the sweep of the folder of the link does not remove it.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
     write_atomic_with(path, bytes, mode, DiskSync::Full)
 }
@@ -61,6 +63,9 @@ fn write_atomic_with(
     mode: Option<u32>,
     sync: DiskSync,
 ) -> io::Result<()> {
+    // A symlink keeps its place: the write goes to the target. A missing file keeps `path`.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = resolved.as_path();
     if let Some(parent) = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

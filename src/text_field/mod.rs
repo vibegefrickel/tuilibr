@@ -61,6 +61,7 @@ pub struct TextField {
 
 impl From<String> for TextField {
     fn from(text: String) -> Self {
+        let text = normalize_breaks(&text);
         let cursor = text.chars().count();
         Self {
             text,
@@ -68,6 +69,11 @@ impl From<String> for TextField {
             scroll: 0,
         }
     }
+}
+
+/// Changes `\r\n` and `\r` to `\n`, so that each way into the field gives the same text.
+fn normalize_breaks(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 impl From<&str> for TextField {
@@ -102,8 +108,9 @@ impl TextField {
     /// Replaces the text, for example with the result of the external editor. The cursor goes to
     /// the end.
     pub fn set_text(&mut self, text: String) -> bool {
-        let changed = text != self.text || self.cursor != text.chars().count();
-        *self = Self::from(text);
+        let next = Self::from(text);
+        let changed = next.text != self.text || next.cursor != self.cursor;
+        *self = next;
         changed
     }
 
@@ -123,7 +130,7 @@ impl TextField {
     /// Adds a pasted text at the cursor. Many terminals paste a line break as `\r\n` or `\r`. The
     /// field changes both to `\n`. An empty text changes nothing.
     pub fn insert_text(&mut self, text: &str) -> bool {
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = normalize_breaks(text);
         if text.is_empty() {
             return false;
         }
@@ -152,7 +159,7 @@ impl TextField {
 
     /// Moves the cursor to the start of the word before it, like readline `M-b`.
     pub fn move_word_left(&mut self) -> bool {
-        self.move_to(self.word_start_before())
+        self.move_to(self.cluster_start_at_or_before(self.word_start_before()))
     }
 
     /// Moves the cursor to the end of the word after it, like readline `M-f`.
@@ -400,14 +407,15 @@ impl TextField {
         changed
     }
 
-    /// Deletes the characters from `start` to `end` and puts the cursor at `start`.
+    /// Deletes the characters from `start` to `end` and puts the cursor at the first
+    /// cluster boundary at or after `start`.
     fn delete_range(&mut self, start: usize, end: usize) -> bool {
         if start >= end {
             return false;
         }
         let range = self.byte_index(start)..self.byte_index(end);
         self.text.replace_range(range, "");
-        self.cursor = start;
+        self.cursor = self.cluster_end_at_or_after(start);
         true
     }
 
@@ -485,6 +493,21 @@ impl TextField {
         match graphemes.next_boundary(&self.text, 0) {
             Ok(Some(end)) => index + self.characters_between(byte, end),
             _ => self.character_count(),
+        }
+    }
+
+    /// The cluster boundary at or before `index`, so a move to the left never lands inside one.
+    fn cluster_start_at_or_before(&self, index: usize) -> usize {
+        let Some(byte) = self.checked_byte_index(index) else {
+            return self.character_count();
+        };
+        let mut graphemes = GraphemeCursor::new(byte, self.text.len(), true);
+        if graphemes.is_boundary(&self.text, 0).unwrap_or(true) {
+            return index;
+        }
+        match graphemes.prev_boundary(&self.text, 0) {
+            Ok(Some(start)) => index - self.characters_between(start, byte),
+            _ => 0,
         }
     }
 

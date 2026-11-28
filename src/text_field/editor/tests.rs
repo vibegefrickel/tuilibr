@@ -271,3 +271,35 @@ fn edit_field_gives_the_editor_the_text_and_multi_line_unchanged() {
         assert_eq!(seen, Some(("Grüße\naus Köln".to_owned(), multi_line)));
     }
 }
+
+#[test]
+fn a_leftover_file_with_the_same_name_makes_the_next_sequence_number_run() {
+    use std::sync::atomic::Ordering;
+
+    use super::{FILE_SEQUENCE, TemporaryFile};
+
+    // Other tests share the sequence, so the leftovers cover a block of numbers.
+    let first = FILE_SEQUENCE.load(Ordering::Relaxed);
+    let leftovers: Vec<_> = (first..first + 4)
+        .map(|sequence| {
+            let path = std::env::temp_dir().join(format!(
+                "{}-edit-{}-{sequence}.txt",
+                crate::text_field::editor_app_name(),
+                std::process::id()
+            ));
+            fs::write(&path, "left").unwrap();
+            path
+        })
+        .collect();
+    let created = TemporaryFile::create("new");
+    let path = created
+        .as_ref()
+        .map(|file| file.path.clone())
+        .map_err(io::Error::kind);
+    drop(created);
+    for leftover in &leftovers {
+        fs::remove_file(leftover).unwrap();
+    }
+    let path = path.unwrap();
+    assert!(!leftovers.contains(&path));
+}
