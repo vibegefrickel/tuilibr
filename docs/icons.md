@@ -53,8 +53,8 @@ fn glyph(&mut self, shade: Shade) -> Option<Glyph> { None }
 
 The module is top-level, not a part of `pictures`. The table and the glyphs need `std` and
 `ratatui` only, so an app without `pictures` can show `Icon::glyph()`. The render imports
-`crate::pictures`, and the picture module refers to no other module of the crate.
-`docs/pictures.md` holds that rule.
+`crate::pictures`. The picture module uses no other module of the crate apart from the std-only
+plumbing and the marks of a synchronized update. `docs/pictures.md` holds that rule.
 
 ## The icon list
 
