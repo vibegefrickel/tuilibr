@@ -35,18 +35,20 @@ fn matching_thumbnails(
     (thumbnails, Some(items))
 }
 
-/// The smallest thumbnail that covers the fitted primary image.
+/// The smallest thumbnail that covers the fitted primary image, and the boxes that the check
+/// read.
 pub(super) fn usable_thumbnail(
     path: &Path,
     primary: &libheif_rs::ImageHandle,
     target: (u32, u32),
-) -> Option<libheif_rs::ImageHandle> {
+) -> (Option<libheif_rs::ImageHandle>, Option<HeifItems>) {
     let primary_size = (primary.width(), primary.height());
-    matching_thumbnails(path, primary)
-        .0
+    let (thumbnails, items) = matching_thumbnails(path, primary);
+    let thumbnail = thumbnails
         .into_iter()
         .filter(|thumb| thumbnail_is_usable((thumb.width(), thumb.height()), primary_size, target))
-        .min_by_key(|thumb| u64::from(thumb.width()) * u64::from(thumb.height()))
+        .min_by_key(|thumb| u64::from(thumb.width()) * u64::from(thumb.height()));
+    (thumbnail, items)
 }
 
 /// The largest thumbnail with the shape and transform of the primary image, and the boxes that

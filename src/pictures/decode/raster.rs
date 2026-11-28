@@ -5,7 +5,6 @@ use super::turbo::{decode_jpeg_turbo, is_jpeg};
 use crate::pictures::decode;
 use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::{self, SourceColor};
-#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos")))]
 use exif::{In, Tag};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
@@ -26,9 +25,16 @@ pub fn decode_jpeg_bytes(
     }
     #[cfg(not(feature = "turbo"))]
     let _ = target;
+    decode_bytes_with_image(data, container_orientation)
+}
+
+/// The `image` fallback of `decode_jpeg_bytes`, with the JPEG color tags of the turbo path.
+#[cfg(all(feature = "sips", target_os = "macos"))]
+fn decode_bytes_with_image(data: &[u8], container_orientation: Option<u8>) -> io::Result<Decoded> {
     let reader = ImageReader::new(io::Cursor::new(data))
         .with_guessed_format()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let jpeg = reader.format() == Some(ImageFormat::Jpeg);
     let mut decoder = reader
         .into_decoder()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -36,7 +42,14 @@ pub fn decode_jpeg_bytes(
         Some(orientation) => orientation,
         None => decoder.orientation().unwrap_or(Orientation::NoTransforms),
     };
-    let color = icc_color(&mut decoder);
+    let color = if jpeg {
+        color::jpeg_color(data)
+    } else {
+        icc_color(&mut decoder)
+    };
+    image::Limits::default()
+        .reserve(decoder.total_bytes())
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut image = DynamicImage::from_decoder(decoder)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     image.apply_orientation(orientation);
@@ -48,15 +61,58 @@ pub fn decode_jpeg_bytes(
     })
 }
 
-/// The stored size from the header. `open` takes the format from the extension first, because
-/// TGA has no magic bytes.
+/// The shown size from the header, after the EXIF orientation. `open` takes the format from the
+/// extension first, because TGA has no magic bytes.
 pub fn header_dimensions(path: &Path) -> Option<(u32, u32)> {
-    ImageReader::open(path)
-        .ok()?
-        .with_guessed_format()
-        .ok()?
-        .into_dimensions()
-        .ok()
+    if let Some(size) = std::fs::File::open(path).ok().and_then(jpeg_head_size) {
+        return Some(size);
+    }
+    let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    // A broken EXIF block keeps the stored size.
+    let turned = decoder.orientation().is_ok_and(turns_quarter);
+    Some(if turned {
+        (height, width)
+    } else {
+        (width, height)
+    })
+}
+
+/// The JPEG decoder of `image` reads the whole file. The SOF and the EXIF block of a camera JPEG
+/// come within the first 256 KB.
+const JPEG_HEAD_BYTES: u64 = 256 * 1024;
+
+/// The shown size of a JPEG from its first `JPEG_HEAD_BYTES`. `None` for other data, for a
+/// lossless or arithmetic JPEG and for a SOF after the head: the `image` path reads these.
+fn jpeg_head_size(mut reader: impl io::Read) -> Option<(u32, u32)> {
+    use io::Read;
+    let mut head = vec![0; 3];
+    reader.read_exact(&mut head).ok()?;
+    if head != [0xFF, 0xD8, 0xFF] {
+        return None;
+    }
+    reader.take(JPEG_HEAD_BYTES).read_to_end(&mut head).ok()?;
+    let (width, height) = color::jpeg_size(&head)?;
+    let turned = orientation_from_bytes(&head)
+        .and_then(Orientation::from_exif)
+        .is_some_and(turns_quarter);
+    Some(if turned {
+        (height, width)
+    } else {
+        (width, height)
+    })
+}
+
+/// The orientations that turn the picture by a quarter and swap its sides.
+pub(super) const fn turns_quarter(orientation: Orientation) -> bool {
+    matches!(
+        orientation,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    )
 }
 
 pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
@@ -171,7 +227,6 @@ fn icc_color(decoder: &mut impl ImageDecoder) -> SourceColor {
 }
 
 /// The orientation (1 to 8) of JPEG bytes in memory. libjpeg-turbo ignores it.
-#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos")))]
 pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
     let exif = exif::Reader::new()
         .read_from_container(&mut io::Cursor::new(data))
@@ -183,7 +238,7 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{add_file_color, decode_raster, decode_upright};
+    use super::{JPEG_HEAD_BYTES, add_file_color, decode_raster, decode_upright, jpeg_head_size};
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
     use image::{ImageFormat, ImageReader};
@@ -282,5 +337,49 @@ mod tests {
             "the container wins"
         );
         decode_jpeg_bytes(b"no image", None, None).unwrap_err();
+    }
+
+    #[cfg(all(feature = "sips", target_os = "macos"))]
+    #[test]
+    fn jpeg_bytes_with_huge_header_size_fail() {
+        use super::decode_bytes_with_image;
+        let mut jpeg = jpeg_with_color_space(1, "R98");
+        let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
+        // 65500 x 65500 pixels.
+        jpeg[sof + 5..sof + 9].copy_from_slice(&[0xFF, 0xDC, 0xFF, 0xDC]);
+        let error = decode_bytes_with_image(&jpeg, None).unwrap_err();
+        assert!(
+            error.to_string().to_lowercase().contains("limit"),
+            "{error}"
+        );
+    }
+
+    #[cfg(all(feature = "sips", target_os = "macos"))]
+    #[test]
+    fn jpeg_bytes_read_the_adobe_rgb_mark() {
+        use super::decode_bytes_with_image;
+        let adobe = jpeg_with_color_space(0xFFFF, "R03");
+        let decoded = decode_bytes_with_image(&adobe, None).unwrap();
+        assert_eq!(decoded.color, SourceColor::AdobeRgb);
+    }
+
+    /// A reader that fails when the read goes past the head.
+    struct PastTheHead;
+
+    impl std::io::Read for PastTheHead {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("the read goes past the JPEG head"))
+        }
+    }
+
+    #[test]
+    fn jpeg_size_reads_only_the_head() {
+        let jpeg = jpeg_with_color_space(1, "R98");
+        let mut head = jpeg[..jpeg.windows(2).position(|m| m == [0xFF, 0xDA]).unwrap()].to_vec();
+        head.resize(usize::try_from(JPEG_HEAD_BYTES).unwrap() + 3, 0);
+        let reader = std::io::Read::chain(std::io::Cursor::new(head), PastTheHead);
+        assert_eq!(jpeg_head_size(reader), Some((8, 8)));
+        let png = std::fs::read(fixture("png/orientation-6.png")).unwrap();
+        assert_eq!(jpeg_head_size(&png[..]), None, "the image path reads a PNG");
     }
 }

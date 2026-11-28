@@ -7,19 +7,18 @@
 //! copies the rendered grids on all cores (`render_samples`).
 
 use crate::pictures::decode::Decoded;
-use crate::pictures::decode::color::{ColorTarget, SourceColor};
+use crate::pictures::decode::color::{ColorTarget, SourceColor, is_hdr_profile};
 use crate::pictures::decode::hdr;
 use image::{DynamicImage, GrayAlphaImage, GrayImage, ImageBuffer, RgbImage, RgbaImage};
 use jxl_oxide::color::{ColourEncoding, Primaries, TransferFunction, WhitePoint};
 use jxl_oxide::image::BitDepth;
 use jxl_oxide::{
     AlignedGrid, AllocTracker, AuxBoxData, EnumColourEncoding, ExtraChannel, FrameBufferSample,
-    JxlImage, Moxcms, PixelFormat, Render, RenderingIntent,
+    InitializeResult, JxlImage, Moxcms, PixelFormat, Render, RenderingIntent,
 };
 use jxl_render::ImageBuffer as Grid;
 use moxcms::{
-    CmsError, ColorProfile, Layout, TransferCharacteristics, Transform8BitExecutor,
-    Transform16BitExecutor, TransformOptions,
+    CmsError, ColorProfile, Layout, Transform8BitExecutor, Transform16BitExecutor, TransformOptions,
 };
 use rayon::prelude::*;
 use std::io;
@@ -283,13 +282,7 @@ impl IccToTarget {
         let profile = ColorProfile::new_from_slice(image.original_icc()?).ok()?;
         // moxcms does not tone-map. An RGB file with such a profile takes `HdrSignal` first.
         // jxl-oxide 0.12 does not tone-map gray or XYB with such a profile either.
-        let hdr = profile.cicp.as_ref().is_some_and(|cicp| {
-            matches!(
-                cicp.transfer_characteristics,
-                TransferCharacteristics::Smpte2084 | TransferCharacteristics::Hlg
-            )
-        });
-        if hdr {
+        if is_hdr_profile(&profile) {
             return None;
         }
         let options = TransformOptions {
@@ -710,10 +703,23 @@ fn time_copy<S: Sample + PartialEq>(image: &JxlImage, times: &mut CopyTimes) {
     assert!(copied.data == streamed, "the samples differ");
 }
 
-/// The upright size from the header.
+/// The upright size from the header. The read stops when the headers are complete.
 pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
-    let image = open(path).ok()?;
-    Some((image.width(), image.height()))
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut uninit = JxlImage::builder().build_uninit();
+    let mut chunk = vec![0; 16 * 1024];
+    loop {
+        let read = file.read(&mut chunk).ok()?;
+        if read == 0 {
+            return None;
+        }
+        uninit.feed_bytes(chunk.get(..read)?).ok()?;
+        match uninit.try_init().ok()? {
+            InitializeResult::Initialized(image) => return Some((image.width(), image.height())),
+            InitializeResult::NeedMoreData(more) => uninit = more,
+        }
+    }
 }
 
 /// The TIFF bytes of the Exif box.

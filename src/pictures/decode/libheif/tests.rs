@@ -298,6 +298,7 @@ fn heic_thumbnail_from_env() {
     let ctx = HeifContext::read_from_file(path.to_str().unwrap()).unwrap();
     let primary = ctx.primary_image_handle().unwrap();
     let thumbnail = usable_thumbnail(path, &primary, (160, 160))
+        .0
         .expect("an embedded thumbnail of at least 160x160");
     let shape = |w: u32, h: u32| w >= h;
     assert_eq!(

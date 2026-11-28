@@ -152,13 +152,7 @@ fn source_profile(source: &SourceColor) -> Option<ColorProfile> {
             chromaticities,
         } => png_profile(*gamma, chromaticities.as_ref()),
     };
-    let hdr = profile.cicp.as_ref().is_some_and(|cicp| {
-        matches!(
-            cicp.transfer_characteristics,
-            TransferCharacteristics::Smpte2084 | TransferCharacteristics::Hlg
-        )
-    });
-    (!hdr).then_some(profile)
+    (!super::is_hdr_profile(&profile)).then_some(profile)
 }
 
 /// The SDR video curves (BT.709, BT.601, BT.2020) decode with the sRGB curve. A still with

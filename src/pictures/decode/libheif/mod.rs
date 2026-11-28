@@ -63,13 +63,16 @@ pub(super) fn decode_with_libheif(
     let primary = ctx.primary_image_handle().map_err(invalid)?;
     let primary_color = source_color(&primary);
     // An embedded thumbnail (iPhone: 320x240) saves the decode of the full frame.
-    let handle = target
+    let (thumbnail, items) = target
         .filter(|_| embedded == EmbeddedThumbnail::Allow)
-        .and_then(|target| usable_thumbnail(path, &primary, target))
-        .unwrap_or(primary);
+        .map_or((None, None), |target| {
+            usable_thumbnail(path, &primary, target)
+        });
+    let handle = thumbnail.unwrap_or(primary);
     let color = thumbnail_color(&handle, primary_color);
     if hdr::is_hdr(&color) && handle.luma_bits_per_pixel() > 8 {
-        return decode_deep(path, &handle, target, color);
+        let peak = primary_peak(path, items);
+        return decode_deep(&handle, target, color, peak);
     }
     let layout = decode_layout(&handle, target);
     let chroma = if layout == Layout::Rgb {
@@ -86,7 +89,7 @@ pub(super) fn decode_with_libheif(
         heif_image_to_rgba(&image, target, layout).map(DynamicImage::ImageRgba8)?
     };
     let peak = hdr::is_pq(&color)
-        .then(|| HeifItems::read(path).and_then(|items| items.primary_peak()))
+        .then(|| primary_peak(path, items))
         .flatten();
     Ok(Decoded {
         image,
@@ -96,13 +99,19 @@ pub(super) fn decode_with_libheif(
     })
 }
 
-/// Decode a deep HDR image as 16-bit RGB for the tone map of `Decoded`, with the HDR10 peak of
+/// The HDR10 peak of the primary image. `items` holds the boxes of the thumbnail check, so the
+/// `meta` box is parsed once.
+fn primary_peak(path: &Path, items: Option<HeifItems>) -> Option<f64> {
+    items.or_else(|| HeifItems::read(path))?.primary_peak()
+}
+
+/// Decode a deep HDR image as 16-bit RGB for the tone map of `Decoded`, with the HDR10 `peak` of
 /// its boxes. The samples scale to the full 16-bit range.
 fn decode_deep(
-    path: &Path,
     handle: &libheif_rs::ImageHandle,
     target: Option<(u32, u32)>,
     color: SourceColor,
+    peak: Option<f64>,
 ) -> io::Result<Decoded> {
     use libheif_rs::{ColorSpace, LibHeif, RgbChroma};
 
@@ -136,7 +145,7 @@ fn decode_deep(
         image,
         color,
         opaque: !alpha,
-        peak: HeifItems::read(path).and_then(|items| items.primary_peak()),
+        peak,
     })
 }
 

@@ -1,15 +1,14 @@
 //! The shapes of the pictures: the box copies of a place (`copies`, `corners`) and the shape of the
 //! photos in a folder, from the file headers.
 //!
-//! A folder of portraits gets narrow cells, a folder of landscapes wide ones. A header read costs a
-//! fraction of a millisecond. A file without a cheap header (PDF, video) counts as 3:2.
+//! A folder of portraits gets narrow cells, a folder of landscapes wide ones. A header read decodes
+//! no pixels. A JPEG read stops after the first 256 KB, the other decoders stop after the headers.
+//! A file without a cheap header (PDF, video) counts as 3:2.
 
 pub mod copies;
 pub mod corners;
 
 use crate::pictures::decode::Route;
-use std::fs::File;
-use std::io::BufReader;
 use std::path::Path;
 
 /// The width over the height of a photo of unknown size: 3:2.
@@ -69,14 +68,7 @@ pub fn shown_size(path: &Path) -> Option<(u32, u32)> {
         return crate::pictures::decode::heif_boxes::HeifItems::read(path)?.primary_size();
     }
     match Route::for_path(path) {
-        Route::Raster => {
-            let (width, height) = crate::pictures::decode::raster::header_dimensions(path)?;
-            if exif_swaps_axes(path) {
-                Some((height, width))
-            } else {
-                Some((width, height))
-            }
-        }
+        Route::Raster => crate::pictures::decode::raster::header_dimensions(path),
         #[cfg(feature = "jxl")]
         Route::Jxl => crate::pictures::decode::jxl::dimensions(path),
         // The embedded JPEG of a RAW or PSD file has the shape of the photo. PDF and SVG count as
@@ -86,21 +78,6 @@ pub fn shown_size(path: &Path) -> Option<(u32, u32)> {
             crate::pictures::decode::embedded_jpeg::find(path).map(|jpeg| jpeg.shown_size())
         }
     }
-}
-
-/// The EXIF orientations 5 to 8 turn the picture by a quarter.
-fn exif_swaps_axes(path: &Path) -> bool {
-    let Ok(file) = File::open(path) else {
-        return false;
-    };
-    exif::Reader::new()
-        .read_from_container(&mut BufReader::new(file))
-        .ok()
-        .and_then(|exif| {
-            let field = exif.get_field(exif::Tag::Orientation, exif::In::PRIMARY)?;
-            field.value.get_uint(0)
-        })
-        .is_some_and(|orientation| (5..=8).contains(&orientation))
 }
 
 #[cfg(test)]
@@ -191,6 +168,9 @@ mod tests {
 
         assert_eq!(aspect_of(&turned), Some(0.75));
         assert_eq!(aspect_of(&upright), Some(4.0 / 3.0));
+        let shown = crate::pictures::decode::dimensions;
+        assert_eq!(shown(&turned), Some((30, 40)), "the info panel size");
+        assert_eq!(shown(&upright), Some((40, 30)));
     }
 
     #[test]

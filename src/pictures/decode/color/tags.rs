@@ -10,25 +10,12 @@ use std::path::Path;
 /// `cICP`, then `iCCP` (read by `image`), then `sRGB`, then `gAMA` and `cHRM`. `None` when
 /// none is present or `iCCP` decides.
 pub fn png_color(path: &Path) -> Option<SourceColor> {
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut signature = [0; 8];
-    file.read_exact(&mut signature).ok()?;
     let (mut icc, mut srgb, mut gamma, mut chromaticities) = (false, false, None, None);
-    let mut header = [0; 8];
-    while file.read_exact(&mut header).is_ok() {
-        let [l0, l1, l2, l3, k0, k1, k2, k3] = header;
-        let length = u32::from_be_bytes([l0, l1, l2, l3]);
-        let kind = [k0, k1, k2, k3];
-        if matches!(&kind, b"IDAT" | b"IEND") {
-            break;
-        }
-        if !matches!(&kind, b"cICP" | b"sRGB" | b"gAMA" | b"cHRM") || length > 32 {
-            icc |= &kind == b"iCCP";
-            file.seek_relative(i64::from(length) + 4).ok()?;
-            continue;
-        }
-        let mut body = vec![0; length as usize + 4];
-        file.read_exact(&mut body).ok()?;
+    let wanted = |kind: &[u8; 4], length: u32| {
+        matches!(kind, b"cICP" | b"sRGB" | b"gAMA" | b"cHRM") && length <= 32
+    };
+    for chunk in png_chunks(path, wanted)? {
+        let (kind, body) = chunk?;
         let values: Vec<u32> = body
             .as_chunks::<4>()
             .0
@@ -36,6 +23,7 @@ pub fn png_color(path: &Path) -> Option<SourceColor> {
             .map(|&value| u32::from_be_bytes(value))
             .collect();
         match &kind {
+            _ if body.is_empty() => icc |= &kind == b"iCCP",
             b"cICP" => {
                 return Some(SourceColor::Cicp {
                     primaries: *body.first()?,
@@ -44,7 +32,13 @@ pub fn png_color(path: &Path) -> Option<SourceColor> {
             }
             b"sRGB" => srgb = true,
             b"gAMA" => gamma = values.first().copied(),
-            _ => chromaticities = values.get(..8).and_then(|v| v.try_into().ok()),
+            // libpng rejects a chromaticity with a y of 0: the conversion divides by it.
+            _ => {
+                chromaticities = values
+                    .get(..8)
+                    .and_then(|v| <[u32; 8]>::try_from(v).ok())
+                    .filter(|v| v.iter().skip(1).step_by(2).all(|&y| y > 0));
+            }
         }
     }
     if icc {
@@ -64,40 +58,60 @@ pub fn png_color(path: &Path) -> Option<SourceColor> {
 /// Both store 0.0001 cd/m² units (PNG third edition, W3C Recommendation, tables 19 and 20). Older
 /// drafts and encoders spell the names `cLLi` and `mDCv`, so both spellings count.
 pub fn png_peak(path: &Path) -> Option<f64> {
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut signature = [0; 8];
-    file.read_exact(&mut signature).ok()?;
     let (mut max_content, mut mastering_max) = (None, None);
-    let mut header = [0; 8];
-    while file.read_exact(&mut header).is_ok() {
-        let [l0, l1, l2, l3, k0, k1, k2, k3] = header;
-        let length = u32::from_be_bytes([l0, l1, l2, l3]);
-        let kind = [k0, k1, k2, k3];
-        if matches!(&kind, b"IDAT" | b"IEND") {
-            break;
-        }
-        let wanted = match &kind {
-            b"cLLI" | b"cLLi" => 8,
-            b"mDCV" | b"mDCv" => 24,
-            _ => 0,
-        };
-        if wanted == 0 || length != wanted {
-            file.seek_relative(i64::from(length) + 4).ok()?;
-            continue;
-        }
-        let mut body = vec![0; length as usize + 4];
-        file.read_exact(&mut body).ok()?;
+    let wanted = |kind: &[u8; 4], length: u32| match kind {
+        b"cLLI" | b"cLLi" => length == 8,
+        b"mDCV" | b"mDCv" => length == 24,
+        _ => false,
+    };
+    for chunk in png_chunks(path, wanted)? {
+        let (kind, body) = chunk?;
         let units = |at: usize| {
             let bytes = body.get(at..at + 4)?.try_into().ok()?;
             Some(f64::from(u32::from_be_bytes(bytes)) / 10_000.0)
         };
-        if wanted == 8 {
-            max_content = units(0);
-        } else {
-            mastering_max = units(16);
+        match &kind {
+            _ if body.is_empty() => {}
+            b"cLLI" | b"cLLi" => max_content = units(0),
+            _ => mastering_max = units(16),
         }
     }
     super::hdr::hdr10_peak(max_content, mastering_max)
+}
+
+/// The chunks of a PNG before `IDAT`, as `(kind, body)`. The body holds the data and the CRC. The
+/// body is empty when `wanted(kind, length)` is false. A read error yields one `None` and ends
+/// the walk.
+fn png_chunks(
+    path: &Path,
+    wanted: impl Fn(&[u8; 4], u32) -> bool,
+) -> Option<impl Iterator<Item = Option<([u8; 4], Vec<u8>)>>> {
+    let mut file = BufReader::new(File::open(path).ok()?);
+    let mut signature = [0; 8];
+    file.read_exact(&mut signature).ok()?;
+    let mut failed = false;
+    Some(std::iter::from_fn(move || {
+        if failed {
+            return None;
+        }
+        let mut header = [0; 8];
+        file.read_exact(&mut header).ok()?;
+        let [l0, l1, l2, l3, k0, k1, k2, k3] = header;
+        let length = u32::from_be_bytes([l0, l1, l2, l3]);
+        let kind = [k0, k1, k2, k3];
+        if matches!(&kind, b"IDAT" | b"IEND") {
+            return None;
+        }
+        let body = if wanted(&kind, length) {
+            let mut body = vec![0; length as usize + 4];
+            file.read_exact(&mut body).ok().map(|()| body)
+        } else {
+            let skipped = file.seek_relative(i64::from(length) + 4);
+            skipped.ok().map(|()| Vec::new())
+        };
+        failed = body.is_none();
+        Some(body.map(|body| (kind, body)))
+    }))
 }
 
 const MAX_ICC_BYTES: u32 = 16 * 1024 * 1024;
@@ -227,6 +241,24 @@ mod tests {
         };
         assert_eq!(gamma, Some(45_455));
         assert_eq!(chromaticities.map(|c| c[2]), Some(68_000), "red x");
+    }
+
+    #[test]
+    fn png_chromaticity_with_zero_y_is_dropped() {
+        let mut data = std::fs::read(fixture("color/p3-chrm.png")).unwrap();
+        let at = data.windows(4).position(|kind| kind == b"cHRM").unwrap();
+        // The green y: the sixth value of the body.
+        data[at + 4 + 20..at + 4 + 24].fill(0);
+        let dir = test_dir();
+        let path = dir.path().join("broken-chrm.png");
+        std::fs::write(&path, data).unwrap();
+        assert_eq!(
+            png_color(&path),
+            Some(SourceColor::PngGamma {
+                gamma: Some(45_455),
+                chromaticities: None
+            })
+        );
     }
 
     #[test]

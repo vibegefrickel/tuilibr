@@ -572,4 +572,45 @@ mod tests {
             "8x4, turned by 90 degrees"
         );
     }
+
+    /// Version 1 of `pitm`, `iref` and `ipma` has 32-bit item ids. The `ipma` flag 1 gives 15-bit
+    /// property indices.
+    #[test]
+    fn version_1_boxes_take_32_bit_ids_and_wide_indices() {
+        let full_v1 = |kind: [u8; 4], body: &[u8]| bx(kind, &[&[1, 0, 0, 0], body].concat());
+        let (primary, thumbnail) = (0x0001_0001_u32, 0x0001_0002_u32);
+        // 128 boxes come first, so the `ispe` is property 129.
+        let mut ipco = vec![bx(*b"free", &[]); 128];
+        ipco.push(full(*b"ispe", &[0, 0, 0, 40, 0, 0, 0, 30]));
+        let mut ipma = vec![1, 0, 0, 1, 0, 0, 0, 2];
+        for item in [primary, thumbnail] {
+            ipma.extend(item.to_be_bytes());
+            // One essential property: index 129 with the top bit.
+            ipma.extend([1, 0x80, 0x81]);
+        }
+        let thmb = bx(
+            *b"thmb",
+            &[
+                &thumbnail.to_be_bytes()[..],
+                &[0, 1],
+                &primary.to_be_bytes(),
+            ]
+            .concat(),
+        );
+        let iprp = bx(
+            *b"iprp",
+            &[bx(*b"ipco", &ipco.concat()), bx(*b"ipma", &ipma)].concat(),
+        );
+        let data = [
+            vec![0, 0, 0, 0],
+            full(*b"hdlr", b"pict"),
+            full_v1(*b"pitm", &primary.to_be_bytes()),
+            full_v1(*b"iref", &thmb),
+            iprp,
+        ]
+        .concat();
+        let items = HeifItems::parse_meta(&data).unwrap();
+        assert_eq!(items.primary_size(), Some((40, 30)));
+        assert!(items.thumbnail_matches_primary(thumbnail));
+    }
 }

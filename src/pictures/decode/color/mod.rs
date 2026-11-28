@@ -8,9 +8,10 @@ mod jpeg;
 mod tags;
 mod transform;
 
-pub use jpeg::exif_marks_adobe_rgb;
-#[cfg(any(feature = "turbo", test))]
+#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 pub use jpeg::jpeg_color;
+pub use jpeg::{exif_marks_adobe_rgb, jpeg_size};
+
 #[cfg(test)]
 pub use jpeg::tests::jpeg_with_color_space;
 pub use tags::{png_color, png_peak, tiff_icc_profile};
@@ -180,6 +181,17 @@ fn convert_pixels(
         reason = "a failed chunk keeps its source values"
     )]
     let _ = result;
+}
+
+/// A PQ or HLG `cicp` tag in a profile. `moxcms` does not tone-map, so `decode::hdr` maps such a
+/// source.
+pub(crate) fn is_hdr_profile(profile: &ColorProfile) -> bool {
+    profile.cicp.as_ref().is_some_and(|cicp| {
+        matches!(
+            cicp.transfer_characteristics,
+            moxcms::TransferCharacteristics::Smpte2084 | moxcms::TransferCharacteristics::Hlg
+        )
+    })
 }
 
 /// A `moxcms` transform or the HDR tone map, for the tests and the bench.

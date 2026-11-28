@@ -3,6 +3,7 @@
 use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::jpeg_color;
 use crate::pictures::decode::extensions;
+use crate::pictures::decode::raster::turns_quarter;
 use crate::pictures::resize::{rgb_resize_is_fastest, scaled_down_size};
 use image::metadata::Orientation;
 use image::{DynamicImage, RgbImage, RgbaImage};
@@ -114,8 +115,13 @@ fn decompress(
         turbojpeg::PixelFormat::RGBA
     };
     let pitch = scaled.width * format.size();
+    let bytes = scaled.height.saturating_mul(pitch);
+    // The header sets the size: a small file can claim 65500 x 65500 pixels.
+    image::Limits::default()
+        .reserve(u64::try_from(bytes).unwrap_or(u64::MAX))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut image = turbojpeg::Image {
-        pixels: vec![0u8; scaled.height * pitch],
+        pixels: vec![0u8; bytes],
         width: scaled.width,
         pitch,
         height: scaled.height,
@@ -137,12 +143,7 @@ fn decompress(
 /// picture.
 const fn turned_target(target: (u32, u32), orientation: Option<Orientation>) -> (u32, u32) {
     match orientation {
-        Some(
-            Orientation::Rotate90
-            | Orientation::Rotate270
-            | Orientation::Rotate90FlipH
-            | Orientation::Rotate270FlipH,
-        ) => (target.1, target.0),
+        Some(orientation) if turns_quarter(orientation) => (target.1, target.0),
         _ => target,
     }
 }
@@ -237,5 +238,18 @@ mod tests {
         assert!(w >= 150 && h >= 200, "{w}x{h}");
         assert!(h > w, "turned upright: {w}x{h}");
         assert!(w < 300, "scaled down: {w}x{h}");
+    }
+
+    #[test]
+    fn huge_header_size_fails_before_the_allocation() {
+        let mut jpeg = crate::pictures::decode::color::jpeg_with_color_space(1, "R98");
+        let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
+        // 65500 x 65500 pixels: 17 GB of RGBA.
+        jpeg[sof + 5..sof + 9].copy_from_slice(&[0xFF, 0xDC, 0xFF, 0xDC]);
+        let error = decode_jpeg_turbo_bytes(&jpeg, None, None).unwrap_err();
+        assert!(
+            error.to_string().to_lowercase().contains("limit"),
+            "{error}"
+        );
     }
 }

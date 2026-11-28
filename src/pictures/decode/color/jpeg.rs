@@ -1,11 +1,11 @@
 //! The color of a JPEG file: its marker segments, its ICC profile and the Adobe RGB mark.
 
-#[cfg(any(feature = "turbo", test))]
+#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 use super::SourceColor;
 
 /// The ICC profile, else Adobe RGB by the EXIF mark, else sRGB. Cameras in the Adobe RGB mode
 /// often write only the EXIF mark.
-#[cfg(any(feature = "turbo", test))]
+#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 pub fn jpeg_color(data: &[u8]) -> SourceColor {
     if let Some(icc) = jpeg_icc_profile(data) {
         return SourceColor::icc(icc);
@@ -38,28 +38,63 @@ pub fn exif_marks_adobe_rgb(data: &[u8]) -> bool {
     uncalibrated && option_file
 }
 
-/// The segments before the entropy-coded data, as `(marker, payload)`. A cut segment yields one
-/// `None` and ends the walk.
+/// The segments before the entropy-coded data, as `(marker, payload)`. The walk skips the 0xFF
+/// fill bytes and the markers without a length. A cut segment yields one `None` and ends the walk.
 fn jpeg_segments(data: &[u8]) -> impl Iterator<Item = Option<(u8, &[u8])>> {
-    let mut pos = 2;
+    let mut pos = if data.starts_with(&[0xFF, 0xD8]) {
+        2
+    } else {
+        data.len()
+    };
     let mut done = false;
     std::iter::from_fn(move || {
         if done {
             return None;
         }
-        let &[0xFF, marker, length_high, length_low, ..] = data.get(pos..)? else {
+        let marker = loop {
+            let &[0xFF, marker, ..] = data.get(pos..)? else {
+                return None;
+            };
+            match marker {
+                0xFF => pos += 1,
+                0x01 | 0xD0..=0xD8 => pos += 2,
+                // SOS starts the entropy-coded data, EOI ends the file.
+                0xDA | 0xD9 => return None,
+                _ => break marker,
+            }
+        };
+        let &[length_high, length_low] = data.get(pos + 2..pos + 4)? else {
             return None;
         };
-        // SOS starts the entropy-coded data, EOI ends the file.
-        if matches!(marker, 0xDA | 0xD9) {
-            return None;
-        }
         let length = usize::from(u16::from_be_bytes([length_high, length_low]));
         let segment = data.get(pos + 4..pos + 2 + length);
         done = segment.is_none();
         pos += 2 + length;
         Some(segment.map(|segment| (marker, segment)))
     })
+}
+
+/// The SOF size of JPEG bytes, without a decode. `None` for no JPEG, for a lossless JPEG (SOF3, the sensor data of a DNG or CR2) and for an
+/// arithmetic one.
+pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
+    for segment in jpeg_segments(data) {
+        let (marker, payload) = segment?;
+        match marker {
+            // The payload of a SOF: the precision, the height, the width.
+            0xC0..=0xC2 => {
+                let &[_, height_high, height_low, width_high, width_low, ..] = payload else {
+                    return None;
+                };
+                let height = u32::from(u16::from_be_bytes([height_high, height_low]));
+                let width = u32::from(u16::from_be_bytes([width_high, width_low]));
+                return (width > 0 && height > 0).then_some((width, height));
+            }
+            // The other SOF markers: lossless, hierarchical, arithmetic.
+            0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The TIFF data of the first `Exif` APP1 segment.
@@ -77,7 +112,7 @@ fn jpeg_exif_payload(data: &[u8]) -> Option<&[u8]> {
 
 /// The `ICC_PROFILE` APP2 segments in sequence order. A profile above 64 KB spans several.
 /// `None` when a segment is missing.
-#[cfg(any(feature = "turbo", test))]
+#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 pub(crate) fn jpeg_icc_profile(data: &[u8]) -> Option<Vec<u8>> {
     const SIGNATURE: &[u8] = b"ICC_PROFILE\0";
     let mut chunks: Vec<(u8, u8, &[u8])> = Vec::new();
@@ -108,7 +143,9 @@ pub(crate) fn jpeg_icc_profile(data: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::{exif_marks_adobe_rgb, jpeg_color, jpeg_exif_payload, jpeg_icc_profile};
+    use super::{
+        exif_marks_adobe_rgb, jpeg_color, jpeg_exif_payload, jpeg_icc_profile, jpeg_segments,
+    };
     use crate::pictures::decode::color::{ColorTarget, SourceColor, convert};
     use crate::pictures::decode::hdr::Peak;
     use crate::pictures::test_support::fixture;
@@ -225,5 +262,15 @@ pub(super) mod tests {
         for length in 0..jpeg.len() {
             assert_eq!(jpeg_exif_payload(&jpeg[..length]), None, "{length} bytes");
         }
+    }
+
+    #[test]
+    fn fill_bytes_before_a_marker_keep_the_segments() {
+        let data = std::fs::read(fixture("color/p3-icc.jpg")).unwrap();
+        let mut padded = vec![0xFF, 0xD8, 0xFF, 0xFF, 0xFF];
+        padded.extend(&data[2..]);
+        assert!(matches!(jpeg_color(&padded), SourceColor::Icc(_)));
+        assert_eq!(jpeg_icc_profile(&padded), jpeg_icc_profile(&data));
+        assert_eq!(jpeg_segments(b"\x89PNG").count(), 0, "no SOI");
     }
 }

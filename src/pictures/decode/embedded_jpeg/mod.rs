@@ -10,6 +10,7 @@ mod psd;
 mod tiff;
 
 use crate::pictures::decode::Decoded;
+pub use crate::pictures::decode::color::jpeg_size;
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::decode_jpeg_bytes;
 use cr3::find_in_cr3;
@@ -206,46 +207,6 @@ impl<R: Read + Seek> Source<R> {
             height,
             orientation: crate::pictures::decode::raster::orientation_from_bytes(&head),
         })
-    }
-}
-
-/// `None` for no JPEG, for a lossless JPEG (SOF3, the sensor data of a DNG or CR2) and for an
-/// arithmetic one.
-pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
-    if data.len() < 4 || data[0..3] != [0xFF, 0xD8, 0xFF] {
-        return None;
-    }
-    let mut pos = 2;
-    loop {
-        if *data.get(pos)? != 0xFF {
-            return None;
-        }
-        let marker = *data.get(pos + 1)?;
-        match marker {
-            // A fill byte, or a marker without a length: the start of the image, a restart.
-            0xFF => pos += 1,
-            0x01 | 0xD0..=0xD8 => pos += 2,
-            0xC0..=0xC2 => {
-                let height = u32::from(u16::from_be_bytes([
-                    *data.get(pos + 5)?,
-                    *data.get(pos + 6)?,
-                ]));
-                let width = u32::from(u16::from_be_bytes([
-                    *data.get(pos + 7)?,
-                    *data.get(pos + 8)?,
-                ]));
-                return (width > 0 && height > 0).then_some((width, height));
-            }
-            // The other SOF markers (lossless, hierarchical, arithmetic) and the scan data.
-            0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xDA => return None,
-            _ => {
-                let length = usize::from(u16::from_be_bytes([
-                    *data.get(pos + 2)?,
-                    *data.get(pos + 3)?,
-                ]));
-                pos += 2 + length;
-            }
-        }
     }
 }
 
