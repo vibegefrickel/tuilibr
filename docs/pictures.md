@@ -52,7 +52,7 @@ tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
 ```
 
 Before the set, the name is `tuilibr`. The tests of the module run with that name, so the
-real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v22`.
+real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v23`.
 
 ## The features
 
@@ -384,10 +384,13 @@ key is lost, and the start takes no longer than in plain Ghostty.
   `$TMPDIR` (626 MB on 2026-11-11), and the maintainer deletes them by hand.
 - Every image converts into Display P3 (phewr `[terminal] colorspace`), because Ghostty shows the
   pixels without a conversion.
-- The thumbnail cache key hashes the version (`<app>-thumbnail-v22`), the path, the size, the
-  mtime, the target size and the color target. If the thumbnail output changes, raise `v22` in
+- The thumbnail cache key hashes the version (`<app>-thumbnail-v23`), the path, the size, the
+  mtime, the target size and the color target. A fixed FNV-1a hash makes the key, so a new Rust
+  release keeps the cache. If the thumbnail output changes, raise `v23` in
   `jobs/disk_cache/mod.rs`. The thumbnails of phewr sit at the top of its cache folder
   (`~/.cache/phewr`), and the prune refuses a folder with a subfolder.
+- A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
+  that the app read least recently, not the files that it wrote first.
 - A focus gain sends every picture again (`Screen::focus_gained`), also in Ghostty, which keeps
   them. The cost is one screen of pixels, 2.5 MB for a full schnattr screen. A resend of the
   placements only, with the self check, needs a herdr that answers `ENOENT` for a picture that it
