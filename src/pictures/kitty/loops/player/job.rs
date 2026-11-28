@@ -98,7 +98,8 @@ fn panic_text(payload: &(dyn Any + Send)) -> &str {
 /// The start of one loop job: the box, the number of the job and its cancel flag.
 ///
 /// The app moves the ticket into the job. The job polls [`LoopTicket::cancel`] and turns its
-/// outcome into a [`LoopResult`] with [`LoopTicket::finish`].
+/// outcome into a [`LoopResult`] with [`LoopTicket::finish`]. A ticket that goes without a result,
+/// for example in an aborted task, fails its box at the next [`super::LoopPlayer::start_jobs`].
 #[derive(Debug)]
 pub struct LoopTicket<K> {
     /// The box that the job decodes the loop for.
@@ -130,6 +131,7 @@ impl<K> LoopTicket<K> {
             number: self.number,
             generation: self.generation,
             outcome,
+            _alive: self.cancel,
         }
     }
 }
@@ -141,6 +143,9 @@ pub struct LoopResult<K> {
     pub(super) number: u64,
     pub(super) generation: u32,
     pub(super) outcome: LoopOutcome,
+    /// The cancel flag of the job. While the ticket or the result holds it, the job counts as
+    /// running. The player frees the place of a job whose ticket and result the app dropped.
+    pub(super) _alive: Arc<AtomicBool>,
 }
 
 impl<K> LoopResult<K> {

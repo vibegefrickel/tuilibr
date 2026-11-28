@@ -49,14 +49,16 @@ pub enum AnswerNote {
     Ignored,
 }
 
-/// The work of one load. The app moves it into its task and calls `finish` there.
+/// The work of one load. The app moves it into its task and calls `finish` there. A loader that
+/// goes without `finish`, for example in an aborted task or a panic, reports a failure.
 #[derive(Debug)]
-pub struct Loader<K> {
+pub struct Loader<K: Clone + Eq + Hash> {
     key: K,
     results: Results<K>,
+    finished: bool,
 }
 
-impl<K: Eq + Hash> Loader<K> {
+impl<K: Clone + Eq + Hash> Loader<K> {
     /// The key of the picture to load.
     pub const fn key(&self) -> &K {
         &self.key
@@ -64,10 +66,24 @@ impl<K: Eq + Hash> Loader<K> {
 
     /// Hands the result to the store: the bitmap, or `None` for a failure. The next `get` takes
     /// it, so the app sends its message for a new draw after this call.
-    pub fn finish(self, bitmap: Option<Bitmap>) {
-        if let Ok(mut results) = self.results.lock() {
-            results.insert(self.key, bitmap);
+    pub fn finish(mut self, bitmap: Option<Bitmap>) {
+        self.hand_over(bitmap);
+    }
+
+    /// Puts the result into the results of the store one time.
+    fn hand_over(&mut self, bitmap: Option<Bitmap>) {
+        if std::mem::replace(&mut self.finished, true) {
+            return;
         }
+        if let Ok(mut results) = self.results.lock() {
+            results.insert(self.key.clone(), bitmap);
+        }
+    }
+}
+
+impl<K: Clone + Eq + Hash> Drop for Loader<K> {
+    fn drop(&mut self) {
+        self.hand_over(None);
     }
 }
 
@@ -105,6 +121,7 @@ impl<K: Hash + Eq> std::fmt::Debug for PictureStore<K> {
             .field("pictures", &self.ready.len())
             .field("in_flight", &self.in_flight.len())
             .field("failed", &self.failed.len())
+            .field("refused", &self.refused.len())
             .field("frame_number", &self.frame_number)
             .finish_non_exhaustive()
     }
@@ -171,6 +188,7 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         Some(Loader {
             key,
             results: Arc::clone(&self.results),
+            finished: false,
         })
     }
 
@@ -340,6 +358,9 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
                 AnswerNote::Ignored
             };
         }
+        if !self.keys.contains_key(&answer.id) {
+            return AnswerNote::Ignored;
+        }
         let new = self
             .refused
             .insert(answer.id, answer.error.clone())
@@ -379,14 +400,14 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         )]
         for (key, result) in finished {
             self.in_flight.remove(&key);
-            match result {
-                Some(bitmap) => {
-                    self.failed.remove(&key);
-                    self.insert(key, bitmap);
+            if let Some(bitmap) = result {
+                self.failed.remove(&key);
+                self.insert(key, bitmap);
+            } else {
+                if let Some(after) = self.retry_after {
+                    self.failed.retain(|_, failed| failed.elapsed() < after);
                 }
-                None => {
-                    self.failed.insert(key, Instant::now());
-                }
+                self.failed.insert(key, Instant::now());
             }
         }
     }

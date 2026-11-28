@@ -157,6 +157,25 @@ fn parse(body: &[u8]) -> Option<Answer> {
     })
 }
 
+/// The position of the first `needle` in `haystack`, for the scans of the answers.
+pub(crate) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+/// The end and the body of each whole Kitty answer in `bytes`, in order. The start query and the
+/// probe read the answers with the same start and end as the reader.
+pub(crate) fn answer_spans(bytes: &[u8]) -> impl Iterator<Item = (usize, &[u8])> + '_ {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let start = from + find(&bytes[from..], ANSWER_START)? + ANSWER_START.len();
+        let end = start + find(&bytes[start..], ANSWER_END)?;
+        from = end + ANSWER_END.len();
+        Some((from, &bytes[start..end]))
+    })
+}
+
 /// Finds the Kitty answers in the key events of crossterm. crossterm reads `ESC _ G i=7 ; OK ESC \`
 /// as the keys Alt+`_`, `G`, `i`, `=`, ... and Alt+`\`.
 ///

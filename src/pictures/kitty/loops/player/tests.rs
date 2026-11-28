@@ -105,7 +105,9 @@ fn playing(loops: Loops) -> (LoopPlayer<u32>, Screen, Instant, String) {
 fn jobs_start_in_screen_order_up_to_max_jobs() {
     let (mut player, epoch) = player(LoopLimits::default());
     show(&mut player, &[5, 3, 1, 0, 2, 4], epoch);
-    assert_eq!(keys(&start(&mut player)), vec![5, 3, 1, 0]);
+    // The running jobs hold their tickets.
+    let tickets = start(&mut player);
+    assert_eq!(keys(&tickets), vec![5, 3, 1, 0]);
     assert!(player.pending());
     assert!(
         start(&mut player).is_empty(),
@@ -340,6 +342,32 @@ fn a_focus_gain_sends_the_loops_again() {
         "the whole animation: {text}"
     );
     assert!(player.is_playing(&1));
+}
+
+#[test]
+fn an_animation_that_leaves_after_a_focus_gain_gets_its_delete() {
+    let (mut player, mut screen, epoch, _) = playing(Loops::Animation);
+    let ids = player.ids_of(&1).to_vec();
+    screen.focus_gained();
+    player.focus_gained(&mut screen);
+
+    show(&mut player, &[], epoch);
+    player.drop_hidden();
+    let text = flush(&mut player, &mut screen, Loops::Animation, &[]);
+    assert!(text.contains(&format!("a=d,d=I,i={}", ids[0])), "{text}");
+}
+
+#[test]
+fn an_animation_lost_at_a_focus_gain_gets_its_delete_at_quit() {
+    let (mut player, mut screen, _, _) = playing(Loops::Animation);
+    let ids = player.ids_of(&1).to_vec();
+    screen.focus_gained();
+    player.focus_gained(&mut screen);
+
+    let mut out = Vec::new();
+    screen.delete_all(&mut out).unwrap();
+    let text = String::from_utf8_lossy(&out);
+    assert!(text.contains(&format!("a=d,d=I,i={}", ids[0])), "{text}");
 }
 
 #[test]
@@ -657,4 +685,23 @@ fn the_budget_counts_every_stored_loop_before_a_send() {
     drop(update);
     assert!(out.is_empty(), "the upper loop stays out");
     assert_eq!(player.take_stale(), ids);
+}
+
+#[test]
+fn a_dropped_ticket_frees_its_place_and_fails_its_box() {
+    let limits = LoopLimits {
+        max_jobs: 1,
+        max_loops: None,
+    };
+    let (mut player, epoch) = player(limits);
+    show(&mut player, &[1, 2], epoch);
+    let ticket = start(&mut player).pop().unwrap();
+    assert_eq!(ticket.key, 1);
+    let result = ticket.finish(LoopOutcome::Cancelled);
+    assert!(start(&mut player).is_empty(), "the result holds the place");
+
+    drop(result);
+    let ticket = start(&mut player).pop().unwrap();
+    assert_eq!(ticket.key, 2, "box 1 failed, so box 2 starts");
+    assert!(!player.is_decoding(&1));
 }

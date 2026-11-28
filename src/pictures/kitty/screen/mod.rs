@@ -38,17 +38,6 @@ const LOSS_WINDOW: Duration = Duration::from_secs(10);
 /// The marks of a synchronized update, for the apps that import them from here.
 pub use crate::terminal::{BEGIN_SYNC, END_SYNC};
 
-/// Which placements a flush writes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum Placing {
-    /// Only a new or a moved placement goes out. A terminal keeps a placement until a delete.
-    #[default]
-    Changed,
-    /// Every place of the frame goes out on each flush, also an unchanged one. A terminal or a
-    /// multiplexer that dropped a placement gets it back with the next flush.
-    EveryFrame,
-}
-
 /// The layer of a place.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {
@@ -213,8 +202,9 @@ impl<W: Write + ?Sized> Write for Update<'_, W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         if !self.started && !buf.is_empty() {
             self.out.write_all(BEGIN_SYNC)?;
-            self.out.write_all(b"\x1b7")?;
+            // The end goes out also when the next write fails.
             self.started = true;
+            self.out.write_all(b"\x1b7")?;
         }
         self.out.write(buf)
     }
@@ -239,7 +229,7 @@ struct Step<'a> {
     placement: u32,
     /// The pixels that go out with the place (`a=T`).
     send: Option<Pixels<'a>>,
-    /// The placement goes out: a new or a moved place, the policy, or new pixels.
+    /// The placement goes out: a new or a moved place, or new pixels.
     write: bool,
 }
 
@@ -259,7 +249,6 @@ pub struct Screen {
     placed: BTreeMap<(u32, u32), Shown>,
     /// The size after the last resize. A resize to the same size clears nothing.
     size: Option<(u16, u16)>,
-    placing: Placing,
     /// The pixel bytes of new pictures per flush. The first picture of a flush always goes out.
     pass_bytes: usize,
     /// The pictures of the last flush that wait for a later pass, in the order of the frame.
@@ -293,7 +282,6 @@ impl Screen {
             resend: BTreeSet::new(),
             placed: BTreeMap::new(),
             size: None,
-            placing: Placing::default(),
             pass_bytes: EMIT_PASS_BYTES,
             waiting: Vec::new(),
             self_check: false,
@@ -517,7 +505,7 @@ impl Screen {
             if let Some(&(placement, _)) = unchanged {
                 taken.insert((step.id, placement));
                 step.placement = placement;
-                step.write = self.placing == Placing::EveryFrame || new_pixels.contains(&step.id);
+                step.write = new_pixels.contains(&step.id);
             }
         }
         for step in steps.iter_mut().filter(|step| step.placement == 0) {
@@ -655,9 +643,13 @@ impl Screen {
         self.waiting.clear();
     }
 
-    /// Forgets the picture `id` that the terminal lost, so the next flush sends it again.
+    /// Forgets the picture `id` that the terminal lost, so the next flush sends it again. The
+    /// terminal can still hold it, so its id moves to `maybe_stored`, and a later delete still
+    /// reaches it.
     fn forget_lost(&mut self, id: u32) {
-        self.forget(id);
+        if self.forget(id) {
+            self.maybe_stored.insert(id);
+        }
         self.lost_any = true;
     }
 
@@ -674,13 +666,6 @@ impl Screen {
 }
 
 impl Screen {
-    /// The same screen with the placement policy `placing`.
-    #[must_use]
-    pub const fn with_placing(mut self, placing: Placing) -> Self {
-        self.placing = placing;
-        self
-    }
-
     /// The same screen with a byte cap of `bytes` new pixel bytes per flush.
     #[must_use]
     pub const fn with_pass_bytes(mut self, bytes: usize) -> Self {
@@ -748,14 +733,6 @@ impl Screen {
         }
         self.forget_all();
         update.finish()
-    }
-
-    /// Deletes every placement with one `d=a`, also the placements that the app wrote without
-    /// the engine. The terminal keeps the pixels, so the next flush only places.
-    pub fn unplace_all<W: Write + ?Sized>(&mut self, out: &mut W) -> io::Result<()> {
-        protocol::clear_placements_to(out)?;
-        self.forget_placements();
-        Ok(())
     }
 
     /// The terminal lost the picture `id`, for example after an error answer. The next flush

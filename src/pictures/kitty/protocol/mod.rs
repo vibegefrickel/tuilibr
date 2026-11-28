@@ -165,7 +165,18 @@ pub fn write_pixels<W: Write + ?Sized>(
         }
         // A full or read-only temp dir must not stop the app. The pixels go through the pty.
         Transfer::TempFile => match write_temp_file(pixels.data, temp_dir) {
-            Ok(path) => write_temp_file_reference(out, keys, raw_format(pixels), &path),
+            Ok(path) => {
+                let written = write_temp_file_reference(out, keys, raw_format(pixels), &path);
+                if written.is_err() {
+                    // No terminal reads the file, so nothing else deletes it.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the write error matters more than a left temp file"
+                    )]
+                    let _ = std::fs::remove_file(&path);
+                }
+                written
+            }
             Err(_) => write_pixels(out, pixels, keys, Transfer::Direct, temp_dir),
         },
     }

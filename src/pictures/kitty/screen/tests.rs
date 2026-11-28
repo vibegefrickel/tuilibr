@@ -1,8 +1,8 @@
 //! The frame engine with a fake writer: the bytes of a send and a place, the diff, the deletes,
 //! the recovery after a clear and after a focus gain, the budget, the byte cap of a pass, the
-//! order of the screen, the pixel format, the layers, both placement policies and the self check.
+//! order of the screen, the pixel format, the layers and the self check.
 
-use super::{LOSS_WINDOW, MAX_LOSSES, Placements, Placing, Screen, Update};
+use super::{LOSS_WINDOW, MAX_LOSSES, Placements, Screen, Update};
 use crate::pictures::kitty::answers::{Answer, AnswerReader};
 use crate::pictures::kitty::protocol::temp_file_paths;
 use crate::pictures::kitty::{KittyBackend, Pixels, Transfer};
@@ -114,18 +114,6 @@ fn a_new_picture_goes_out_once_and_gets_its_cells() {
         update(&mut screen, &[(7, moved)], &[]),
         format!("{BEGIN}{}{END}", placed(7, 1, moved)),
         "a move sends no pixels and keeps the placement id"
-    );
-}
-
-#[test]
-fn every_frame_places_each_picture_again() {
-    let mut screen = Screen::default().with_placing(Placing::EveryFrame);
-    let cells = Rect::new(4, 2, 10, 5);
-    update(&mut screen, &[(7, cells)], &[]);
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", placed(7, 1, cells)),
-        "the same frame places again, without pixels"
     );
 }
 
@@ -658,18 +646,10 @@ fn an_update_without_bytes_writes_nothing() {
 }
 
 #[test]
-fn a_wipe_and_an_unplace_forget_what_they_delete() {
+fn a_wipe_forgets_what_it_deletes() {
     let mut screen = Screen::default();
     let cells = Rect::new(0, 0, 4, 2);
     update(&mut screen, &[(7, cells)], &[]);
-    let mut out = Vec::new();
-    screen.unplace_all(&mut out).unwrap();
-    assert_eq!(out, b"\x1b_Ga=d,d=a,q=2\x1b\\");
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", placed(7, 1, cells)),
-        "the pixels stay"
-    );
     let mut out = Vec::new();
     screen.wipe(&mut out).unwrap();
     assert_eq!(out, b"\x1b_Ga=d,d=A,q=2\x1b\\");
@@ -712,6 +692,39 @@ fn a_dropped_update_still_ends() {
         format!("{BEGIN}app{END}"),
         "the drop after the finish writes no second end"
     );
+}
+
+/// A pty whose second write fails: the start of an update goes out, the cursor save does not.
+#[derive(Default)]
+struct SecondWriteFails {
+    bytes: Vec<u8>,
+    writes: usize,
+}
+
+impl Write for SecondWriteFails {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.writes += 1;
+        if self.writes == 2 {
+            return Err(std::io::Error::other("EIO"));
+        }
+        self.bytes.extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn an_update_whose_start_went_out_still_ends() {
+    let mut out = SecondWriteFails::default();
+    {
+        let mut update = Update::new(&mut out);
+        assert!(update.write_all(b"app").is_err());
+    }
+    assert!(out.bytes.starts_with(super::BEGIN_SYNC));
+    assert!(out.bytes.ends_with(super::END_SYNC), "{:?}", out.bytes);
 }
 
 #[test]

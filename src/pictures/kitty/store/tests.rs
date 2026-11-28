@@ -139,8 +139,9 @@ fn a_hidden_pair_keeps_only_the_form_that_showed_last() {
 fn a_refusal_is_new_once_per_error() {
     let mut store: PictureStore<String> = PictureStore::new(DIRECT, true);
     assert!(store.self_checks());
+    store.insert("a".to_owned(), bitmap(1));
     let refusal = |error: &str| Answer {
-        id: 7,
+        id: 1,
         placement: None,
         error: error.to_owned(),
     };
@@ -156,7 +157,48 @@ fn a_refusal_is_new_once_per_error() {
     assert_eq!(
         store.answer(&refusal("ENOENT: image not found")),
         AnswerNote::Ignored,
-        "the screen does not hold id 7"
+        "the screen does not hold id 1"
+    );
+}
+
+#[test]
+fn a_refusal_of_an_unknown_picture_is_ignored() {
+    let mut store: PictureStore<String> = PictureStore::new(DIRECT, true);
+    let refusal = Answer {
+        id: 7,
+        placement: None,
+        error: "EINVAL: bad".to_owned(),
+    };
+    assert_eq!(store.answer(&refusal), AnswerNote::Ignored);
+    assert!(format!("{store:?}").contains("refused: 0"), "{store:?}");
+}
+
+#[test]
+fn an_expired_failure_leaves_the_store() {
+    let mut store = PictureStore::new(DIRECT, false).with_retry_after(Duration::ZERO);
+    store.start_load("a".to_owned()).expect("load").finish(None);
+    assert!(store.get("a").is_none());
+    store.start_load("b".to_owned()).expect("load").finish(None);
+    assert!(store.get("b").is_none());
+    assert!(
+        format!("{store:?}").contains("failed: 1"),
+        "only b: {store:?}"
+    );
+}
+
+#[test]
+fn a_dropped_loader_ends_its_load_as_a_failure() {
+    let mut never = PictureStore::new(DIRECT, false);
+    drop(never.start_load("a".to_owned()).expect("load"));
+    assert!(never.get("a").is_none());
+    assert_eq!(never.in_flight().count(), 0);
+    assert!(never.start_load("a".to_owned()).is_none(), "no retry");
+
+    let mut soon = PictureStore::new(DIRECT, false).with_retry_after(Duration::ZERO);
+    drop(soon.start_load("a".to_owned()).expect("load"));
+    assert!(
+        soon.start_load("a".to_owned()).is_some(),
+        "the retry is due"
     );
 }
 

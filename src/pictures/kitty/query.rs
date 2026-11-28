@@ -8,6 +8,7 @@
 //! after DA1 for the missing answers. The OSC 4 query goes out before the OSC 10 query, so the
 //! palette answers are complete when the OSC 10 answer is there. The read never waits for them.
 
+use super::answers::{answer_spans, find};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
@@ -61,7 +62,8 @@ const DEVICE_ATTRIBUTES_QUERY: &[u8] = b"\x1b[c";
 const FOREGROUND_QUERY: &[u8] = b"\x1b]10;?\x07";
 
 /// Send the cell size query, the palette query, the foreground query, the Kitty `probe` and DA1
-/// in one write, and wait for the cell size, the OSC 10 answer and `answers` Kitty answers.
+/// in one write, and wait for the cell size, the palette, the OSC 10 answer and `answers` Kitty
+/// answers.
 ///
 /// The DA1 answer ends the wait even when the terminal skips an answer. After DA1, the read waits
 /// at most `LATE_ANSWER_GRACE` for the missing answers. Only a terminal that answers neither the
@@ -69,11 +71,6 @@ const FOREGROUND_QUERY: &[u8] = b"\x1b]10;?\x07";
 ///
 /// The answers must not reach crossterm: it reads them as key presses. The function runs before
 /// the first `event::poll` and reads the tty itself.
-pub fn query_cell_size_and_probe(probe: &[u8], answers: usize) -> StartAnswers {
-    query_cell_size_palette_and_probe(probe, answers).0
-}
-
-/// `query_cell_size_and_probe` with the palette colors of the OSC 4 answers.
 pub fn query_cell_size_palette_and_probe(
     probe: &[u8],
     answers: usize,
@@ -217,22 +214,10 @@ fn device_attributes_end(answer: &[u8]) -> Option<usize> {
     })
 }
 
-/// The end of each Kitty answer, `ESC _ ... ESC \`. An OSC answer with the same terminator does
-/// not count.
+/// The end of each Kitty answer, `ESC _ G ... ESC \`. An OSC answer with the same terminator
+/// and an APC of another protocol do not count.
 fn string_terminator_ends(answer: &[u8]) -> impl Iterator<Item = usize> + '_ {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let start = from + find(&answer[from..], b"\x1b_")?;
-        let end = start + find(&answer[start..], b"\x1b\\")? + 2;
-        from = end;
-        Some(end)
-    })
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    answer_spans(answer).map(|(end, _)| end)
 }
 
 /// The color of the OSC 10 answer, `ESC ] 10 ; rgb:RRRR/GGGG/BBBB` with 1 to 4 hex digits per
@@ -735,6 +720,12 @@ mod tests {
             only_probe.probe.as_deref(),
             Some(b"\x1b_Gi=31;OK\x1b\\".as_slice())
         );
+        let other_apc = start_answers(b"\x1b_Xother\x1b\\", 1);
+        assert_eq!(
+            other_apc.probe, None,
+            "only an APC with G is a Kitty answer"
+        );
+        assert_eq!(other_apc.late_answers.kitty, 1);
         let nothing = start_answers(b"", 1);
         assert_eq!((nothing.cell_px, nothing.probe), (None, None));
         assert_eq!(

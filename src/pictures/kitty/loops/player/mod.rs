@@ -236,6 +236,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// the caps. `spawn` runs the job of a ticket and returns false when it cannot, which marks
     /// the box failed. Call it only when no still decodes.
     pub fn start_jobs(&mut self, mut spawn: impl FnMut(LoopTicket<K>) -> bool) {
+        self.fail_dropped_jobs();
         for index in 0..self.shown.len() {
             if !self.has_room() {
                 return;
@@ -263,6 +264,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             number,
             generation,
             outcome,
+            ..
         } = result;
         let runs = self
             .running
@@ -527,6 +529,19 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             && !self.running.contains_key(key)
             && !self.failed.contains(key)
             && !self.over_budget.contains(key)
+    }
+
+    /// Marks the boxes failed whose ticket and result the app dropped without a `ready`. Only the
+    /// player still holds the cancel flag of such a job.
+    fn fail_dropped_jobs(&mut self) {
+        let failed = &mut self.failed;
+        self.running.retain(|key, job| {
+            let alive = Arc::strong_count(&job.cancel) > 1;
+            if !alive {
+                failed.insert(key.clone());
+            }
+            alive
+        });
     }
 
     /// A ticket for a new job of `key`, which counts as running from now on.

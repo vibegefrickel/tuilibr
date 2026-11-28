@@ -1,5 +1,6 @@
 //! The start probes: the temp file medium and the Kitty animations, in one round trip.
 use super::{apc, encode_path, write_temp_file};
+use crate::pictures::kitty::answers::answer_spans;
 use crate::pictures::kitty::{KittyBackend, Loops, Transfer};
 use std::io::{self, Write};
 use std::path::Path;
@@ -54,11 +55,9 @@ fn write_animation_probe<W: Write + ?Sized>(out: &mut W) -> io::Result<()> {
 
 /// `Some(true)` for an `OK` answer to `id`, `Some(false)` for an error, `None` without an answer.
 pub(crate) fn answer_for(response: &[u8], id: u32) -> Option<bool> {
-    let text = String::from_utf8_lossy(response);
     let id = format!("i={id}");
-    text.split("\x1b_G").skip(1).find_map(|answer| {
-        let (keys, rest) = answer.split_once(';')?;
-        let status = rest.split("\x1b\\").next()?;
+    answer_spans(response).find_map(|(_, body)| {
+        let (keys, status) = std::str::from_utf8(body).ok()?.split_once(';')?;
         keys.split(',').any(|key| key == id).then(|| status == "OK")
     })
 }

@@ -499,3 +499,33 @@ fn empty_image_writes_nothing() {
         assert!(output.is_empty(), "no bytes for an empty image");
     }
 }
+
+/// A pty that is closed: every write fails.
+struct ClosedPty;
+
+impl std::io::Write for ClosedPty {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("EIO"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn failed_reference_write_removes_temp_file() {
+    let image = RgbaImage::from_pixel(8, 4, image::Rgba([1, 2, 3, 255]));
+    let dir = tempfile::tempdir().unwrap();
+
+    let result = transmit_in(
+        &mut ClosedPty,
+        Pixels::from(&image),
+        &options(Some(5)),
+        Transfer::TempFile,
+        dir.path(),
+    );
+
+    assert!(result.is_err());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "no file left");
+}
