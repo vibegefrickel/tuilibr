@@ -159,3 +159,32 @@ fn a_write_through_a_symlink_keeps_the_link() {
     );
     assert_eq!(fs::read(&target).unwrap(), b"new");
 }
+
+#[test]
+fn a_write_through_a_dangling_symlink_keeps_the_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("link.txt");
+    std::os::unix::fs::symlink("sub/target.txt", &link).unwrap();
+    write_atomic(&link, b"new", None).unwrap();
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(fs::read(dir.path().join("sub/target.txt")).unwrap(), b"new");
+}
+
+#[test]
+fn a_replace_without_a_mode_keeps_the_mode_of_the_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("secret.txt");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    write_atomic(&path, b"new", None).unwrap();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+}

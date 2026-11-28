@@ -8,7 +8,7 @@ use crate::pictures::shape::copies::Bitmap;
 use image::RgbImage;
 use ratatui::layout::Rect;
 use std::num::NonZeroUsize;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DIRECT: KittyBackend = KittyBackend::new(Transfer::Direct);
 
@@ -226,4 +226,29 @@ fn a_flush_of_many_pictures_sends_the_pixels_of_each_id() {
             );
         }
     }
+}
+
+#[test]
+fn a_flush_releases_the_held_losses_of_the_screen() {
+    let mut store = PictureStore::new(DIRECT, false);
+    store.insert("a".to_owned(), bitmap(1));
+    let missing = Answer {
+        id: 1,
+        error: "ENOENT: image not found".to_owned(),
+    };
+    for _ in 0..3 {
+        store.place("a", Rect::new(0, 0, 2, 1));
+        assert!(flushed(&mut store).contains("a=T"));
+        assert_eq!(store.answer(&missing), AnswerNote::Lost);
+    }
+    store.place("a", Rect::new(0, 0, 2, 1));
+    assert!(flushed(&mut store).contains("a=T"));
+    assert_eq!(store.answer(&missing), AnswerNote::Ignored, "held");
+    store.place("a", Rect::new(0, 0, 2, 1));
+    assert!(!flushed(&mut store).contains("a=T"), "the loss is held");
+    store.place("a", Rect::new(0, 0, 2, 1));
+    let mut out = Vec::new();
+    let later = Instant::now() + Duration::from_secs(11);
+    store.flush_at(&mut out, later).expect("flush");
+    assert!(String::from_utf8_lossy(&out).contains("a=T"), "released");
 }

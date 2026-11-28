@@ -10,7 +10,7 @@
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -25,15 +25,16 @@ const TEMP_SUFFIX: &str = ".tmp";
 /// half a file.
 ///
 /// If the parent folder is missing, the write makes it first. The temp file gets `mode` (for
-/// example `0o600` for a file with a token, from the first byte on) or the default mode of the
-/// process.
+/// example `0o600` for a file with a token, from the first byte on), else the mode of the old
+/// file, else the default mode of the process.
 /// After the write, `fsync` puts the bytes on the disk, and the rename replaces `path` in one step.
 /// A failed step removes the temp file and leaves the old file as it was.
 ///
 /// A crash between the create and the rename leaves one temp file beside `path`. Call
 /// `remove_stale_temps` on the folder at the start of the app, so these files do not collect.
-/// If `path` is a symlink, the write goes to the target. The temp file then sits beside the
-/// target, and the sweep of the folder of the link does not remove it.
+/// If `path` is a symlink, the write goes to the target, also when the target is missing. The
+/// temp file then sits beside the target, and the sweep of the folder of the link does not remove
+/// it.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
     write_atomic_with(path, bytes, mode, DiskSync::Full)
 }
@@ -63,8 +64,16 @@ fn write_atomic_with(
     mode: Option<u32>,
     sync: DiskSync,
 ) -> io::Result<()> {
-    // A symlink keeps its place: the write goes to the target. A missing file keeps `path`.
-    let resolved = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // A symlink keeps its place: the write goes to the target, also when the target is missing.
+    // A missing file keeps `path`.
+    // shortcut: a missing target resolves one link level, so a chain or a loop of dangling links
+    // ends as a regular file, until an app needs more.
+    let resolved = fs::canonicalize(path).unwrap_or_else(|_| {
+        fs::read_link(path).map_or_else(
+            |_| path.to_path_buf(),
+            |target| path.parent().unwrap_or_else(|| Path::new("")).join(target),
+        )
+    });
     let path = resolved.as_path();
     if let Some(parent) = path
         .parent()
@@ -92,12 +101,21 @@ fn write_and_rename(
     mode: Option<u32>,
     sync: DiskSync,
 ) -> io::Result<()> {
+    let old = fs::metadata(path).ok().map(|old| old.permissions());
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
-    if let Some(mode) = mode {
+    // The old mode goes in at the create: the umask only removes bits, so no other user can open
+    // the temp file of a private file.
+    if let Some(mode) = mode.or_else(|| old.as_ref().map(PermissionsExt::mode)) {
         options.mode(mode);
     }
     let mut file = options.open(temp)?;
+    if mode.is_none()
+        && let Some(old) = old
+    {
+        // The set brings back the bits that the umask removed.
+        file.set_permissions(old)?;
+    }
     file.write_all(bytes)?;
     if sync == DiskSync::Full {
         file.sync_all()?;

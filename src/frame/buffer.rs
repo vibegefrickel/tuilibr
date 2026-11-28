@@ -2,7 +2,7 @@
 //!
 //! The functions read a `Buffer` of ratatui, for example the buffer of a `TestBackend`. They are
 //! plain public functions with no feature, so an app that builds the crate without `pictures` has
-//! them in its tests too. A wide glyph takes two cells: its second cell holds an empty symbol, so
+//! them in its tests too. A wide glyph takes two cells: its second cell holds a space, so
 //! the text of a row has one character per cell.
 
 use ratatui::{Frame, Terminal, backend::TestBackend, buffer::Buffer};
@@ -44,7 +44,7 @@ pub fn joined(buffer: &Buffer) -> String {
 /// The top left cell of the first match of `needle`, row by row.
 ///
 /// The column counts cells, so that a wide glyph before the match does not move it. A needle
-/// with a wide glyph does not match, because the second cell of the glyph holds an empty symbol.
+/// with a wide glyph must hold the space of the second cell: `日 本` matches, `日本` does not.
 pub fn find(buffer: &Buffer, needle: &str) -> Option<(u16, u16)> {
     let length = needle.chars().count();
     if length == 0 {

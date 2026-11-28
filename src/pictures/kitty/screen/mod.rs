@@ -382,7 +382,8 @@ impl Screen {
             self.write_step(update, backend, step)?;
         }
         for &id in &retired {
-            if self.forget(id) {
+            let maybe_stored = self.maybe_stored.remove(&id);
+            if self.forget(id) || maybe_stored {
                 protocol::delete_image_to(update, id)?;
             }
         }

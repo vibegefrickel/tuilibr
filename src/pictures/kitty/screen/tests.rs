@@ -911,3 +911,15 @@ fn a_held_picture_goes_out_again_after_the_window() {
     screen.release_held_losses(start + LOSS_WINDOW * 2);
     assert!(!screen.has_lost(), "one release per held loss");
 }
+
+#[test]
+fn a_retired_form_after_a_clear_still_gets_its_delete() {
+    let mut screen = Screen::default();
+    let cells = Rect::new(0, 0, 4, 2);
+    update(&mut screen, &[(10, cells)], &[]);
+    screen.cleared();
+    let mut frame = Placements::default();
+    frame.place_over(20, 10, cells);
+    let bytes = flush(&mut screen, &mut frame, &[], |_| Some(picture(&RGB, false)));
+    assert!(bytes.contains("a=d,d=I,i=10"), "{bytes:?}");
+}

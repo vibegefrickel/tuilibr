@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(rgb.len(), image.as_raw().len() / 4 * 3);
         assert_eq!(rgb[rgb.len() - 3..], [1, 2, 3]);
 
-        image.put_pixel(0, 1, Rgba([1, 2, 3, 0]));
+        image.put_pixel(chunk, 1, Rgba([1, 2, 3, 0]));
         assert!(
             Pixels::from(&image).opaque_rgb().is_none(),
             "a transparent pixel in the last chunk"

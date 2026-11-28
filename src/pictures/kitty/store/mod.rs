@@ -293,6 +293,13 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// frame did not place loses its placement, and a picture that left the store leaves the
     /// terminal.
     pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
+        self.flush_at(out, Instant::now())
+    }
+
+    /// `PictureStore::flush` with the clock of the loss limit, so a test needs no sleep. A picture
+    /// whose losses the screen held, and whose window ended at `now`, is lost and goes out again.
+    fn flush_at(&mut self, out: &mut impl io::Write, now: Instant) -> io::Result<()> {
+        self.screen.release_held_losses(now);
         self.frame_number += 1;
         let Self {
             ready,

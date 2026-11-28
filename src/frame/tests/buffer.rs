@@ -34,4 +34,6 @@ fn find_gives_the_cell_of_the_first_match() {
 fn find_counts_cells_after_a_wide_glyph() {
     let buffer = two_rows("日本ab", "");
     assert_eq!(find(&buffer, "ab"), Some((4, 0)));
+    assert_eq!(row(&buffer, 0), "日 本 ab");
+    assert_eq!(find(&buffer, "日 本"), Some((0, 0)));
 }
