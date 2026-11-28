@@ -117,8 +117,8 @@ These rules make the output fast and keep every picture on screen:
    placement that leaves the screen gets its delete. A z index below the cell grounds puts a
    picture under the cells.
 5. **Terminal store.** The layer counts 4 bytes per pixel and stays under a budget of 128 MB. Above
-   it, the oldest pictures off screen get `a=d,d=I`. A clear or a focus gain keeps their ids for a
-   later delete (`maybe_stored`).
+   it, the oldest pictures off screen get `a=d,d=I`. A clear, a focus gain or a lost picture keeps its id
+   for a later delete (`maybe_stored`).
 6. **Recovery.** After a resize, a clear, a focus gain or the end of an overlay, the next passes
    send the pictures on screen again. The byte cap applies.
 7. **Self check.** The layer can place with `q=1`. Then the terminal answers an error for a
@@ -236,6 +236,8 @@ The rules of the player:
 1. **The caps.** `LoopLimits::max_jobs` caps the running jobs, 4 by default. `max_loops` caps
    the loops that play or decode together. It is `None` by default, and then every box on screen
    loops. 30 loops of the phewr grid take about 3 % of one core. schnattr sets `Some(4)`.
+   A job whose ticket and result the app dropped frees its place at the next `start_jobs`, and
+   its box fails for this visit.
 2. **On screen only.** A box that the frame does not show is hidden. `drop_hidden` cancels its
    job and moves its ids to the stale list. The call costs one hash lookup per loop and job, so
    it runs every frame.
