@@ -2,24 +2,20 @@
 
 ## Handoff
 
-- Date: 2026-11-26
-- Commit: ad2dccb
-- Done: all repos move to `github.com/vibegefrickel`, with the URLs in `Cargo.toml`, the READMEs,
-  the schnattr `LICENSE` and this file.
-- Done: the maintainer deleted wettr, its files and its Claude folder. glisr holds its Weather
-  tab. `apps` in `justfile` and `lints-allow.toml` no longer name wettr.
-- Done: `cargo update` in all six repos, patch and minor only. No direct dependency has a new
-  major. schnattr keeps `plist = "=1.10.0"`, `jiff_grammers` 0.2 and presage `4b81740` on purpose.
-- Done: no file names wettr as an app any more. The weather rows of `docs/icons.md` name glisr,
-  and the `dirs` tests take glisr as the sample app.
-- Open (agent): none.
-- Open (user): push agendr `8c9a733`. Push glisr: its GitHub repo is still empty. The Dotfiles
-  session fixes `install.sh` and `Brewfile` (wettr, Codeberg). It asks you if the dotfiles repo
-  moves too, and before `brew upgrade` (22 updates).
+- Date: 2026-11-28
+- Commit: a01c95f
+- Done: the ponytail audit of 2026-11-28. Five workers fixed all findings, and each merge went
+  through a pre-review and tuicr: motion `772ec13`, terminal `fbc738f`, frame `0d20c72`, kitty
+  `cfa71d8`, decode `859ff83`.
+- Done: the frame merge removes `selected_pill`, `note_color` and `draw_dimmed_header`. No app
+  names a removed item.
+- Done: the cache-read pool gets a `panic_handler`, so a panic of a job does not abort the
+  process. The fix and its test are uncommitted in `src/pictures/jobs/pool.rs`.
+- Open (agent): a second audit pass that looks only for lean items: delete, reuse, yagni, merge.
+- Open (user): commit the pool fix. The Dotfiles session waits for the move of the dotfiles repo
+  and for `brew upgrade`.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-26: `just check` green (767, 235 and 657 tests). On 2026-11-25, after the
-  update, the apps were green: schnattr 1451, youtr 291, phewr 713, agendr 1329. glisr failed on
-  its uncommitted H1 work (unused `geo` and `gpx`), and its HEAD passed 862 tests. No worker.
+- Health: 2026-11-28: `just check` green (794, 241 and 680 tests). No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

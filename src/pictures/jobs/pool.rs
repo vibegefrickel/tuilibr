@@ -33,8 +33,26 @@ fn cache_read_pool() -> Option<&'static rayon::ThreadPool> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(rayon::current_num_threads().min(MAX_CACHE_READ_THREADS))
             .thread_name(|index| format!("{}-cache-read-{index}", app_name()))
+            // Without a handler, rayon aborts the process on a panic of a job, and the terminal
+            // stays in raw mode. The panic hook of the app already reported the panic.
+            .panic_handler(|_| {})
             .build()
             .ok()
     })
     .as_ref()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ThumbPhase, spawn_job};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    #[test]
+    fn a_panic_of_a_cache_read_job_leaves_the_pool_running() {
+        spawn_job(ThumbPhase::CacheRead, || panic!("a cache read panics"));
+        let (tx, rx) = mpsc::channel();
+        spawn_job(ThumbPhase::CacheRead, move || tx.send(()).unwrap());
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
 }
