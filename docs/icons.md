@@ -8,8 +8,8 @@ Font glyph for each icon. schnattr, phewr, youtr and glisr show them. agendr bui
 
 ```text
 src/icons/
-  mod.rs      the table macro, Icon, Weight, Look, ICON_SHARE
-  render.rs   svg and render, feature `pictures`
+  mod.rs      the table macro, Icon, Weight, Look
+  render.rs   svg and render, the private ICON_SHARE, feature `pictures`
   picture.rs  IconKey and the frame adapter IconPicture, feature `pictures`
   tests/      the table, the render and the adapter
 src/terminal/palette.rs   Palette: the 16 slots and the foreground of the theme in RGB
@@ -32,7 +32,7 @@ impl Look {
     pub const fn badge(ground: Color) -> Self;               // Fill, black ink
     pub const fn plain(weight: Weight, ink: Color) -> Self;  // no ground
 }
-pub const ICON_SHARE: f32 = 0.62;                            // the icon side on a ground
+const ICON_SHARE: f32 = 0.62;  // in render.rs, private: the icon side on a ground
 
 // tuilibr::icons, feature `pictures`
 pub const fn svg(icon: Icon, weight: Weight) -> &'static str;

@@ -53,7 +53,7 @@ The work that waits, by the decision of the maintainer (2026-11-19):
    `Color::Yellow`. The colours of the content (a network, a mode block, a reaction) stay with the
    app. herdr draws its active tab in the same white block.
 5. **The unread pill is a mark.** It is black on the normal green of the palette (slot 2) on every
-   row. `selected_pill()` returns `pill()`.
+   row. A selected row uses `pill()` too: `selected_pill()` is gone (2026-11-28).
 6. **One layout.** The bar, the omnibox and the two-pane layout of schnattr are the layout of every
    app. `frame::Layout` has `Maximal` as the default, and the key `B` switches it for one run.
    agendr has no `layout` key and uses the maximal split only. In phewr, the layout applies to the
