@@ -390,9 +390,15 @@ key is lost, and the start takes no longer than in plain Ghostty.
 - Every image converts into Display P3 (phewr `[terminal] colorspace`), because Ghostty shows the
   pixels without a conversion.
 - Every decode route caps its pixel buffer at 512 MB (`image::Limits`), also libjpeg-turbo, the
-  JPEG preview fallback and libheif. A small file whose header claims a huge size fails before
-  the allocation. libjpeg-turbo refuses a file above 512 MB before it reads the file. The sips
-  zoom lowers its `-Z` side, so that the temp TIFF stays below 512 MB at 8 bytes per pixel.
+  JPEG preview fallback, libheif and its embedded thumbnails. A small file whose header claims a
+  huge size fails before the allocation. libjpeg-turbo refuses a file above 512 MB before it
+  reads the file. A multi-scan JPEG (progressive, or a first scan with fewer components than the
+  frame) also reserves its coefficients at full size, at any scale, and stops after 500 scans.
+  These refusals have the kind `QuotaExceeded`, and the raster route then skips the `image`
+  fallback. The sips zoom lowers its `-Z` side, so that the temp TIFF stays below 512 MB at 8
+  bytes per pixel. A sips size query that times out stops the zoom.
+- A colour profile of 10 MiB or more converts as sRGB, as moxcms refuses it. The transform
+  cache keeps no such profile.
 - `decode::dimensions` gives the shown size after the EXIF orientation on every route. A JPEG
   size comes from the first 256 KB with the marker walk, a JXL size from the codestream header,
   a HEIC size from libheif with the crop of `clap`. `shape::shown_size` reads only the HEIF boxes
