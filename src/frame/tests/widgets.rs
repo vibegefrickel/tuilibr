@@ -7,8 +7,8 @@ use ratatui::{
 };
 
 use super::super::{
-    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_dimmed_header,
-    draw_entry, draw_header, square_columns,
+    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry,
+    draw_header, square_columns,
 };
 use super::{FakePictures, drawn, row};
 
@@ -155,7 +155,7 @@ fn the_header_puts_the_picture_at_the_left_and_the_rule_below_four_rows() {
     let mut areas = None;
     let buffer = drawn(40, 10, |frame| {
         let picture: &mut dyn Pictures = &mut pictures;
-        areas = draw_header(frame, Some(picture), frame.area(), 6);
+        areas = draw_header(frame, Some(picture), frame.area(), 6, false);
     });
     let areas = areas.unwrap();
     assert_eq!(areas.text, Rect::new(8, 0, 32, 4));
@@ -179,7 +179,7 @@ fn the_dimmed_header_places_the_dimmed_form_in_the_same_boxes() {
         let mut areas = None;
         drawn(40, 10, |frame| {
             let picture: &mut dyn Pictures = &mut pictures;
-            areas = draw_dimmed_header(frame, Some(picture), frame.area(), 6);
+            areas = draw_header(frame, Some(picture), frame.area(), 6, true);
         });
         (areas.unwrap().text, pictures.placed)
     };
@@ -205,7 +205,7 @@ fn the_header_centers_the_stand_in_in_its_box_while_there_is_no_picture() {
     let mut areas = None;
     drawn(40, 10, |frame| {
         let picture: &mut dyn Pictures = &mut pictures;
-        areas = draw_header(frame, Some(picture), frame.area(), 6);
+        areas = draw_header(frame, Some(picture), frame.area(), 6, false);
     });
     assert_eq!(areas.unwrap().text, Rect::new(10, 0, 30, 4));
     assert_eq!(
@@ -224,7 +224,7 @@ fn the_stand_in_box_of_the_header_is_square_in_cells_of_the_font() {
         let mut areas = None;
         drawn(40, 10, |frame| {
             let picture: &mut dyn Pictures = &mut pictures;
-            areas = draw_header(frame, Some(picture), frame.area(), 6);
+            areas = draw_header(frame, Some(picture), frame.area(), 6, false);
         });
         (areas.unwrap().text, pictures.placed)
     };
@@ -263,7 +263,7 @@ fn a_low_header_or_one_without_a_picture_has_one_row() {
     let mut low = None;
     let buffer = drawn(40, 5, |frame| {
         let picture: &mut dyn Pictures = &mut pictures;
-        low = draw_header(frame, Some(picture), frame.area(), 6);
+        low = draw_header(frame, Some(picture), frame.area(), 6, false);
     });
     let low = low.unwrap();
     assert!(low.single_row);
@@ -273,12 +273,12 @@ fn a_low_header_or_one_without_a_picture_has_one_row() {
     assert!(pictures.placed.is_empty(), "Kitty cannot clip");
     let mut without = None;
     drawn(40, 10, |frame| {
-        without = draw_header(frame, None, frame.area(), 6);
+        without = draw_header(frame, None, frame.area(), 6, false);
     });
     assert!(without.unwrap().single_row);
     let mut tiny = None;
     drawn(7, 10, |frame| {
-        tiny = draw_header(frame, None, frame.area(), 6);
+        tiny = draw_header(frame, None, frame.area(), 6, false);
     });
     assert!(tiny.is_none(), "nothing below 8 x 3");
 }
@@ -302,7 +302,7 @@ fn without_pictures_the_entry_and_the_header_have_no_picture_box() {
     let mut areas = None;
     drawn(40, 10, |frame| {
         let picture: &mut dyn Pictures = &mut pictures;
-        areas = draw_header(frame, Some(picture), frame.area(), 6);
+        areas = draw_header(frame, Some(picture), frame.area(), 6, false);
     });
     let areas = areas.unwrap();
     assert!(areas.single_row, "no box for a stand-in either");

@@ -32,11 +32,6 @@ pub const fn dim_color() -> Color {
     Color::DarkGray
 }
 
-/// The colour of `note`, for a const palette of an app: the gray of the palette (slot 7).
-pub const fn note_color() -> Color {
-    Color::Gray
-}
-
 /// The colour of `alert`, for a const palette of an app: the red of the palette (slot 1).
 pub const fn alert_color() -> Color {
     Color::Red
@@ -49,7 +44,7 @@ pub const fn dim() -> Style {
 
 /// A status note in the omnibox.
 pub const fn note() -> Style {
-    Style::new().fg(note_color())
+    Style::new().fg(Color::Gray)
 }
 
 /// An alert in the omnibox.
@@ -93,12 +88,6 @@ pub const fn pill() -> Style {
         .fg(Color::Black)
         .bg(Color::Green)
         .add_modifier(Modifier::BOLD)
-}
-
-/// The count as a pill on the selected row of a focused pane: the same style as `pill`. The green
-/// differs from the accent ground of the row, so the pill keeps its look there.
-pub const fn selected_pill() -> Style {
-    pill()
 }
 
 /// The ground of the bar, as the status line of vim: the black of the palette with the secondary

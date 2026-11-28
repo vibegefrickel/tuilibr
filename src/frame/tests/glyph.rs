@@ -74,7 +74,7 @@ fn a_header_without_pictures_keeps_four_rows_with_a_glyph() {
     let mut areas = None;
     let buffer = drawn(40, 10, |frame| {
         let picture: &mut dyn Pictures = &mut pictures;
-        areas = draw_header(frame, Some(picture), frame.area(), 6);
+        areas = draw_header(frame, Some(picture), frame.area(), 6, false);
     });
     let areas = areas.unwrap();
     assert!(!areas.single_row);

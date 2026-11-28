@@ -205,6 +205,29 @@ fn the_width_holds_the_two_columns_the_gap_the_padding_and_the_border() {
 }
 
 #[test]
+fn a_wide_key_is_padded_by_cells() {
+    const WIDE: &[Section<'static>] = &[("Move", &[("日本", "go"), ("j", "down")])];
+    let view = HelpView {
+        columns: [WIDE, &[]],
+        ..view()
+    };
+    let buffer = drawn(60, 12, |frame| draw_help(frame, frame.area(), &view));
+    let column_of = |symbol: &str| {
+        buffer
+            .content
+            .iter()
+            .position(|cell| cell.symbol() == symbol)
+            .map(|index| index % usize::from(buffer.area.width))
+    };
+    assert_eq!(
+        column_of("g"),
+        column_of("d"),
+        "the texts start in one column"
+    );
+    assert!(column_of("g").is_some());
+}
+
+#[test]
 fn the_fit_check_names_the_first_text_that_the_draw_cuts() {
     assert_eq!(view().first_misfit(), None);
     let long_key: &[Section<'static>] = &[("Move", &[("ctrl+j", "down")])];

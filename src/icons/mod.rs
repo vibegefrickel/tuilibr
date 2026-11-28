@@ -27,10 +27,6 @@ pub use picture::{IconKey, IconPicture};
 #[cfg(feature = "pictures")]
 pub use render::{render, svg};
 
-/// The part of the side of the box that the icon takes on a ground. The rest is the margin of the
-/// coloured square.
-pub const ICON_SHARE: f32 = 0.62;
-
 /// Makes `Icon` with one variant per row, `Icon::ALL`, `name`, `glyph` and, under `pictures`, the
 /// SVG text of each weight.
 macro_rules! icons {

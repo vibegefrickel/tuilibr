@@ -135,7 +135,7 @@ pub fn edit_text(text: &str, multi_line: bool) -> Result<String, EditorError> {
 /// then `nvim` from `$PATH`.
 ///
 /// The caller gives the lookup, so that a test does not change the environment of the process.
-pub fn editor_command(variable: impl Fn(&str) -> Option<OsString>) -> Option<String> {
+pub(crate) fn editor_command(variable: impl Fn(&str) -> Option<OsString>) -> Option<String> {
     ["VISUAL", "EDITOR"]
         .into_iter()
         .filter_map(|name| variable(name)?.into_string().ok())
@@ -153,7 +153,11 @@ pub fn editor_command(variable: impl Fn(&str) -> Option<OsString>) -> Option<Str
 /// the file path (`code --wait`). A vim gets two more arguments, so the cursor sits at the end of
 /// the text in insert mode. An empty command gives `EditorError::NoEditor`. The caller gives the
 /// command, so that a test can use a fake editor.
-pub fn edit_text_with(command: &str, text: &str, multi_line: bool) -> Result<String, EditorError> {
+pub(crate) fn edit_text_with(
+    command: &str,
+    text: &str,
+    multi_line: bool,
+) -> Result<String, EditorError> {
     let mut words = command.split_whitespace();
     let program = words.next().ok_or(EditorError::NoEditor)?;
     let file = TemporaryFile::create(text).map_err(EditorError::File)?;
@@ -175,7 +179,7 @@ pub fn edit_text_with(command: &str, text: &str, multi_line: bool) -> Result<Str
 
 /// The arguments that put a vim at the end of the text in insert mode: the last line, then
 /// `startinsert!`, which appends after the last character. Another editor gets none.
-pub fn insert_mode_arguments(program: &str) -> &'static [&'static str] {
+pub(crate) fn insert_mode_arguments(program: &str) -> &'static [&'static str] {
     let name = Path::new(program)
         .file_name()
         .and_then(OsStr::to_str)
@@ -189,7 +193,7 @@ pub fn insert_mode_arguments(program: &str) -> &'static [&'static str] {
 
 /// Removes the final line break that editors add, and joins the lines of a one-line field. A
 /// one-line field trims each line and skips empty lines, so that the lines join with one space.
-pub fn finish_text(edited: &str, multi_line: bool) -> String {
+pub(crate) fn finish_text(edited: &str, multi_line: bool) -> String {
     if multi_line {
         return edited.trim_end_matches(['\n', '\r']).to_owned();
     }

@@ -8,10 +8,14 @@ use image::{Rgba, RgbaImage};
 use ratatui::style::Color;
 use resvg::{tiny_skia, usvg};
 
-use super::{ICON_SHARE, Icon, Look, Weight};
+use super::{Icon, Look, Weight};
 use crate::pictures::shape::copies::{Bitmap, chat_inset, inset_in};
 use crate::pictures::shape::corners::round_corners;
 use crate::terminal::Palette;
+
+/// The part of the side of the box that the icon takes on a ground. The rest is the margin of the
+/// coloured square.
+const ICON_SHARE: f32 = 0.62;
 
 /// The SVG text of `icon` in `weight`, byte for byte as upstream ships it.
 pub const fn svg(icon: Icon, weight: Weight) -> &'static str {

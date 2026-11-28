@@ -116,7 +116,7 @@ impl TextField {
     pub fn insert(&mut self, character: char) -> bool {
         let index = self.byte_index(self.cursor);
         self.text.insert(index, character);
-        self.cursor += 1;
+        self.cursor = self.cluster_end_at_or_after(self.cursor + 1);
         true
     }
 
@@ -129,7 +129,7 @@ impl TextField {
         }
         let index = self.byte_index(self.cursor);
         self.text.insert_str(index, &text);
-        self.cursor += text.chars().count();
+        self.cursor = self.cluster_end_at_or_after(self.cursor + text.chars().count());
         true
     }
 
@@ -189,10 +189,10 @@ impl TextField {
         if start == 0 {
             return false;
         }
-        let column = self.cursor - start;
+        let offsets = ColumnOffsets::of(&self.text);
+        let column = offsets.between(start, self.cursor);
         let previous_start = self.line_start(start - 1);
-        let target = (previous_start + column).min(start - 1);
-        self.move_to(self.cluster_start_at_or_before(target))
+        self.move_to(self.cluster_at_column(&offsets, previous_start, start - 1, column))
     }
 
     /// Moves the cursor one line down, to the same column or the end of a shorter line. On the
@@ -203,11 +203,11 @@ impl TextField {
         if end >= self.character_count() {
             return false;
         }
-        let column = self.cursor - start;
+        let offsets = ColumnOffsets::of(&self.text);
+        let column = offsets.between(start, self.cursor);
         let next_start = end + 1;
         let next_end = self.line_end(next_start);
-        let target = (next_start + column).min(next_end);
-        self.move_to(self.cluster_start_at_or_before(target))
+        self.move_to(self.cluster_at_column(&offsets, next_start, next_end, column))
     }
 
     /// Deletes the grapheme cluster before the cursor, like Backspace.
@@ -315,7 +315,9 @@ impl TextField {
     /// Breaks the text into rows of at most `width` columns: at each line break, and before a
     /// word that does not fit the rest of the row. The wrap cuts a word that is longer than a row,
     /// and drops the spaces at the end of a row that do not fit. A line break at the end gives an
-    /// empty last row, so the cursor after it has its row.
+    /// empty last row, so the cursor after it has its row. Text that ends in a full row does the
+    /// same. A line break after a full row also gives its cursor cell an empty row. A cluster that
+    /// is wider than `width` stands alone on its row and goes over the width.
     pub fn wrap(&self, width: usize) -> Wrapped {
         let width = width.max(1);
         let mut rows = vec![String::new()];
@@ -324,6 +326,11 @@ impl TextField {
         for (index, line) in self.text.split('\n').enumerate() {
             if index > 0 {
                 // The line break: its cell is the end of the row, then a new row starts.
+                if column >= width {
+                    // The cursor cell before the break needs a free column: it takes a new row.
+                    rows.push(String::new());
+                    column = 0;
+                }
                 cells.push((rows.len() - 1, column));
                 rows.push(String::new());
                 column = 0;
@@ -340,7 +347,9 @@ impl TextField {
                     if column + cluster_columns > width {
                         if whitespace {
                             // The row drops a space that does not fit. Its cell is the end.
-                            cells.extend(cluster.chars().map(|_| (rows.len() - 1, column)));
+                            cells.extend(
+                                cluster.chars().map(|_| end_cell(rows.len(), column, width)),
+                            );
                             continue;
                         }
                         if column > 0 {
@@ -354,6 +363,10 @@ impl TextField {
                     column += cluster_columns;
                 }
             }
+        }
+        if column >= width {
+            rows.push(String::new());
+            column = 0;
         }
         cells.push((rows.len() - 1, column));
         let cursor = cells.get(self.cursor).copied().unwrap_or((0, 0));
@@ -407,10 +420,8 @@ impl TextField {
 
     /// Converts a character index into a byte index, because `String` edits take bytes.
     fn byte_index(&self, character_index: usize) -> usize {
-        self.text
-            .char_indices()
-            .nth(character_index)
-            .map_or(self.text.len(), |(index, _)| index)
+        self.checked_byte_index(character_index)
+            .unwrap_or(self.text.len())
     }
 
     /// Counts the characters, because the cursor never goes past the last one.
@@ -469,8 +480,8 @@ impl TextField {
         }
     }
 
-    /// The start of the cluster that holds `index`, so a line move never lands inside one.
-    fn cluster_start_at_or_before(&self, index: usize) -> usize {
+    /// The cluster boundary at or after `index`, so an insert never leaves the cursor inside one.
+    fn cluster_end_at_or_after(&self, index: usize) -> usize {
         let Some(byte) = self.checked_byte_index(index) else {
             return self.character_count();
         };
@@ -478,10 +489,30 @@ impl TextField {
         if graphemes.is_boundary(&self.text, 0).unwrap_or(true) {
             return index;
         }
-        match graphemes.prev_boundary(&self.text, 0) {
-            Ok(Some(start)) => index.saturating_sub(self.characters_between(start, byte)),
-            _ => 0,
+        match graphemes.next_boundary(&self.text, 0) {
+            Ok(Some(end)) => index + self.characters_between(byte, end),
+            _ => self.character_count(),
         }
+    }
+
+    /// The last cluster start from `first` to `last` that is at most `column` cells from `first`.
+    fn cluster_at_column(
+        &self,
+        offsets: &ColumnOffsets,
+        first: usize,
+        last: usize,
+        column: usize,
+    ) -> usize {
+        let mut target = first;
+        let mut index = first;
+        while index < last && offsets.between(first, index) <= column {
+            target = index;
+            index = self.next_cluster(index);
+        }
+        if index == last && offsets.between(first, last) <= column {
+            target = last;
+        }
+        target
     }
 
     /// The character index after the line break before `index`, or 0.
@@ -586,6 +617,16 @@ impl ColumnOffsets {
     /// Gives the columns from the character `start` to the character `end`.
     fn between(&self, start: usize, end: usize) -> usize {
         self.0[end] - self.0[start]
+    }
+}
+
+/// The cell at the end of a row with `column` used cells, in a text of `rows` rows. A full row
+/// leaves no free column, so the cell takes the start of the next row.
+const fn end_cell(rows: usize, column: usize, width: usize) -> (usize, usize) {
+    if column >= width {
+        (rows, 0)
+    } else {
+        (rows - 1, column)
     }
 }
 

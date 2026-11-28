@@ -3,7 +3,7 @@
 //! It shows one thing at a time: a question, a typed line with its prompt and its cursor, a status
 //! text in gray or red, or the multi-line draft. The app picks the view, in its own order, and
 //! keeps its texts, its keys and the clamp of the height. The draw keeps one column of right
-//! padding, so the cursor cell at the end of a full row stays inside the screen.
+//! padding, so the text does not touch the right edge of the screen.
 
 use ratatui::{
     Frame,

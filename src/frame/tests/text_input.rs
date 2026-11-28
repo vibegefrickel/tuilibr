@@ -93,3 +93,14 @@ fn a_field_without_the_focus_sets_no_terminal_cursor() {
     });
     assert_eq!(cursor, None);
 }
+
+#[test]
+fn the_cursor_after_a_full_wrapped_row_goes_to_the_next_row() {
+    let field = TextField::from("0123456789".to_owned());
+    let mut cursor = None;
+    drawn(12, 3, |frame| {
+        cursor = draw_text_field(frame, frame.area(), &view(&field, Rows::Wrapped));
+    });
+    // Ten columns of text: the row is full, so the cursor cell has the next row.
+    assert_eq!(cursor, Some(Position::new(2, 1)));
+}

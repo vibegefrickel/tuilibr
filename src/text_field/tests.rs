@@ -20,7 +20,7 @@ fn the_cluster_bounds_around_an_index_match_the_full_list_of_starts() {
         for index in 0..=count + 1 {
             let before = starts.iter().rev().find(|&&start| start < index);
             let after = starts.iter().find(|&&start| start > index);
-            let at_or_before = starts.iter().rev().find(|&&start| start <= index);
+            let at_or_after = starts.iter().find(|&&start| start >= index);
             assert_eq!(
                 field.previous_cluster(index),
                 *before.unwrap_or(&0),
@@ -32,8 +32,8 @@ fn the_cluster_bounds_around_an_index_match_the_full_list_of_starts() {
                 "{text:?} {index}"
             );
             assert_eq!(
-                field.cluster_start_at_or_before(index),
-                *at_or_before.unwrap_or(&0),
+                field.cluster_end_at_or_after(index),
+                *at_or_after.unwrap_or(&count),
                 "{text:?} {index}"
             );
         }
@@ -395,8 +395,8 @@ fn wrap_breaks_at_the_width_and_at_a_line_break_and_gives_the_cursor_cell() {
     assert_eq!(long_word.wrap(4).rows, vec!["abcd", "efgh", "ij"]);
 
     let wide = TextField::from("日本語 テキスト");
-    assert_eq!(wide.wrap(8).rows, vec!["日本語 ", "テキスト"]);
-    assert_eq!(wide.wrap(8).cursor, (1, 8));
+    assert_eq!(wide.wrap(8).rows, vec!["日本語 ", "テキスト", ""]);
+    assert_eq!(wide.wrap(8).cursor, (2, 0));
     assert_eq!(
         wide.wrap(7).rows,
         vec!["日本語 ", "テキス", "ト"],
@@ -643,4 +643,70 @@ mod text_edits {
             Some(Edit::Insert('x'))
         );
     }
+}
+
+#[test]
+fn insert_moves_the_cursor_to_the_end_of_the_cluster_that_it_joins() {
+    let mut field = TextField::from("🇩🇪".to_owned());
+    field.move_start();
+    field.insert('\u{1F1EB}');
+    assert_eq!(
+        field.cursor(),
+        2,
+        "the new flag takes the first letter of the old one"
+    );
+    let mut pasted = TextField::from("🇩🇪".to_owned());
+    pasted.move_start();
+    pasted.insert_text("\u{1F1EB}");
+    assert_eq!(pasted.cursor(), 2);
+}
+
+#[test]
+fn up_and_down_keep_the_column_in_cells() {
+    let mut field = field_at("abcdefghij\n👨‍👩‍👧x", 12);
+    assert_eq!(field.cursor(), 16);
+    field.move_up();
+    assert_eq!(field.cursor(), 2, "the emoji takes two cells");
+    field.move_down();
+    assert_eq!(
+        field.cursor(),
+        16,
+        "two cells fit the emoji, three do not fit x first"
+    );
+    let mut cjk = field_at("abcd\n日本", 4 + 1 + 2);
+    cjk.move_up();
+    assert_eq!(cjk.cursor(), 4, "four cells: the end of the short line");
+    let mut cjk = field_at("日本\nabcd", 7);
+    cjk.move_up();
+    assert_eq!(cjk.cursor(), 2, "four cells: the end of the line");
+    let mut cjk = field_at("日本\nabc", 6);
+    cjk.move_up();
+    assert_eq!(
+        cjk.cursor(),
+        1,
+        "three cells: the cluster that starts at two cells"
+    );
+}
+
+#[test]
+fn a_full_last_row_gives_the_cursor_a_new_row() {
+    let wrapped = TextField::from("abcde".to_owned()).wrap(5);
+    assert_eq!(wrapped.rows, ["abcde", ""]);
+    assert_eq!(wrapped.cursor, (1, 0));
+}
+
+#[test]
+fn a_wide_cluster_stands_alone_on_a_row_that_is_too_narrow() {
+    let wrapped = TextField::from("日本".to_owned()).wrap(1);
+    assert_eq!(wrapped.rows, ["日", "本", ""]);
+}
+
+#[test]
+fn the_cell_of_a_line_break_or_a_dropped_space_after_a_full_row_takes_the_next_row() {
+    let broken = field_at("0123456789\nx", 10).wrap(10);
+    assert_eq!(broken.rows, ["0123456789", "", "x"]);
+    assert_eq!(broken.cursor, (1, 0));
+    let dropped = field_at("0123456789 abc", 10).wrap(10);
+    assert_eq!(dropped.rows, ["0123456789", "abc"]);
+    assert_eq!(dropped.cursor, (1, 0));
 }

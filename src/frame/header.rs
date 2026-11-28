@@ -40,34 +40,17 @@ pub struct HeaderAreas {
 ///
 /// In a terminal without pictures, a glyph of `Pictures::glyph` keeps the `HEADER_ROWS` rows. The
 /// glyph sits on the second row, in a box of `GLYPH_COLUMNS`.
+///
+/// In a pane without the focus, `dimmed` is true. The picture then shows its dimmed form
+/// (`Shade::Dimmed`), because the cells cannot dim a picture.
 pub fn draw_header(
     frame: &mut Frame<'_>,
     picture: Option<&mut dyn Pictures>,
     area: Rect,
     min_height: u16,
+    dimmed: bool,
 ) -> Option<HeaderAreas> {
-    draw_shaded_header(frame, picture, area, min_height, Shade::Header)
-}
-
-/// `draw_header` in a pane without the focus. The picture shows its dimmed form
-/// (`Shade::Dimmed`), because the cells cannot dim a picture.
-pub fn draw_dimmed_header(
-    frame: &mut Frame<'_>,
-    picture: Option<&mut dyn Pictures>,
-    area: Rect,
-    min_height: u16,
-) -> Option<HeaderAreas> {
-    draw_shaded_header(frame, picture, area, min_height, Shade::Dimmed)
-}
-
-/// `draw_header` with the picture in the form `shade`.
-fn draw_shaded_header(
-    frame: &mut Frame<'_>,
-    picture: Option<&mut dyn Pictures>,
-    area: Rect,
-    min_height: u16,
-    shade: Shade,
-) -> Option<HeaderAreas> {
+    let shade = if dimmed { Shade::Dimmed } else { Shade::Header };
     if area.height < 3 || area.width < 8 {
         return None;
     }

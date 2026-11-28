@@ -232,7 +232,10 @@ pub fn section_lines<'a>(sections: &[Section<'a>], key_width: u16) -> Vec<Line<'
         out.extend(keys.iter().map(|(name, text)| {
             Line::from(vec![
                 Span::styled(
-                    format!("{name:<width$}", width = usize::from(key_width)),
+                    format!(
+                        "{name}{}",
+                        " ".repeat(usize::from(key_width).saturating_sub(name.width()))
+                    ),
                     key,
                 ),
                 Span::raw(*text),

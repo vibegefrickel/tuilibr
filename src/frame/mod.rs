@@ -30,7 +30,7 @@ pub use bar::{BarText, BarView, ModeView, SEPARATOR, draw_bar};
 pub use click::{DOUBLE_CLICK, DoubleClick};
 pub use clock::until_next_minute;
 pub use entry::{ENTRY_ROWS, EntryView, draw_entry, square_columns};
-pub use header::{HEADER_ROWS, HeaderAreas, draw_dimmed_header, draw_header};
+pub use header::{HEADER_ROWS, HeaderAreas, draw_header};
 pub use help::{
     COLUMN_GAP, DIALOG_FRAME_COLUMNS, DIALOG_FRAME_ROWS, HelpView, Section, column_rows,
     dialog_box, dialog_rect, draw_help, first_misfit, help_width, section_lines,
@@ -43,8 +43,8 @@ pub use question::{Choice, QuestionView, draw_question, question_answer};
 pub use scroll::scroll_to_show;
 pub use split::{split, split_boxed};
 pub use style::{
-    accent, accent_bold, alert, alert_color, dim, dim_color, heading, note, note_color, pill,
-    secondary, selected_pill, selection, unfocused_selection,
+    accent, accent_bold, alert, alert_color, dim, dim_color, heading, note, pill, secondary,
+    selection, unfocused_selection,
 };
 pub use text::{byte_size, display_width, spans_width, spread, truncate_start, truncate_width};
 pub use text_input::{Rows, TextFieldView, draw_text_field, text_field_width};
