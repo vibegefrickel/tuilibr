@@ -65,6 +65,26 @@ impl Route {
     }
 }
 
+/// The cap of each pixel buffer and of each whole-file read: the default of `image::Limits`.
+#[cfg(any(
+    feature = "turbo",
+    feature = "heic",
+    all(feature = "sips", target_os = "macos")
+))]
+pub(crate) const MAX_PIXEL_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Refuse a pixel buffer of `bytes` above the cap, before the decoder allocates it.
+#[cfg(any(
+    feature = "turbo",
+    feature = "heic",
+    all(feature = "sips", target_os = "macos")
+))]
+pub(crate) fn reserve_pixels(bytes: u64) -> io::Result<()> {
+    image::Limits::default()
+        .reserve(bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
 /// The shown size from the header of the file, without a decode. `None` when no route reads it.
 pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
     #[cfg(feature = "heic")]

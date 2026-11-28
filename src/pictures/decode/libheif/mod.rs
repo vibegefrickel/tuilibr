@@ -5,7 +5,7 @@ mod thumbnails;
 
 pub use thumbnails::decode_heif_preview;
 
-use super::{Decoded, EmbeddedThumbnail, FOREGROUND};
+use super::{Decoded, EmbeddedThumbnail, FOREGROUND, reserve_pixels};
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::hdr;
@@ -48,6 +48,20 @@ fn open_heif_context(path: &Path) -> io::Result<libheif_rs::HeifContext<'static>
     libheif_rs::HeifContext::read_from_reader(Box::new(reader)).map_err(invalid)
 }
 
+/// libheif decodes the full frame, whatever the target. The header can claim 16384 x 16384.
+fn reserve_decode(handle: &libheif_rs::ImageHandle, bytes_per_pixel: u64) -> io::Result<()> {
+    reserve_pixels(decoded_bytes(
+        handle.width(),
+        handle.height(),
+        bytes_per_pixel,
+    ))
+}
+
+/// The bytes of a decoded frame, without an overflow.
+fn decoded_bytes(width: u32, height: u32, bytes_per_pixel: u64) -> u64 {
+    u64::from(width) * u64::from(height) * bytes_per_pixel
+}
+
 /// The image data of a 24 MP photo is a few MB.
 const HEIF_READ_BUFFER: usize = 1 << 20;
 
@@ -80,6 +94,7 @@ pub(super) fn decode_with_libheif(
     } else {
         RgbChroma::Rgba
     };
+    reserve_decode(&handle, 4)?;
     let image = LibHeif::new()
         .decode(&handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;
@@ -121,6 +136,7 @@ fn decode_deep(
     } else {
         (RgbChroma::HdrRgbLe, Layout::Rgb16)
     };
+    reserve_decode(handle, 8)?;
     let image = LibHeif::new()
         .decode(handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;

@@ -1,7 +1,7 @@
 use super::{
-    FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, corrected, covering_side, decode,
-    dimensions, flip_gap, gray_thumbnail, is_all_black, mean_difference, misses_turn, parse_size,
-    preview_turns, run_with_limit,
+    FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, capped_side, corrected, covering_side,
+    decode, dimensions, flip_gap, gray_thumbnail, is_all_black, mean_difference, misses_turn,
+    parse_size, preview_turns, run_with_limit,
 };
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::embedded_jpeg::find;
@@ -630,4 +630,21 @@ fn program_within_limit_gives_output() {
         run_with_limit(Path::new("/bin/ls"), &[OsStr::new("/no/such/file")], limit).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     assert!(error.to_string().contains("/no/such/file"), "{error}");
+}
+
+#[test]
+fn capped_side_keeps_the_buffer_within_the_cap() {
+    use crate::pictures::decode::MAX_PIXEL_BYTES;
+    // 20000 x 20000 x 8 bytes is 3.2 GB.
+    let side = capped_side((20_000, 20_000), 20_000);
+    assert!(u64::from(side) * u64::from(side) * 8 <= MAX_PIXEL_BYTES);
+    assert!(side > 8000);
+    // A 16-bit PSD of 20000 x 15000 stays below the cap too.
+    let side = capped_side((20_000, 15_000), 20_000);
+    assert!(u64::from(side) * u64::from(side) * 3 / 4 * 8 <= MAX_PIXEL_BYTES);
+    // The aspect counts: 40000 x 1000 is 320 MB.
+    assert_eq!(capped_side((40_000, 1000), 40_000), 40_000);
+    // A small image and a small side stay as they are.
+    assert_eq!(capped_side((64, 32), 4096), 4096);
+    assert_eq!(capped_side((6000, 4000), 6000), 6000);
 }

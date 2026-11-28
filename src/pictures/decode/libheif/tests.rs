@@ -412,3 +412,13 @@ fn pq_preview_maps_with_the_primary_peak() {
     let to_default = patch_difference(&preview, &map(Peak::DEFAULT));
     assert!(to_default > 2.0, "{to_default}");
 }
+
+#[test]
+fn a_header_above_the_cap_is_refused() {
+    use super::{decoded_bytes, reserve_pixels};
+    // A 16384 x 16384 frame is 1 GB in RGBA.
+    let huge = decoded_bytes(16_384, 16_384, 4);
+    let error = reserve_pixels(huge).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    reserve_pixels(decoded_bytes(6000, 4000, 8)).unwrap();
+}

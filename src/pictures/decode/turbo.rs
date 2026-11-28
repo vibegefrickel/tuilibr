@@ -1,9 +1,9 @@
 //! The libjpeg-turbo decode with its DCT scaling.
 
-use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::jpeg_color;
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::turns_quarter;
+use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES, reserve_pixels};
 use crate::pictures::resize::{rgb_resize_is_fastest, scaled_down_size};
 use image::metadata::Orientation;
 use image::{DynamicImage, RgbImage, RgbaImage};
@@ -49,6 +49,12 @@ fn pick_scaling_factor(
 }
 
 pub(super) fn decode_jpeg_turbo(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
+    if std::fs::metadata(path)?.len() > MAX_PIXEL_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the JPEG file is larger than 512 MB",
+        ));
+    }
     let data = std::fs::read(path)?;
     decode_jpeg_turbo_bytes(&data, target, None)
 }
@@ -117,9 +123,7 @@ fn decompress(
     let pitch = scaled.width * format.size();
     let bytes = scaled.height.saturating_mul(pitch);
     // The header sets the size: a small file can claim 65500 x 65500 pixels.
-    image::Limits::default()
-        .reserve(u64::try_from(bytes).unwrap_or(u64::MAX))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    reserve_pixels(u64::try_from(bytes).unwrap_or(u64::MAX))?;
     let mut image = turbojpeg::Image {
         pixels: vec![0u8; bytes],
         width: scaled.width,
@@ -151,6 +155,32 @@ const fn turned_target(target: (u32, u32), orientation: Option<Orientation>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A JPEG with zeros after it: the file is above the cap, and the data is a valid image.
+    fn oversized_jpeg(dir: &Path) -> std::path::PathBuf {
+        let path = dir.join("x.jpg");
+        RgbImage::new(8, 8).save(&path).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(MAX_PIXEL_BYTES + 1).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_file_above_the_cap_is_refused_before_the_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = oversized_jpeg(dir.path());
+        let error = decode_jpeg_turbo(&path, None).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("512 MB"), "{error}");
+    }
+
+    #[test]
+    fn the_image_route_decodes_the_file_after_the_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = oversized_jpeg(dir.path());
+        let decoded = crate::pictures::decode::raster::decode_raster(&path, None).unwrap();
+        assert_eq!(decoded.image.width(), 8);
+    }
 
     fn picked(orig: (usize, usize), target: (u32, u32)) -> (usize, usize) {
         let factor = pick_scaling_factor(orig.0, orig.1, target.0, target.1);

@@ -70,6 +70,16 @@ pub fn shown_size(path: &Path) -> Option<(u32, u32)> {
     if matches!(Route::for_path(path), Route::Sips) {
         return crate::pictures::decode::embedded_jpeg::find(path).map(|jpeg| jpeg.shown_size());
     }
+    // The boxes cost a few KB, a libheif context a 1 MB read buffer: phewr samples 64 files.
+    // The boxes hold the `ispe` size and the rotation, not the crop (`clap`). `decode::dimensions`
+    // gives the cropped size of libheif.
+    #[cfg(feature = "heic")]
+    if crate::pictures::decode::libheif::decodes_with_libheif(path)
+        && let Some(size) = crate::pictures::decode::heif_boxes::HeifItems::read(path)
+            .and_then(|items| items.primary_size())
+    {
+        return Some(size);
+    }
     crate::pictures::decode::dimensions(path)
 }
 

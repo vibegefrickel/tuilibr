@@ -5,10 +5,10 @@
 //! the route reads the size first. The embedded JPEG of a RAW file corrects a develop that sips
 //! does not turn or develops black.
 
-use crate::pictures::decode::Decoded;
 use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::{add_file_color, decode_upright};
+use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES};
 use crate::pictures::names::app_name;
 use crate::pictures::resize::{scaled_down_size, scaled_up_to};
 use crate::programs::output_within;
@@ -215,13 +215,16 @@ fn argument_path(path: &Path) -> PathBuf {
     }
 }
 
-/// `None` for the full image. A raster zoom needs no size query.
+/// `None` for the full image. The zoom (no target) asks for the size, so that the TIFF of sips
+/// stays within `MAX_PIXEL_BYTES`.
 fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<u32>> {
     let vector = extensions::has_extension(path, VECTOR_EXTENSIONS);
-    if target.is_none() && !vector {
-        return Ok(None);
-    }
-    let stored = stored_size(path)?;
+    let stored = match stored_size(path) {
+        Ok(stored) => stored,
+        // A raster zoom without a size runs as before: sips then reports its own error.
+        Err(_) if target.is_none() && !vector => return Ok(None),
+        Err(error) => return Err(error),
+    };
     Ok(match (target, vector) {
         (Some(target), false) => covering_side(stored, target),
         (Some(target), true) => {
@@ -229,8 +232,37 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
             let (w, h) = scaled_up_to(stored, target);
             Some(w.max(h))
         }
-        (None, _) => Some(stored.0.max(stored.1).max(VECTOR_ZOOM_SIDE)),
+        (None, true) => Some(capped_side(
+            stored,
+            stored.0.max(stored.1).max(VECTOR_ZOOM_SIDE),
+        )),
+        (None, false) => {
+            let longest = stored.0.max(stored.1);
+            let side = capped_side(stored, longest);
+            (side < longest).then_some(side)
+        }
     })
+}
+
+/// The longest side `side` of the output, lowered so that the buffer of the whole picture (the
+/// `stored` aspect) stays within `MAX_PIXEL_BYTES`. The count is 8 bytes per pixel: sips keeps the
+/// bit depth of the source, and a 16-bit RGBA TIFF is the largest.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the floor of a positive value below `side` fits in `u32`"
+)]
+fn capped_side(stored: (u32, u32), side: u32) -> u32 {
+    let longest = f64::from(stored.0.max(stored.1).max(1));
+    let scale = f64::from(side) / longest;
+    let bytes = f64::from(stored.0) * f64::from(stored.1) * 8.0 * scale * scale;
+    let cap = MAX_PIXEL_BYTES as f64;
+    if bytes <= cap {
+        return side;
+    }
+    // Round down: a rounded-up side can end above the cap.
+    let lowered = f64::from(side) * (cap / bytes).sqrt();
+    (lowered.floor() as u32).max(1)
 }
 
 /// The route does not know the EXIF orientation. The side covers the stored and the turned
