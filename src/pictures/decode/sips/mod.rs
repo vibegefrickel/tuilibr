@@ -221,8 +221,11 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
     let vector = extensions::has_extension(path, VECTOR_EXTENSIONS);
     let stored = match stored_size(path) {
         Ok(stored) => stored,
-        // A raster zoom without a size runs as before: sips then reports its own error.
-        Err(_) if target.is_none() && !vector => return Ok(None),
+        // A raster zoom without a size runs as before: sips then reports its own error. A sips
+        // that hangs on the size hangs on the decode too, so a time out stops here.
+        Err(error) if target.is_none() && !vector && error.kind() != io::ErrorKind::TimedOut => {
+            return Ok(None);
+        }
         Err(error) => return Err(error),
     };
     Ok(match (target, vector) {

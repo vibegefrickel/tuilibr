@@ -10,6 +10,8 @@ mod transform;
 
 #[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 pub use jpeg::jpeg_color;
+#[cfg(feature = "turbo")]
+pub(crate) use jpeg::jpeg_multi_scan;
 pub use jpeg::{exif_marks_adobe_rgb, jpeg_size};
 
 #[cfg(test)]
@@ -124,10 +126,15 @@ impl SourceColor {
                     transfer,
                 }
             }
+            _ if data.len() >= MAX_ICC_BYTES => Self::Srgb,
             _ => Self::Icc(data.into()),
         }
     }
 }
+
+/// The smallest profile that `moxcms` refuses (its `MAX_PROFILE_SIZE`). Such a profile converts
+/// as sRGB, so the transform cache does not keep its bytes.
+const MAX_ICC_BYTES: usize = 10 * 1024 * 1024;
 
 /// A source that `moxcms` cannot read converts as sRGB. A PQ or HLG source maps to SDR,
 /// a PQ source with its HDR10 peak.

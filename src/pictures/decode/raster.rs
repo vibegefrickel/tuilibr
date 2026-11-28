@@ -20,8 +20,11 @@ pub fn decode_jpeg_bytes(
     container_orientation: Option<u8>,
 ) -> io::Result<Decoded> {
     #[cfg(feature = "turbo")]
-    if let Ok(image) = super::turbo::decode_jpeg_turbo_bytes(data, target, container_orientation) {
-        return Ok(image);
+    match super::turbo::decode_jpeg_turbo_bytes(data, target, container_orientation) {
+        Ok(image) => return Ok(image),
+        // The `image` fallback decodes at full size, without the caps of the turbo route.
+        Err(error) if error.kind() == io::ErrorKind::QuotaExceeded => return Err(error),
+        Err(_) => {}
     }
     #[cfg(not(feature = "turbo"))]
     let _ = target;
@@ -103,6 +106,8 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
     let turbo_error = if is_jpeg(path) {
         match decode_jpeg_turbo(path, target) {
             Ok(img) => return Ok(img),
+            // The `image` fallback decodes at full size, without the caps of the turbo route.
+            Err(error) if error.kind() == io::ErrorKind::QuotaExceeded => return Err(error),
             Err(error) => Some(error),
         }
     } else {

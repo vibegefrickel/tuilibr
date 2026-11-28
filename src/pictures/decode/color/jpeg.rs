@@ -35,8 +35,9 @@ pub fn exif_marks_adobe_rgb(data: &[u8]) -> bool {
     uncalibrated && option_file
 }
 
-/// The segments before the entropy-coded data, as `(marker, payload)`. The walk skips the 0xFF
-/// fill bytes and the markers without a length. A cut segment yields one `None` and ends the walk.
+/// The segments up to the first SOS, as `(marker, payload)`. The SOS is the last item, because
+/// the entropy-coded data follows it. The walk skips the 0xFF fill bytes and the markers without
+/// a length. A cut segment yields one `None` and ends the walk.
 fn jpeg_segments(data: &[u8]) -> impl Iterator<Item = Option<(u8, &[u8])>> {
     let mut pos = if data.starts_with(&[0xFF, 0xD8]) {
         2
@@ -55,17 +56,18 @@ fn jpeg_segments(data: &[u8]) -> impl Iterator<Item = Option<(u8, &[u8])>> {
             match marker {
                 0xFF => pos += 1,
                 0x01 | 0xD0..=0xD8 => pos += 2,
-                // SOS starts the entropy-coded data, EOI ends the file.
-                0xDA | 0xD9 => return None,
+                0xD9 => return None,
                 _ => break marker,
             }
         };
+        // SOS starts the entropy-coded data.
+        done = marker == 0xDA;
         let &[length_high, length_low] = data.get(pos + 2..pos + 4)? else {
             return None;
         };
         let length = usize::from(u16::from_be_bytes([length_high, length_low]));
         let segment = data.get(pos + 4..pos + 2 + length);
-        done = segment.is_none();
+        done |= segment.is_none();
         pos += 2 + length;
         Some(segment.map(|segment| (marker, segment)))
     })
@@ -92,6 +94,25 @@ pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
         }
     }
     None
+}
+
+/// libjpeg-turbo holds the DCT coefficients of the whole image when the first scan lists fewer
+/// components than the frame, as for a progressive JPEG. `true` when the walk cannot tell.
+#[cfg(feature = "turbo")]
+pub(crate) fn jpeg_multi_scan(data: &[u8]) -> bool {
+    let mut frame_components = None;
+    for segment in jpeg_segments(data) {
+        let Some((marker, payload)) = segment else {
+            return true;
+        };
+        match (marker, payload) {
+            // The payload of a SOF: the precision, the height, the width, the component count.
+            (0xC0..=0xC2, &[_, _, _, _, _, count, ..]) => frame_components = Some(count),
+            (0xDA, &[count, ..]) => return frame_components.is_none_or(|frame| count < frame),
+            _ => {}
+        }
+    }
+    true
 }
 
 /// The `ICC_PROFILE` APP2 segments in sequence order. A profile above 64 KB spans several.

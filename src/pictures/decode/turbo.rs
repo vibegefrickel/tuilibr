@@ -1,6 +1,6 @@
 //! The libjpeg-turbo decode with its DCT scaling.
 
-use crate::pictures::decode::color::jpeg_color;
+use crate::pictures::decode::color::{jpeg_color, jpeg_multi_scan};
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::turns_quarter;
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES, reserve_pixels};
@@ -71,6 +71,7 @@ pub(super) fn decode_jpeg_turbo_bytes(
     let header = decompressor
         .read_header(data)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    reserve_multi_scan(&mut decompressor, &header, data)?;
 
     // libjpeg-turbo ignores the EXIF orientation.
     let orientation = container_orientation
@@ -133,7 +134,7 @@ fn decompress(
     };
     decompressor
         .decompress(data, image.as_deref_mut())
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        .map_err(|e| decompress_error(&e))?;
     let (w, h) = (side_u32(image.width), side_u32(image.height));
     let image = if rgb {
         RgbImage::from_raw(w, h, image.pixels).map(DynamicImage::ImageRgb8)
@@ -141,6 +142,50 @@ fn decompress(
         RgbaImage::from_raw(w, h, image.pixels).map(DynamicImage::ImageRgba8)
     };
     image.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid image dimensions"))
+}
+
+/// The scan limit of a multi-scan JPEG. An encoder writes about 10 scans. A crafted file with
+/// thousands of tiny scans keeps libjpeg-turbo busy for minutes.
+const MAX_SCANS: u32 = 500;
+
+/// Refuse a multi-scan JPEG (progressive, or with a first scan that lists fewer components than
+/// the frame) before libjpeg-turbo allocates its DCT coefficients. libjpeg-turbo holds them for
+/// the whole image at full size, at any DCT scale: 2 bytes per sample. The refusal has the kind
+/// `QuotaExceeded`, and the raster route then skips the `image` fallback: that fallback decodes at
+/// full size, without these caps.
+fn reserve_multi_scan(
+    decompressor: &mut turbojpeg::Decompressor,
+    header: &turbojpeg::DecompressHeader,
+    data: &[u8],
+) -> io::Result<()> {
+    if !header.is_progressive && !jpeg_multi_scan(data) {
+        return Ok(());
+    }
+    let components: u64 = match header.colorspace {
+        turbojpeg::Colorspace::Gray => 1,
+        turbojpeg::Colorspace::CMYK | turbojpeg::Colorspace::YCCK => 4,
+        _ => 3,
+    };
+    let samples = u64::try_from(header.width.saturating_mul(header.height)).unwrap_or(u64::MAX);
+    reserve_pixels(samples.saturating_mul(components).saturating_mul(2))
+        .map_err(|e| io::Error::new(io::ErrorKind::QuotaExceeded, e))?;
+    decompressor
+        .set_scan_limit(MAX_SCANS)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// The scan limit refusal has the kind `QuotaExceeded`, as the coefficient refusal has. The other
+/// errors have the kind `InvalidData`.
+fn decompress_error(error: &turbojpeg::Error) -> io::Error {
+    let text = error.to_string();
+    // shortcut: libjpeg-turbo names the scan limit only in its text ("... has more than 500
+    // scans"). Use an error code when turbojpeg gives one.
+    let kind = if text.contains("more than") && text.contains("scans") {
+        io::ErrorKind::QuotaExceeded
+    } else {
+        io::ErrorKind::InvalidData
+    };
+    io::Error::new(kind, text)
 }
 
 /// A quarter turn swaps the box sides. The DCT scaling keeps enough pixels for the turned
@@ -180,6 +225,115 @@ mod tests {
         let path = oversized_jpeg(dir.path());
         let decoded = crate::pictures::decode::raster::decode_raster(&path, None).unwrap();
         assert_eq!(decoded.image.width(), 8);
+    }
+
+    /// A JPEG of 16 x 16 pixels whose SOF marker claims `side` x `side`.
+    fn jpeg_claiming(side: u16, progressive: bool) -> Vec<u8> {
+        let pixels = vec![128u8; 16 * 16 * 3];
+        let image = turbojpeg::Image {
+            pixels: pixels.as_slice(),
+            width: 16,
+            pitch: 16 * 3,
+            height: 16,
+            format: turbojpeg::PixelFormat::RGB,
+        };
+        let mut compressor = turbojpeg::Compressor::new().unwrap();
+        compressor.set_progressive(progressive).unwrap();
+        compressor.set_subsamp(turbojpeg::Subsamp::None).unwrap();
+        let mut data = compressor.compress_to_vec(image).unwrap();
+        // SOF: FF C0 or FF C2, the length (2), the precision (1), the height (2), the width (2).
+        let marker = if progressive { 0xC2 } else { 0xC0 };
+        let sof = data
+            .windows(2)
+            .position(|pair| pair == [0xFF, marker])
+            .unwrap();
+        let [high, low] = side.to_be_bytes();
+        data[sof + 5..sof + 9].copy_from_slice(&[high, low, high, low]);
+        data
+    }
+
+    /// The first SOS lists only the first component, so the scans do not interleave.
+    fn one_component_first_scan(mut data: Vec<u8>) -> Vec<u8> {
+        let sos = data
+            .windows(2)
+            .position(|pair| pair == [0xFF, 0xDA])
+            .unwrap();
+        let length = usize::from(u16::from_be_bytes([data[sos + 2], data[sos + 3]]));
+        let (component, tables) = (data[sos + 5], data[sos + 6]);
+        let scan = [0xFF, 0xDA, 0, 8, 1, component, tables, 0, 63, 0];
+        data.splice(sos..sos + 2 + length, scan);
+        data
+    }
+
+    fn error_kind(result: io::Result<Decoded>) -> Option<io::ErrorKind> {
+        result.err().map(|error| error.kind())
+    }
+
+    #[test]
+    fn a_progressive_jpeg_reserves_its_coefficients_at_full_size() {
+        // The 1/8 scale gives 2500 x 2500 pixels (19 MB), but the coefficients take 2.4 GB.
+        let data = jpeg_claiming(20_000, true);
+        let header = turbojpeg::Decompressor::new()
+            .unwrap()
+            .read_header(&data)
+            .unwrap();
+        assert!(header.is_progressive);
+        assert_eq!((header.width, header.height), (20_000, 20_000));
+        let Err(error) = decode_jpeg_turbo_bytes(&data, Some((64, 64)), None) else {
+            panic!("the decode of 20000 x 20000 coefficients passed");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
+        assert_eq!(
+            error.to_string(),
+            reserve_pixels(u64::MAX).unwrap_err().to_string()
+        );
+    }
+
+    #[test]
+    fn the_coefficient_refusal_skips_the_image_fallback() {
+        // 12000 x 12000: the coefficients take 864 MB, above the cap. The full-size output of the
+        // `image` fallback takes 432 MB and passes its own reserve.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("x.jpg");
+        std::fs::write(&path, jpeg_claiming(12_000, true)).unwrap();
+        let result = crate::pictures::decode::raster::decode_raster(&path, Some((64, 64)));
+        assert_eq!(error_kind(result), Some(io::ErrorKind::QuotaExceeded));
+    }
+
+    #[test]
+    fn a_sequential_jpeg_with_separate_scans_reserves_its_coefficients() {
+        let interleaved = jpeg_claiming(20_000, false);
+        let separate = one_component_first_scan(interleaved.clone());
+        let result = decode_jpeg_turbo_bytes(&separate, Some((64, 64)), None);
+        assert_eq!(error_kind(result), Some(io::ErrorKind::QuotaExceeded));
+        // One interleaved scan needs no coefficients of the whole image.
+        let result = decode_jpeg_turbo_bytes(&interleaved, Some((64, 64)), None);
+        assert_ne!(error_kind(result), Some(io::ErrorKind::QuotaExceeded));
+    }
+
+    #[test]
+    fn the_scan_limit_refusal_has_the_quota_kind() {
+        let data = jpeg_claiming(16, true);
+        let mut decompressor = turbojpeg::Decompressor::new().unwrap();
+        decompressor.set_scan_limit(1).unwrap();
+        let mut image = turbojpeg::Image {
+            pixels: vec![0u8; 16 * 16 * 3],
+            width: 16,
+            pitch: 16 * 3,
+            height: 16,
+            format: turbojpeg::PixelFormat::RGB,
+        };
+        let error = decompressor
+            .decompress(&data, image.as_deref_mut())
+            .unwrap_err();
+        let error = decompress_error(&error);
+        assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded, "{error}");
+    }
+
+    #[test]
+    fn a_small_progressive_jpeg_decodes() {
+        let decoded = decode_jpeg_turbo_bytes(&jpeg_claiming(16, true), None, None).unwrap();
+        assert_eq!(decoded.image.width(), 16);
     }
 
     fn picked(orig: (usize, usize), target: (u32, u32)) -> (usize, usize) {

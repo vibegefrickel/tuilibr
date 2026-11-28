@@ -54,6 +54,14 @@ fn display_p3_icc_converts_nothing() {
 }
 
 #[test]
+fn a_profile_that_moxcms_refuses_is_srgb() {
+    let mut icc = vec![0; 10 * 1024 * 1024];
+    assert_eq!(SourceColor::icc(icc.clone()), SourceColor::Srgb);
+    icc.pop();
+    assert!(matches!(SourceColor::icc(icc), SourceColor::Icc(_)));
+}
+
+#[test]
 fn display_p3_green_clips_in_srgb() {
     let green = pixel([0, 255, 0, 128], &SourceColor::DisplayP3, ColorTarget::Srgb);
     assert_eq!(green[3], 128, "alpha stays");
