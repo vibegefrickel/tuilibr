@@ -3,19 +3,20 @@
 ## Handoff
 
 - Date: 2026-11-28
-- Commit: a01c95f
-- Done: the ponytail audit of 2026-11-28. Five workers fixed all findings, and each merge went
-  through a pre-review and tuicr: motion `772ec13`, terminal `fbc738f`, frame `0d20c72`, kitty
-  `cfa71d8`, decode `859ff83`.
-- Done: the frame merge removes `selected_pill`, `note_color` and `draw_dimmed_header`. No app
-  names a removed item.
-- Done: the cache-read pool gets a `panic_handler`, so a panic of a job does not abort the
-  process. The fix and its test are uncommitted in `src/pictures/jobs/pool.rs`.
-- Open (agent): a second audit pass that looks only for lean items: delete, reuse, yagni, merge.
-- Open (user): commit the pool fix. The Dotfiles session waits for the move of the dotfiles repo
-  and for `brew upgrade`.
+- Commit: dad391b
+- Done: the lean audit pass. Four workers with an auto review merged: frame `bb82657`, kitty
+  `08a179c`, colour `346a0b6`, decode `2a3d452`. The photos and the videos share one copy of the
+  colour math. `programs` holds `output_within` and `reap_on_thread`.
+- Done: the maintainer kept the generic key of `ThumbnailCache` (94 phewr call sites). The
+  `IconPicture::with_glyph` method stays, because glisr calls it.
+- Done: youtr, glisr and schnattr changed their call sites for `secondary` and `Answer::placement`.
+  The changes stay uncommitted in the apps.
+- Open (agent): none.
+- Open (user): commit the app changes. phewr must drop `Answer::placement` at
+  `kitty_output/mod.rs:112` and use `LazyEntry` in `app/thumbnails/tests.rs`. 8 icons wait for
+  an app (`docs/icons.md`, "none yet"). `Primaries` has two CICP maps (`of_cicp`, `of_source_color`).
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-28: `just check` green (794, 241 and 680 tests). No worker.
+- Health: 2026-11-28: each merge passed `just check` after its rebase. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
