@@ -112,14 +112,6 @@ impl ReaderPause {
         self.paused.load(Ordering::SeqCst)
     }
 
-    /// Whether the paused reader said that it stopped, so a test of the app sees that `pause`
-    /// returned because the reader waited, not after its half second.
-    ///
-    /// `pause` sets it to `false` first, and the reader sets it in its next pass.
-    pub fn is_idle(&self) -> bool {
-        self.idle.load(Ordering::SeqCst)
-    }
-
     /// The reader stopped: it holds no event any more.
     fn mark_idle(&self) {
         self.idle.store(true, Ordering::SeqCst);
@@ -247,10 +239,10 @@ mod tests {
         pause
             .paused
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(!pause.is_idle());
+        assert!(!pause.idle.load(std::sync::atomic::Ordering::SeqCst));
         let (goes_on, sent) = one_pausable_pass(&pause, |_| panic!("a paused reader polls"));
         assert!(goes_on && sent.is_empty());
-        assert!(pause.is_idle());
+        assert!(pause.idle.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]
@@ -258,13 +250,16 @@ mod tests {
         let pause = std::sync::Arc::new(ReaderPause::default());
         let reader = std::sync::Arc::clone(&pause);
         let thread = std::thread::spawn(move || {
-            while !reader.is_idle() {
+            while !reader.idle.load(std::sync::atomic::Ordering::SeqCst) {
                 pausable_pass(&reader, |_| Ok(None), &mut |_| true);
             }
         });
         let started = std::time::Instant::now();
         pause.pause();
-        assert!(pause.is_idle(), "the reader stopped");
+        assert!(
+            pause.idle.load(std::sync::atomic::Ordering::SeqCst),
+            "the reader stopped"
+        );
         assert!(
             started.elapsed() < super::PAUSE_WAIT,
             "the pause did not wait its whole time"

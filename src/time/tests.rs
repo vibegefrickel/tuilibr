@@ -4,10 +4,9 @@ use std::time::{Duration, SystemTime};
 
 use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil::date};
 
-use super::{
-    AgeStyle, LengthStyle, MinuteClock, age, bar_date, bar_time, clock, media_length,
-    until_next_minute,
-};
+use super::{AgeStyle, LengthStyle, MinuteClock, age, bar_date, bar_time, clock, media_length};
+
+use crate::frame::until_next_minute;
 
 /// 2026-11-19 12:00:00 UTC.
 fn now() -> Timestamp {

@@ -13,7 +13,5 @@ pub use age::{AgeStyle, age};
 pub use minute::MinuteClock;
 pub use text::{LengthStyle, bar_date, bar_time, clock, media_length};
 
-pub use crate::frame::until_next_minute;
-
 #[cfg(test)]
 mod tests;

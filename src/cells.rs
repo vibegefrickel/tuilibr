@@ -22,11 +22,6 @@ where
     }
 }
 
-/// A cell count as a `usize`, for the text measures.
-pub fn to_usize(value: u16) -> usize {
-    usize::from(value)
-}
-
 /// `value` rounded to a pixel size.
 #[expect(
     clippy::cast_possible_truncation,
@@ -68,9 +63,7 @@ pub const fn trunc_to_usize(value: f64) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        clamp_to_u16, round_to_u16, round_to_u32, to_u16, to_usize, trunc_to_i64, trunc_to_usize,
-    };
+    use super::{clamp_to_u16, round_to_u16, round_to_u32, to_u16, trunc_to_i64, trunc_to_usize};
 
     #[test]
     fn any_integer_clamps_to_a_cell_count() {
@@ -127,12 +120,5 @@ mod tests {
         assert_eq!(to_u16(65_535), u16::MAX);
         assert_eq!(to_u16(65_536), u16::MAX);
         assert_eq!(to_u16(usize::MAX), u16::MAX);
-    }
-
-    #[test]
-    fn to_usize_round_trips() {
-        assert_eq!(to_usize(0), 0);
-        assert_eq!(to_usize(u16::MAX), 65_535);
-        assert_eq!(to_u16(to_usize(1234)), 1234);
     }
 }

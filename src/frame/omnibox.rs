@@ -19,7 +19,7 @@ use crate::text_field::TextField;
 use super::{
     question::{QuestionView, draw_question},
     style::{alert, dim, note},
-    text::{display_width, truncate_start, truncate_width},
+    text::{display_width, truncate, truncate_width},
     text_input::{Rows, TextFieldView, draw_text_field, text_field_width},
 };
 
@@ -194,11 +194,7 @@ fn draw_typed(
 /// The status text in its tone, cut to the row from the end or from the start.
 fn draw_status(frame: &mut Frame<'_>, inner: Rect, text: &str, tone: Tone, keep_end: bool) {
     let width = usize::from(inner.width);
-    let cut = if keep_end {
-        truncate_start(text, width)
-    } else {
-        truncate_width(text, width)
-    };
+    let cut = truncate(text, width, keep_end);
     let style = match tone {
         Tone::Note => note(),
         Tone::Alert => alert(),

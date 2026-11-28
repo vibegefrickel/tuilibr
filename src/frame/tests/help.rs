@@ -201,7 +201,6 @@ fn a_low_screen_drops_the_padding_rows_first_and_then_the_margin() {
 fn the_width_holds_the_two_columns_the_gap_the_padding_and_the_border() {
     const WIDTH: u16 = help_width(6, 18);
     assert_eq!(WIDTH, TWO_COLUMNS - 4);
-    assert_eq!(view().width(), WIDTH);
 }
 
 #[test]

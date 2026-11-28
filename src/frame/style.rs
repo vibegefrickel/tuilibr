@@ -73,9 +73,8 @@ pub const fn unfocused_selection() -> Style {
 /// tone of the ground on a selected row.
 ///
 /// There the weight makes the hierarchy, because a dimmed or gray second tone has no contrast on
-/// the ground. The focus of the pane does not change the style. The parameter stays, so the
-/// call sites of the apps keep their form.
-pub const fn secondary(selected: bool, _focused: bool) -> Style {
+/// the ground. The focus of the pane does not change the style.
+pub const fn secondary(selected: bool) -> Style {
     if selected { Style::new() } else { dim() }
 }
 

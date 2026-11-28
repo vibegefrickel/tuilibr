@@ -120,7 +120,7 @@ pub fn draw_entry(frame: &mut Frame<'_>, picture: &mut dyn Pictures, entry: Entr
 /// with the pill at the right edge. The name gets the cut, never the pill.
 fn title(entry: &EntryView, width: usize) -> Line<'static> {
     let mut name_style = if entry.faint {
-        secondary(entry.selected, entry.focused)
+        secondary(entry.selected)
     } else {
         Style::default()
     };

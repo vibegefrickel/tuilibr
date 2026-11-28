@@ -9,12 +9,10 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 /// One edit of a text field, as the key map names it and `TextField::apply` runs it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edit {
     /// A typed character at the cursor.
     Insert(char),
-    /// A pasted text at the cursor.
-    InsertText(String),
     /// A line break at the cursor.
     Newline,
     /// One grapheme cluster to the left.
@@ -43,8 +41,6 @@ pub enum Edit {
     DeleteUnder,
     /// The word before the cursor goes (Ctrl-W).
     DeleteWordBefore,
-    /// The text before the cursor goes.
-    DeleteToStart,
     /// The text after the cursor goes (Ctrl-K).
     DeleteToEnd,
     /// The whole text goes (Ctrl-U).
@@ -55,7 +51,7 @@ pub enum Edit {
 
 impl Edit {
     /// Whether the edit only moves the cursor or asks for the editor, so that the text stays.
-    pub const fn moves_only(&self) -> bool {
+    pub const fn moves_only(self) -> bool {
         matches!(
             self,
             Self::Left

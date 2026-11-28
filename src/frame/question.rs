@@ -14,7 +14,7 @@ use ratatui::{
 use super::{
     SEPARATOR,
     style::dim,
-    text::{display_width, truncate_width},
+    text::{cut, spans_width, truncate_width},
 };
 
 /// A question with its keyed answers, filled by the caller. The text carries no answer keys: the
@@ -87,29 +87,14 @@ pub fn draw_question(frame: &mut Frame<'_>, area: Rect, view: &QuestionView<'_>)
     if !view.cancel.is_empty() {
         push_answer(&mut answers, "esc", view.cancel);
     }
-    let answers_width: usize = answers
-        .iter()
-        .map(|span| display_width(&span.content))
-        .sum();
+    let answers_width = spans_width(&answers);
     let mut spans = Vec::with_capacity(answers.len() + 1);
     if answers_width < width {
         spans.push(Span::raw(truncate_width(view.text, width - answers_width)));
         spans.extend(answers);
     } else {
         // No room for the text: the answers alone, cut at the end.
-        let mut used = 0;
-        for span in answers {
-            let span_width = display_width(&span.content);
-            if used + span_width > width {
-                spans.push(Span::styled(
-                    truncate_width(&span.content, width - used),
-                    span.style,
-                ));
-                break;
-            }
-            used += span_width;
-            spans.push(span);
-        }
+        spans = cut(answers, width);
     }
     frame.render_widget(
         Paragraph::new(Line::from(spans)),

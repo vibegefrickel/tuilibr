@@ -29,7 +29,7 @@ use std::{
     io::{self, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -165,9 +165,6 @@ pub(crate) fn edit_text_with(
         .args(words)
         .args(insert_mode_arguments(program))
         .arg(&file.path)
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
         .status()
         .map_err(EditorError::Start)?;
     if !status.success() {

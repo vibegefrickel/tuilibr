@@ -7,7 +7,7 @@
 use ratatui::style::Color;
 
 /// The xterm default RGB of the 16 palette slots, for a slot that the terminal did not answer.
-pub const XTERM_SLOTS: [[u8; 3]; 16] = [
+const XTERM_SLOTS: [[u8; 3]; 16] = [
     [0, 0, 0],
     [205, 0, 0],
     [0, 205, 0],
@@ -87,11 +87,6 @@ impl Palette {
         }
     }
 
-    /// The foreground of the theme: the OSC 10 answer, or the RGB of slot 7.
-    pub const fn foreground(&self) -> [u8; 3] {
-        self.foreground
-    }
-
     /// The RGB of the 256-colour slot `index`.
     fn indexed(&self, index: u8) -> [u8; 3] {
         match index {
@@ -151,7 +146,7 @@ mod tests {
     #[test]
     fn without_a_foreground_the_foreground_is_slot_7() {
         let palette = Palette::default();
-        assert_eq!(palette.foreground(), XTERM_SLOTS[7]);
+        assert_eq!(palette.foreground, XTERM_SLOTS[7]);
         assert_eq!(palette.rgb(Color::Reset), palette.rgb(Color::Gray));
     }
 }

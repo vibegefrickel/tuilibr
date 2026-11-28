@@ -25,61 +25,6 @@ mod tests;
 #[cfg(unix)]
 pub use one_time_move::{Moved, OtherVolume, move_once, move_once_with};
 
-/// The XDG base folders of the user, before an app adds its name.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BaseDirs {
-    /// The home folder, for a `~` in a config value.
-    pub home: PathBuf,
-    /// `$XDG_CONFIG_HOME` or `~/.config`.
-    pub config: PathBuf,
-    /// `$XDG_CACHE_HOME` or `~/.cache`.
-    pub cache: PathBuf,
-    /// `$XDG_STATE_HOME` or `~/.local/state`.
-    pub state: PathBuf,
-    /// `$XDG_DATA_HOME` or `~/.local/share`.
-    pub data: PathBuf,
-}
-
-impl BaseDirs {
-    /// Reads `HOME` and the `XDG_*_HOME` variables of the process.
-    pub fn from_env() -> io::Result<Self> {
-        Self::from_vars(|name| std::env::var_os(name))
-    }
-
-    /// Reads the variables through `lookup`, so that a test needs no environment. An empty
-    /// `HOME` is an error, because every fallback sits below it.
-    pub fn from_vars(lookup: impl Fn(&str) -> Option<OsString>) -> io::Result<Self> {
-        let home = lookup("HOME")
-            .filter(|home| !home.is_empty())
-            .map(PathBuf::from)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set or empty"))?;
-        let base = |variable: &str, fallback: &str| {
-            lookup(variable)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-        };
-        Ok(Self {
-            config: base("XDG_CONFIG_HOME", ".config"),
-            cache: base("XDG_CACHE_HOME", ".cache"),
-            state: base("XDG_STATE_HOME", ".local/state"),
-            data: base("XDG_DATA_HOME", ".local/share"),
-            home,
-        })
-    }
-
-    /// The folders of the app `name`: each base folder with `name` added.
-    pub fn app(&self, name: &str) -> AppDirs {
-        AppDirs {
-            home: self.home.clone(),
-            config: self.config.join(name),
-            cache: self.cache.join(name),
-            state: self.state.join(name),
-            data: self.data.join(name),
-        }
-    }
-}
-
 /// The folders of one app. The app adds its file names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppDirs {
@@ -105,20 +50,38 @@ impl AppDirs {
     /// `from_env` with the variables of `lookup`, so that a test needs no environment.
     ///
     /// A non-empty value of `root_variable` gives `<root>/config`, `<root>/cache`,
-    /// `<root>/state` and `<root>/data`, without the name of the app. Else the XDG folders of
-    /// `BaseDirs` with the name of the app apply.
+    /// `<root>/state` and `<root>/data`, without the name of the app. Else each folder is
+    /// `$XDG_<KIND>_HOME` or its fallback below `HOME` (`.config`, `.cache`, `.local/state`,
+    /// `.local/share`), with the name of the app added. An empty or relative XDG value counts as
+    /// unset. An empty `HOME` is an error, because every fallback sits below it.
     pub fn from_vars(
         name: &str,
         root_variable: Option<&str>,
         lookup: impl Fn(&str) -> Option<OsString>,
     ) -> io::Result<Self> {
-        let base = BaseDirs::from_vars(&lookup)?;
+        let home = lookup("HOME")
+            .filter(|home| !home.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set or empty"))?;
         let root = root_variable
             .and_then(&lookup)
             .filter(|root| !root.is_empty());
-        Ok(match root {
-            Some(root) => Self::below(Path::new(&root), base.home),
-            None => base.app(name),
+        if let Some(root) = root {
+            return Ok(Self::below(Path::new(&root), home));
+        }
+        let base = |variable: &str, fallback: &str| {
+            lookup(variable)
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .unwrap_or_else(|| home.join(fallback))
+                .join(name)
+        };
+        Ok(Self {
+            config: base("XDG_CONFIG_HOME", ".config"),
+            cache: base("XDG_CACHE_HOME", ".cache"),
+            state: base("XDG_STATE_HOME", ".local/state"),
+            data: base("XDG_DATA_HOME", ".local/share"),
+            home,
         })
     }
 
@@ -146,12 +109,6 @@ impl AppDirs {
             data: folder.to_path_buf(),
             ..self
         }
-    }
-
-    /// `path` with a leading `~` as the home folder, for a path in a config file. Every other
-    /// path stays as it is.
-    pub fn expand_home(&self, path: &Path) -> PathBuf {
-        expand_home(&self.home, path)
     }
 }
 

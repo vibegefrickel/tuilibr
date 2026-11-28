@@ -105,20 +105,28 @@ fn write_and_rename(
 /// through another API (an image encoder) takes this name and renames the file itself.
 pub fn temp_path(path: &Path) -> io::Result<PathBuf> {
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    sibling_path(
+        path,
+        &format!(
+            ".{}.{}{TEMP_SUFFIX}",
+            std::process::id(),
+            SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ),
+    )
+}
+
+/// `.<name><suffix>` in the folder of `path`, for a temp or part copy beside the final file.
+pub(crate) fn sibling_path(path: &Path, suffix: &str) -> io::Result<PathBuf> {
     let name = path.file_name().ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("{} has no file name", path.display()),
         )
     })?;
-    let mut temp = OsString::from(".");
-    temp.push(name);
-    temp.push(format!(
-        ".{}.{}{TEMP_SUFFIX}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    Ok(path.with_file_name(temp))
+    let mut sibling = OsString::from(".");
+    sibling.push(name);
+    sibling.push(suffix);
+    Ok(path.with_file_name(sibling))
 }
 
 /// The final name of a temp file name, or `None` for any other name, so that a scan of a cache

@@ -44,12 +44,6 @@ pub struct HelpView<'a> {
 }
 
 impl<'a> HelpView<'a> {
-    /// The width of the box with two columns, so that a const assert of the app can hold it
-    /// against the screen width that the app promises.
-    pub const fn width(&self) -> u16 {
-        help_width(self.key_width, self.text_width)
-    }
-
     /// The first heading, key or description that does not fit its column, or `None`. The draw
     /// cuts a longer text without a sign, so the test of an app asserts `None`.
     pub fn first_misfit(&self) -> Option<&'a str> {
@@ -203,7 +197,7 @@ const HINT: &str = "any key closes";
 /// Both tests leave room for the margin of `dialog_box`.
 pub fn help_size(area: Rect, view: &HelpView<'_>) -> (u16, u16) {
     let column = view.key_width + view.text_width;
-    let width = view.width();
+    let width = help_width(view.key_width, view.text_width);
     let one_column_height = column_rows(&view.columns.concat()) + DIALOG_FRAME_ROWS;
     if area.width < width + 4 && one_column_height <= area.height.saturating_sub(2) {
         return (column + DIALOG_FRAME_COLUMNS, one_column_height);

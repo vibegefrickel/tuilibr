@@ -73,9 +73,18 @@ pub fn spread(left: Vec<Span<'static>>, right: Vec<Span<'static>>, width: usize)
     Line::from(spans)
 }
 
+/// `text` cut to `max` columns with `…`, at the start when `keep_end`, else at the end.
+pub(super) fn truncate(text: &str, max: usize, keep_end: bool) -> String {
+    if keep_end {
+        truncate_start(text, max)
+    } else {
+        truncate_width(text, max)
+    }
+}
+
 /// The spans that fit `room`. The first span that does not fit gets a cut with `…`, and the rest
 /// drop.
-fn cut(spans: Vec<Span<'static>>, room: usize) -> Vec<Span<'static>> {
+pub(super) fn cut(spans: Vec<Span<'static>>, room: usize) -> Vec<Span<'static>> {
     let mut room = room;
     let mut kept = Vec::new();
     for span in spans {

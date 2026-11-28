@@ -87,23 +87,14 @@ pub fn draw_text_field(
                 area.width - prefix_columns,
                 area.height,
             );
-            for (index, row) in wrapped
+            let rows: Vec<Line<'_>> = wrapped
                 .rows
                 .iter()
                 .skip(scroll)
                 .take(usize::from(area.height))
-                .enumerate()
-            {
-                let y = text.y + to_u16(index);
-                frame.render_widget(
-                    Paragraph::new(Line::styled(row.clone(), view.style)),
-                    Rect {
-                        y,
-                        height: 1,
-                        ..text
-                    },
-                );
-            }
+                .map(|row| Line::styled(row.clone(), view.style))
+                .collect();
+            frame.render_widget(Paragraph::new(rows), text);
             if scroll == 0 {
                 frame.render_widget(
                     Paragraph::new(Line::from(view.prefix.clone())),

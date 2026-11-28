@@ -31,7 +31,7 @@ mod reader;
 pub mod start;
 mod sync;
 
-pub use palette::{Palette, XTERM_SLOTS};
+pub use palette::Palette;
 #[cfg(feature = "pictures")]
 pub use reader::spawn_filtered_reader;
 pub use reader::{ReaderPause, spawn_pausable_reader};
@@ -213,13 +213,8 @@ impl Session {
     }
 
     /// Turns the mouse reports off or on at run time, for example while a child window plays a
-    /// video. A second call with the same value writes nothing.
-    pub fn set_mouse(&mut self, on: bool) -> io::Result<()> {
-        self.set_mouse_to(&mut io::stdout(), on)
-    }
-
-    /// `set_mouse` with the bytes to `out`, so that a test of the app reads what goes to the
-    /// terminal.
+    /// video. A second call with the same value writes nothing. The bytes go to `out`, so that a
+    /// test of the app reads what goes to the terminal.
     pub fn set_mouse_to(&mut self, out: &mut impl Write, on: bool) -> io::Result<()> {
         if on == self.mouse {
             return Ok(());

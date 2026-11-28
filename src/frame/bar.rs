@@ -14,7 +14,7 @@ use crate::cells::to_u16;
 use super::{
     split::NARROW_BELOW,
     style::bar,
-    text::{display_width, truncate_start, truncate_width},
+    text::{display_width, spans_width, truncate, truncate_width},
 };
 
 /// Separates the parts of a row with room, never with a divider: the parts of the middle and the
@@ -73,7 +73,7 @@ pub struct BarView {
 /// not fit has an empty area.
 pub fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect, current: usize) -> Vec<Rect> {
     let block = mode_block(&view.mode, area.width);
-    let cells = |spans: &[Span<'_>]| to_u16(spans.iter().map(Span::width).sum::<usize>());
+    let cells = |spans: &[Span<'_>]| to_u16(spans_width(spans));
     let block_cells = cells(std::slice::from_ref(&block));
     let time = padded(&view.time).width();
     let mut groups = view.right;
@@ -96,7 +96,7 @@ pub fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect, current: usize
     );
     let mut spans = vec![block];
     spans.extend(left);
-    let used: usize = spans.iter().chain(&view.icons).map(Span::width).sum();
+    let used = spans_width(&spans) + spans_width(&view.icons);
     let width = usize::from(area.width).saturating_sub(used);
     let middle_full: usize = view
         .middle
@@ -117,7 +117,7 @@ pub fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect, current: usize
     // The middle sits in the center of what the sides leave.
     let free = width
         .saturating_sub(right.width())
-        .saturating_sub(middle.iter().map(Span::width).sum::<usize>());
+        .saturating_sub(spans_width(&middle));
     spans.push(Span::raw(" ".repeat(free / 2)));
     spans.extend(middle);
     spans.push(Span::raw(" ".repeat(free - free / 2)));
@@ -214,11 +214,7 @@ pub(super) fn fit_parts(parts: &[String], room: usize, keep_end: bool) -> String
     if text.is_empty() {
         return text;
     }
-    if keep_end {
-        padded(&truncate_start(&text, inner))
-    } else {
-        padded(&truncate_width(&text, inner))
-    }
+    padded(&truncate(&text, inner, keep_end))
 }
 
 /// The groups at the right edge as they fit `room`: the first groups drop first. The last group

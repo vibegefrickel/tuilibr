@@ -144,16 +144,7 @@ fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
 
 /// The part copy of a move to `new`: `.<name>.part` in the same folder.
 fn part_path(new: &Path) -> io::Result<PathBuf> {
-    let name = new.file_name().ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("{} has no file name", new.display()),
-        )
-    })?;
-    let mut part = std::ffi::OsString::from(".");
-    part.push(name);
-    part.push(PART_SUFFIX);
-    Ok(new.with_file_name(part))
+    crate::files::sibling_path(new, PART_SUFFIX)
 }
 
 /// Copies `old` to `part` and compares the two. Only a folder, a file or a link can move.

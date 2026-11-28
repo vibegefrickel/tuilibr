@@ -160,14 +160,6 @@ fn delete_word_before_removes_the_word_and_the_spaces_before_the_cursor() {
 }
 
 #[test]
-fn delete_to_start_removes_the_text_before_the_cursor() {
-    let mut field = field_at("Grüße 🎉 Köln", 7);
-    assert!(field.delete_to_start());
-    assert_eq!((field.text(), field.cursor()), (" Köln", 0));
-    assert!(!field.delete_to_start());
-}
-
-#[test]
 fn delete_to_end_removes_the_text_from_the_cursor() {
     let mut field = field_at("Grüße 🎉 Köln", 6);
     assert!(field.delete_to_end());
@@ -587,9 +579,8 @@ mod keys {
             "the cursor is at the end already"
         );
         assert!(field.apply(Edit::Left));
-        assert!(!field.apply(Edit::InsertText(String::new())));
-        assert!(field.apply(Edit::InsertText("xy".to_owned())));
-        assert_eq!(field.text(), "abxyc");
+        assert!(field.apply(Edit::Insert('x')));
+        assert_eq!(field.text(), "abxc");
     }
 }
 
@@ -603,7 +594,7 @@ mod text_edits {
     fn a_cursor_move_is_no_text_edit() {
         let mut field = field_at("abc", 1);
         for edit in [Edit::Left, Edit::End, Edit::WordLeft, Edit::OpenEditor] {
-            assert!(!field.edit_text(edit.clone()), "{edit:?}");
+            assert!(!field.edit_text(edit), "{edit:?}");
         }
         assert_eq!(field.text(), "abc");
         assert_eq!(field.cursor(), 0, "the moves still run");
@@ -618,10 +609,8 @@ mod text_edits {
             "nothing under the cursor"
         );
         assert!(field.edit_text(Edit::DeleteBefore));
-        assert!(!field.edit_text(Edit::InsertText(String::new())));
         assert!(field.edit_text(Edit::Clear));
         assert!(!field.edit_text(Edit::Clear), "the text is empty already");
-        assert!(!field.edit_text(Edit::DeleteToStart));
     }
 
     #[test]

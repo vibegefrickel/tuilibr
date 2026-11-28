@@ -227,11 +227,6 @@ impl TextField {
         self.delete_range(self.word_start_before(), self.cursor)
     }
 
-    /// Deletes the text before the cursor, like readline `C-u`.
-    pub fn delete_to_start(&mut self) -> bool {
-        self.delete_range(0, self.cursor)
-    }
-
     /// Deletes the text from the cursor to the end, like readline `C-k`.
     pub fn delete_to_end(&mut self) -> bool {
         self.delete_range(self.cursor, self.character_count())
@@ -252,7 +247,6 @@ impl TextField {
     pub fn apply(&mut self, edit: Edit) -> bool {
         match edit {
             Edit::Insert(character) => self.insert(character),
-            Edit::InsertText(text) => self.insert_text(&text),
             Edit::Newline => self.insert_newline(),
             Edit::Left => self.move_left(),
             Edit::Right => self.move_right(),
@@ -267,7 +261,6 @@ impl TextField {
             Edit::DeleteBefore => self.delete_before(),
             Edit::DeleteUnder => self.delete_under(),
             Edit::DeleteWordBefore => self.delete_word_before(),
-            Edit::DeleteToStart => self.delete_to_start(),
             Edit::DeleteToEnd => self.delete_to_end(),
             Edit::Clear => self.clear(),
             // The app opens the editor.
