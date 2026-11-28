@@ -26,13 +26,15 @@ pub(super) fn convert_sdr(matrix: &Matrix, signal: [f64; 3]) -> [f64; 3] {
     apply(matrix, signal.map(srgb_to_linear)).map(|value| linear_to_srgb(value.clamp(0.0, 1.0)))
 }
 
-/// Display light in nits for one BT.2020 HDR signal value per channel.
-fn hdr_nits(hdr: Hdr, signal: [f64; 3]) -> [f64; 3] {
+/// Display light in nits for one HDR signal value per channel. `scene_luma` is the Y row of the
+/// source primaries.
+fn hdr_nits(hdr: Hdr, scene_luma: [f64; 3], signal: [f64; 3]) -> [f64; 3] {
     match hdr {
         Hdr::Hlg => {
             // The inverse OETF to scene light, then the OOTF of a 1000 nit display (gamma 1.2).
             let scene = signal.map(|value| Hdr::Hlg.light(value));
-            let luma = 0.2627 * scene[0] + 0.6780 * scene[1] + 0.0593 * scene[2];
+            let luma =
+                scene_luma[0] * scene[0] + scene_luma[1] * scene[1] + scene_luma[2] * scene[2];
             let gain = HDR_PEAK_NITS * luma.max(0.0).powf(0.2);
             scene.map(|value| value * gain)
         }
@@ -41,7 +43,7 @@ fn hdr_nits(hdr: Hdr, signal: [f64; 3]) -> [f64; 3] {
 }
 
 /// One SDR output value per channel (gamma 2.4) in the target primaries. `luma` is the Y row
-/// of the target.
+/// of the target, `scene_luma` the Y row of the source.
 ///
 /// The highlights roll off with an extended Reinhard curve on the luminance, which reaches
 /// white at `peak` nits, and the hue stays. A color outside the target moves toward its gray of
@@ -51,9 +53,10 @@ pub(super) fn tone_map(
     peak: f64,
     matrix: &Matrix,
     luma: [f64; 3],
+    scene_luma: [f64; 3],
     signal: [f64; 3],
 ) -> [f64; 3] {
-    let nits = hdr_nits(hdr, signal);
+    let nits = hdr_nits(hdr, scene_luma, signal);
     let mut linear = apply(matrix, nits).map(|value| value / SDR_WHITE_NITS);
     let luminance = luma[0] * linear[0] + luma[1] * linear[1] + luma[2] * linear[2];
     if luminance > 0.0 {

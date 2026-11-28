@@ -34,15 +34,16 @@ impl Hdr {
 // The cube reads the signal of an SDR video or animation with the sRGB curve, as
 // `decode::color` reads an untagged still image and a CICP image with a video curve.
 impl Primaries {
-    /// An unknown `color_primaries` name is BT.709.
-    pub(in crate::pictures::motion) fn of_name(name: &str) -> Self {
+    /// `None` for an unknown `color_primaries` name. The caller picks the default.
+    pub(in crate::pictures::motion) fn of_name(name: &str) -> Option<Self> {
         match name {
-            "smpte170m" | "smpte240m" => Self::Smpte170m,
-            "bt470bg" => Self::Bt470Bg,
-            "smpte432" => Self::DisplayP3,
-            "smpte431" => Self::DciP3,
-            "bt2020" => Self::Bt2020,
-            _ => Self::Bt709,
+            "bt709" => Some(Self::Bt709),
+            "smpte170m" | "smpte240m" => Some(Self::Smpte170m),
+            "bt470bg" => Some(Self::Bt470Bg),
+            "smpte432" => Some(Self::DisplayP3),
+            "smpte431" => Some(Self::DciP3),
+            "bt2020" => Some(Self::Bt2020),
+            _ => None,
         }
     }
 
@@ -119,10 +120,10 @@ fn icc_known_space(data: &[u8]) -> Option<SourceColor> {
 pub(in crate::pictures::motion) enum CubeSource {
     /// An SDR signal with the sRGB curve.
     Sdr(Primaries),
-    /// An HLG signal with BT.2020 primaries, for the 1000 nit reference display.
-    Hlg,
-    /// A PQ signal with BT.2020 primaries, rolled off to the peak of its HDR10 metadata.
-    Pq(Peak),
+    /// An HLG signal with its primaries, for the 1000 nit reference display.
+    Hlg(Primaries),
+    /// A PQ signal with its primaries, rolled off to the peak of its HDR10 metadata.
+    Pq(Primaries, Peak),
 }
 
 /// One cube from its source into the terminal target space.
@@ -143,8 +144,8 @@ impl Cube {
         target: ColorTarget,
     ) -> Option<Self> {
         let source = match hdr {
-            Some(Hdr::Hlg) => CubeSource::Hlg,
-            Some(Hdr::Pq) => CubeSource::Pq(Peak::bucket(peak)),
+            Some(Hdr::Hlg) => CubeSource::Hlg(primaries),
+            Some(Hdr::Pq) => CubeSource::Pq(primaries, Peak::bucket(peak)),
             None if primaries == Primaries::of_target(target) => return None,
             None => CubeSource::Sdr(primaries),
         };
@@ -155,8 +156,10 @@ impl Cube {
     fn file_name(self) -> String {
         let source = match self.source {
             CubeSource::Sdr(primaries) => format!("color-{}", primaries.file_part()),
-            CubeSource::Hlg => "tonemap-hlg".to_owned(),
-            CubeSource::Pq(peak) => format!("tonemap-pq{}", peak.nits()),
+            CubeSource::Hlg(primaries) => format!("tonemap-hlg-{}", primaries.file_part()),
+            CubeSource::Pq(primaries, peak) => {
+                format!("tonemap-pq{}-{}", peak.nits(), primaries.file_part())
+            }
         };
         let target = match self.target {
             ColorTarget::DisplayP3 => "p3",
@@ -173,8 +176,10 @@ impl Cube {
                 let matrix = conversion(source, target);
                 Box::new(move |signal| convert_sdr(&matrix, signal))
             }
-            CubeSource::Hlg => hdr_mapping(Hdr::Hlg, HDR_PEAK_NITS, target),
-            CubeSource::Pq(peak) => hdr_mapping(Hdr::Pq, f64::from(peak.nits()), target),
+            CubeSource::Hlg(source) => hdr_mapping(Hdr::Hlg, HDR_PEAK_NITS, source, target),
+            CubeSource::Pq(source, peak) => {
+                hdr_mapping(Hdr::Pq, f64::from(peak.nits()), source, target)
+            }
         }
     }
 
@@ -223,14 +228,20 @@ impl Cube {
     }
 }
 
-/// The tone map of a BT.2020 HDR signal that rolls off to `peak` nits.
-fn hdr_mapping(hdr: Hdr, peak: f64, target: Primaries) -> Box<dyn Fn([f64; 3]) -> [f64; 3]> {
-    let matrix = conversion(Primaries::Bt2020, target);
+/// The tone map of an HDR signal with the `source` primaries that rolls off to `peak` nits.
+fn hdr_mapping(
+    hdr: Hdr,
+    peak: f64,
+    source: Primaries,
+    target: Primaries,
+) -> Box<dyn Fn([f64; 3]) -> [f64; 3]> {
+    let matrix = conversion(source, target);
     let luma = rgb_to_xyz(target)[1];
-    Box::new(move |signal| tone_map(hdr, peak, &matrix, luma, signal))
+    let scene_luma = rgb_to_xyz(source)[1];
+    Box::new(move |signal| tone_map(hdr, peak, &matrix, luma, scene_luma, signal))
 }
 
-const CUBE_VERSION: u32 = 4;
+const CUBE_VERSION: u32 = 5;
 const SDR_LUT_SIZE: u32 = 17;
 /// 33 points per channel, as in common `.cube` files.
 const HDR_LUT_SIZE: u32 = 33;
@@ -255,8 +266,9 @@ fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
         return None;
     }
     // The atomic write: a second app process or a parallel thumbnail job never reads half a cube.
+    // The app reuses each file that exists, so the write syncs: a power loss leaves no cut cube.
     if !file.is_file() {
-        crate::files::write_atomic_unsynced(&file, cube.text().as_bytes(), None).ok()?;
+        crate::files::write_atomic(&file, cube.text().as_bytes(), None).ok()?;
     }
     Some(file)
 }

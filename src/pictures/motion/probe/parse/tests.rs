@@ -160,6 +160,20 @@ fn pixel_format_gives_samples_and_hardware() {
 }
 
 #[test]
+fn untagged_hdr_is_bt2020() {
+    let untagged = IPHONE_HLG.replace(r#""color_primaries":"bt2020","#, "");
+    assert_eq!(
+        parse(untagged.as_bytes(), None).unwrap().primaries,
+        Primaries::Bt2020
+    );
+    let bt709 = IPHONE_HLG.replace(r#""bt2020""#, r#""bt709""#);
+    assert_eq!(
+        parse(bt709.as_bytes(), None).unwrap().primaries,
+        Primaries::Bt709
+    );
+}
+
+#[test]
 fn portrait_clip_swaps_size() {
     let info = parse(PORTRAIT.as_bytes(), None).unwrap();
     assert_eq!((info.width, info.height, info.rotation), (48, 64, 90));

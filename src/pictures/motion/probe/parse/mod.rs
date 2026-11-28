@@ -141,7 +141,13 @@ pub(super) fn parse(json: &[u8], packet_limit: Option<usize>) -> io::Result<Vide
     };
     let hdr = Hdr::of_name(&stream.color_transfer);
     let hdr_peak = hdr.and_then(|_| peak_of(&stream.side_data_list));
-    let primaries = Primaries::of_name(&stream.color_primaries);
+    // An untagged HDR stream is BT.2020, as an HDR still. An untagged SDR stream is BT.709.
+    let untagged = if hdr.is_some() {
+        Primaries::Bt2020
+    } else {
+        Primaries::Bt709
+    };
+    let primaries = Primaries::of_name(&stream.color_primaries).unwrap_or(untagged);
     let samples = samples(&stream.pix_fmt);
     let hardware = samples.depth <= MAX_HARDWARE_DEPTH || stream.codec_name == "prores";
     if let Some(limit) = packet_limit

@@ -692,11 +692,13 @@ impl Screen {
 
     /// The app cleared the screen, for example after a program ran in the terminal. The next
     /// flushes send and place every picture again. The terminal can still hold the pictures, so
-    /// their ids move to `maybe_stored`, and a later delete still reaches them.
+    /// their ids move to `maybe_stored`, and a later delete still reaches them. The ids of an
+    /// earlier clear stay in `maybe_stored`.
     pub fn cleared(&mut self) {
-        let ids: Vec<u32> = self.store.ids().collect();
+        let mut ids = std::mem::take(&mut self.maybe_stored);
+        ids.extend(self.store.ids());
         self.forget_all();
-        self.maybe_stored.extend(ids);
+        self.maybe_stored = ids;
     }
 
     /// The terminal has the focus again. A terminal or a multiplexer can drop pictures while

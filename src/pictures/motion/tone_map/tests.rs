@@ -31,15 +31,15 @@ const ALL_PRIMARIES: [Primaries; 6] = [
 
 fn hdr_cube(hdr: Hdr, target: ColorTarget) -> Cube {
     let source = match hdr {
-        Hdr::Hlg => CubeSource::Hlg,
-        Hdr::Pq => CubeSource::Pq(Peak::DEFAULT),
+        Hdr::Hlg => CubeSource::Hlg(Primaries::Bt2020),
+        Hdr::Pq => CubeSource::Pq(Primaries::Bt2020, Peak::DEFAULT),
     };
     Cube { source, target }
 }
 
 fn pq_cube(nits: f64, target: ColorTarget) -> Cube {
     Cube {
-        source: CubeSource::Pq(Peak::bucket(Some(nits))),
+        source: CubeSource::Pq(Primaries::Bt2020, Peak::bucket(Some(nits))),
         target,
     }
 }
@@ -141,8 +141,9 @@ fn p3_target_widens_saturated_colors() {
         }
         // BT.2020 red is outside both targets. In Display P3, it keeps more of its saturation.
         let (wide, narrow) = (p3([0.9, 0.2, 0.2]), srgb([0.9, 0.2, 0.2]));
+        // The 1e-6 allows the float noise of the computed luma row in a clipped channel.
         assert!(
-            wide[1] <= narrow[1] && wide[2] < narrow[2],
+            wide[1] <= narrow[1] + 1e-6 && wide[2] < narrow[2],
             "{wide:?} {narrow:?}"
         );
     }
@@ -219,15 +220,15 @@ fn target_space_needs_no_cube() {
             "HLG keeps its reference display"
         );
     }
-    assert_eq!(Primaries::of_name("bt709"), Primaries::Bt709);
-    assert_eq!(Primaries::of_name("smpte170m"), Primaries::Smpte170m);
-    assert_eq!(Primaries::of_name("smpte240m"), Primaries::Smpte170m);
-    assert_eq!(Primaries::of_name("bt470bg"), Primaries::Bt470Bg);
-    assert_eq!(Primaries::of_name("smpte431"), Primaries::DciP3);
-    assert_eq!(Primaries::of_name("bt470m"), Primaries::Bt709);
-    assert_eq!(Primaries::of_name(""), Primaries::Bt709);
-    assert_eq!(Primaries::of_name("smpte432"), Primaries::DisplayP3);
-    assert_eq!(Primaries::of_name("bt2020"), Primaries::Bt2020);
+    assert_eq!(Primaries::of_name("bt709"), Some(Primaries::Bt709));
+    assert_eq!(Primaries::of_name("smpte170m"), Some(Primaries::Smpte170m));
+    assert_eq!(Primaries::of_name("smpte240m"), Some(Primaries::Smpte170m));
+    assert_eq!(Primaries::of_name("bt470bg"), Some(Primaries::Bt470Bg));
+    assert_eq!(Primaries::of_name("smpte431"), Some(Primaries::DciP3));
+    assert_eq!(Primaries::of_name("bt470m"), None);
+    assert_eq!(Primaries::of_name(""), None);
+    assert_eq!(Primaries::of_name("smpte432"), Some(Primaries::DisplayP3));
+    assert_eq!(Primaries::of_name("bt2020"), Some(Primaries::Bt2020));
 }
 
 #[test]
@@ -323,6 +324,7 @@ fn each_cube_has_own_name() {
         hdr_cube(Hdr::Hlg, ColorTarget::Srgb),
         hdr_cube(Hdr::Pq, ColorTarget::DisplayP3),
         pq_cube(4000.0, ColorTarget::Srgb),
+        Cube::for_video(Some(Hdr::Pq), None, Primaries::Bt709, ColorTarget::Srgb).unwrap(),
         Cube::for_video(None, None, Primaries::Bt709, ColorTarget::DisplayP3).unwrap(),
         Cube::for_video(None, None, Primaries::DisplayP3, ColorTarget::Srgb).unwrap(),
         Cube::for_video(None, None, Primaries::Bt2020, ColorTarget::DisplayP3).unwrap(),
@@ -334,17 +336,27 @@ fn each_cube_has_own_name() {
     assert_eq!(
         names,
         [
-            "tonemap-hlg-p3-v4.cube",
-            "tonemap-hlg-srgb-v4.cube",
-            "tonemap-pq1000-p3-v4.cube",
-            "tonemap-pq4000-srgb-v4.cube",
-            "color-bt709-p3-v4.cube",
-            "color-p3-srgb-v4.cube",
-            "color-bt2020-p3-v4.cube",
-            "color-smpte170m-srgb-v4.cube",
-            "color-dcip3-p3-v4.cube",
+            "tonemap-hlg-bt2020-p3-v5.cube",
+            "tonemap-hlg-bt2020-srgb-v5.cube",
+            "tonemap-pq1000-bt2020-p3-v5.cube",
+            "tonemap-pq4000-bt2020-srgb-v5.cube",
+            "tonemap-pq1000-bt709-srgb-v5.cube",
+            "color-bt709-p3-v5.cube",
+            "color-p3-srgb-v5.cube",
+            "color-bt2020-p3-v5.cube",
+            "color-smpte170m-srgb-v5.cube",
+            "color-dcip3-p3-v5.cube",
         ]
     );
+}
+
+/// A PQ stream with BT.709 primaries gets its own cube and its own file.
+#[test]
+fn pq_cube_reads_its_primaries() {
+    let bt2020 = hdr_cube(Hdr::Pq, ColorTarget::Srgb);
+    let bt709 = Cube::for_video(Some(Hdr::Pq), None, Primaries::Bt709, ColorTarget::Srgb).unwrap();
+    assert_ne!(bt709.text(), bt2020.text());
+    assert_ne!(bt709.file_name(), bt2020.file_name());
 }
 
 #[test]
@@ -353,7 +365,7 @@ fn cube_file_written_once() {
     let cache = dir.path().join("cache");
     let cube = hdr_cube(Hdr::Pq, ColorTarget::DisplayP3);
     let file = cube_file(&[&cache], cube).unwrap();
-    assert_eq!(file, cache.join("tonemap-pq1000-p3-v4.cube"));
+    assert_eq!(file, cache.join("tonemap-pq1000-bt2020-p3-v5.cube"));
     assert_eq!(std::fs::read_to_string(&file).unwrap(), cube.text());
     std::fs::write(&file, "kept").unwrap();
     assert_eq!(cube_file(&[&cache], cube), Some(file.clone()));
@@ -375,7 +387,7 @@ fn unusable_dir_falls_back() {
     for first in [odd.as_path(), unwritable] {
         assert_eq!(
             cube_file(&[first, &fallback], cube),
-            Some(fallback.join("tonemap-hlg-srgb-v4.cube")),
+            Some(fallback.join("tonemap-hlg-bt2020-srgb-v5.cube")),
             "{}",
             first.display()
         );
@@ -397,12 +409,21 @@ fn non_ascii_path_keeps_cube() {
 fn map_matches_player_cube() {
     use crate::pictures::motion::tone_map::{Cube, CubeSource};
     let sources = Peak::BUCKETS
-        .map(|peak| (CubeSource::Pq(peak), 16, peak))
+        .map(|peak| (CubeSource::Pq(Primaries::Bt2020, peak), 9, 16, peak))
         .into_iter()
-        .chain([(CubeSource::Hlg, 18, Peak::DEFAULT)]);
+        .chain([
+            (CubeSource::Hlg(Primaries::Bt2020), 9, 18, Peak::DEFAULT),
+            (
+                CubeSource::Pq(Primaries::Bt709, Peak::DEFAULT),
+                1,
+                16,
+                Peak::DEFAULT,
+            ),
+            (CubeSource::Hlg(Primaries::Bt709), 1, 18, Peak::DEFAULT),
+        ]);
     for target in TARGETS {
-        for (source, transfer, peak) in sources.clone() {
-            let map = ToneMap::of_source(&cicp(9, transfer), target)
+        for (source, primaries, transfer, peak) in sources.clone() {
+            let map = ToneMap::of_source(&cicp(primaries, transfer), target)
                 .unwrap()
                 .with_peak(peak);
             let cube = Cube { source, target };

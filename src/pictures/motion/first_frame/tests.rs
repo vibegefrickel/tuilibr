@@ -100,11 +100,12 @@ fn only_hdr_first_frame_gets_cube() {
     assert_eq!(first_frame_cube(&sdr, target, &[dir.path()]), None);
     let hlg = crate::pictures::motion::probe::VideoInfo {
         hdr: Some(Hdr::Hlg),
+        primaries: Primaries::Bt2020,
         ..sdr
     };
     assert_eq!(
         first_frame_cube(&hlg, target, &[dir.path()]),
-        Some(dir.path().join("tonemap-hlg-p3-v4.cube"))
+        Some(dir.path().join("tonemap-hlg-bt2020-p3-v5.cube"))
     );
     let red = || image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255]));
     // sRGB red is (234, 51, 35) in Display P3, as for a still image.
@@ -124,6 +125,7 @@ fn first_frame_matches_player_chain() {
     let decoder = fake_decoder(crate::pictures::motion::probe::VideoInfo {
         rotation: 90,
         hdr: Some(Hdr::Hlg),
+        primaries: Primaries::Bt2020,
         samples: Samples {
             depth: 10,
             ..Samples::NV12
@@ -147,7 +149,7 @@ fn first_frame_matches_player_chain() {
         args.contains("scale_vt=w=32:h=18,transpose_vt=dir=clock"),
         "{args}"
     );
-    assert!(args.contains("tonemap-hlg-srgb-v4.cube"), "{args}");
+    assert!(args.contains("tonemap-hlg-bt2020-srgb-v5.cube"), "{args}");
     assert!(
         args.ends_with("-f rawvideo -pix_fmt rgba -frames:v 1 pipe:1"),
         "{args}"

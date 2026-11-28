@@ -472,6 +472,27 @@ fn a_picture_from_before_a_clear_still_gets_its_delete() {
 }
 
 #[test]
+fn a_picture_from_before_two_clears_still_gets_its_delete() {
+    let cells = Rect::new(0, 0, 4, 2);
+    let twice_cleared = || {
+        let mut screen = Screen::default();
+        update(&mut screen, &[(7, cells), (8, cells)], &[]);
+        screen.cleared();
+        update(&mut screen, &[(8, cells)], &[]);
+        screen.cleared();
+        screen
+    };
+    let mut screen = twice_cleared();
+    let after = update(&mut screen, &[], &[7]);
+    assert!(after.contains("a=d,d=I,i=7,"), "{after:?}");
+    let mut screen = twice_cleared();
+    let mut out = Vec::new();
+    screen.delete_all(&mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains("a=d,d=I,i=7,"), "the quit deletes it: {out:?}");
+}
+
+#[test]
 fn a_picture_under_the_text_gets_a_negative_z() {
     let mut screen = Screen::default();
     let mut frame = Placements::default();
