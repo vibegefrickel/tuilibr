@@ -2,20 +2,21 @@
 
 ## Handoff
 
-- Date: 2026-11-28
-- Commit: 2a78e3e
-- Done: the lean audit pass. Four workers merged: frame `bb82657`, kitty `08a179c`, colour
-  `346a0b6`, decode `2a3d452`. Photos and videos share one copy of the colour math.
-- Done: the 8 unused icons are gone, and one CICP table serves stills and animations (`fb0eaa9`).
-- Done: the third audit. Three workers fixed 11 findings: text field and atomic write `14ad223`,
-  libheif, sips and turbo caps `29c686a`, screen clear, synced cubes and HDR video primaries
-  `0f9ec79`. Cube version 5 holds the stream primaries in the name.
-- Done: the maintainer kept the generic key of `ThumbnailCache`. `IconPicture::with_glyph` stays,
-  because glisr calls it.
+- Date: 2026-11-29
+- Commit: 40cc68b
+- Done: the lean audit pass (frame `bb82657`, kitty `08a179c`, colour `346a0b6`, decode
+  `2a3d452`), the removal of 8 unused icons and one CICP table (`fb0eaa9`).
+- Done: the third audit, 11 fixes: `14ad223`, `29c686a`, `0f9ec79` (cube version 5 holds the
+  stream primaries). `35df99c` narrowed two feature gates that broke phewr.
+- Done: the fourth audit, 14 fixes: the multi-scan JPEG and HEIF thumbnail caps, the sips wait
+  and the ICC size `3bf7ae3`; the AVIS alpha stream and the Lottie delay `b9d1f98`; dangling
+  symlinks, file modes, held Kitty losses and the place_over delete `1b78f09`. phewr calls
+  `decode::dimensions` first for its status row (uncommitted in phewr).
+- Done (uncommitted): `just lint` builds each decoder feature and `test-support` alone.
 - Open (agent): none.
-- Open (user): commit the app changes. phewr updates its cube and primaries doc lines.
+- Open (user): commit the justfile and this handoff, and the app changes.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-28: each merge passed `just check` after its rebase. No worker.
+- Health: 2026-11-29: `just check` green (817, 247 and 692 tests). No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

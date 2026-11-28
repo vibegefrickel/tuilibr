@@ -25,6 +25,9 @@ lint:
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --no-default-features
     CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --no-default-features --features pictures
+    # Each decoder and the test helpers alone, as an app builds them: a gate that is too wide warns
+    # only here.
+    for feature in turbo heic jxl lottie sips test-support; do CARGO_BUILD_WARNINGS=deny cargo check --all-targets --no-default-features --features "$feature"; done
 
 # Apply the lint and formatting fixes that clippy and rustfmt can do on their own.
 fix:
