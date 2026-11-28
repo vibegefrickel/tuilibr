@@ -8,8 +8,8 @@ use crossterm::event::KeyboardEnhancementFlags;
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::{
-    LendError, Modes, Session, disable_mouse, enable_mouse, enter_to, install_panic_hook_with,
-    release_terminal_to, repaint_on_next_draw,
+    LendError, Modes, Session, disable_mouse, enable_mouse, enter_to, install_panic_hook,
+    install_panic_hook_with, release_terminal_to, repaint_on_next_draw,
 };
 
 /// Each part of `parts` appears in `text`, after the part before it.
@@ -99,6 +99,15 @@ fn modes_that_are_off_write_nothing_of_their_own() {
     assert_eq!(release, "\x1b[?2026l\x1b[?25h\x1b[?1049l");
 }
 
+/// Holds the test that sets `PANIC_RELEASED` apart from the tests that suspend a session: under
+/// plain `cargo test` the tests of one process run in parallel, and the flag makes `suspend` a
+/// no-op.
+fn session_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[test]
 fn the_mouse_goes_off_and_on_once_each() {
     let mut session = Session::detached(Modes {
@@ -126,6 +135,7 @@ fn the_mouse_goes_off_and_on_once_each() {
 
 #[test]
 fn a_suspended_session_turns_the_mouse_on_at_the_resume_only() {
+    let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
     session.suspend().unwrap();
     let mut out = Vec::new();
@@ -137,6 +147,7 @@ fn a_suspended_session_turns_the_mouse_on_at_the_resume_only() {
 
 #[test]
 fn a_lend_gives_the_value_of_the_child_and_takes_the_terminal_back() {
+    let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
     let mut terminal = Terminal::new(TestBackend::new(4, 1)).unwrap();
     let value = session
@@ -162,6 +173,7 @@ fn a_lend_error_reads_as_the_terminal_error_and_keeps_the_value() {
 fn a_worker_panic_inside_the_log_writer_skips_the_worker_hook() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    let _lock = session_lock();
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
     install_panic_hook_with(Modes::default(), move |_| {
@@ -408,6 +420,22 @@ mod late_answers {
             vec![j],
             "a key after the answer"
         );
+    }
+
+    #[test]
+    fn alt_underscore_and_the_keys_after_it_pass_while_a_kitty_answer_is_owed() {
+        let start = Instant::now();
+        let owed = LateAnswers {
+            kitty: 1,
+            foreground: false,
+        };
+        let mut filter = LateAnswerFilter::owed_from(owed, start);
+        let keys = vec![
+            alt('_'),
+            plain(KeyCode::Char('a')),
+            plain(KeyCode::Char('b')),
+        ];
+        assert_eq!(passed(&mut filter, keys.clone(), start), keys);
     }
 
     #[test]
@@ -735,10 +763,31 @@ mod start {
 
 #[test]
 fn a_detached_session_reports_its_active_state() {
+    let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
     assert!(session.is_active());
     session.suspend().unwrap();
     assert!(!session.is_active());
     session.resume().unwrap();
     assert!(session.is_active());
+}
+
+#[test]
+fn a_session_gives_nothing_back_after_the_panic_hook_released_the_terminal() {
+    let _lock = session_lock();
+    // The hook acts on the thread that installs it, so the whole run happens in one thread.
+    let ui = std::thread::spawn(|| {
+        install_panic_hook(Modes::default());
+        let mut session = Session::detached(Modes::default());
+        let panicked = std::panic::catch_unwind(|| panic!("a panic of the UI thread"));
+        assert!(panicked.is_err());
+        // The unwind of a real panic drops the session: `restore` is the same call.
+        session.restore().unwrap();
+        session.is_active()
+    });
+    let still_active = ui.join();
+    // Reset before the assert, so a failure leaves no hook and no flag for the other tests.
+    drop(std::panic::take_hook());
+    super::PANIC_RELEASED.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(still_active.ok(), Some(true), "restore ran after the hook");
 }

@@ -1,12 +1,13 @@
 //! The answers of the terminal that come after the start queries. crossterm reads a late answer
 //! as key presses, so the reader of the keys drops it here, before the keys act.
 //!
-//! A late Kitty answer `ESC _ G i=31;OK ESC \` arrives as Alt+`_`, `G`, `i`, ... and Alt+`\`. A
-//! late OSC 10 answer `ESC ] 10;rgb:... BEL` arrives as Alt+`]`, `1`, `0`, ... and Ctrl+`g` (or
-//! Alt+`\` for an ST end). A late OSC 4 answer of the palette `ESC ] 4;n;rgb:... BEL` arrives as
-//! Alt+`]`, `4`, ... in the same way. The owed OSC answer covers the OSC 4 answers too, but only
-//! the OSC 10 answer pays for it. The owed Kitty answers and the owed OSC answer count apart: a
-//! Kitty answer pays for no OSC answer. A terminal that answers DA1 but never OSC 10 keeps one owed
+//! `AnswerKeys` removes each whole Kitty answer `ESC _ G ... ESC \` first, and it pays for one owed
+//! Kitty answer. So an Alt+`_` that reaches this filter is a user key. A late OSC 10 answer
+//! `ESC ] 10;rgb:... BEL` arrives as Alt+`]`, `1`, `0`, ... and Ctrl+`g` (or Alt+`\` for an ST
+//! end). A late OSC 4 answer of the palette `ESC ] 4;n;rgb:... BEL` arrives as Alt+`]`, `4`, ... in
+//! the same way. The owed OSC answer covers the OSC 4 answers too, but only the OSC 10 answer pays
+//! for it. The owed Kitty answers and the owed OSC answer count apart: a Kitty answer pays for no
+//! OSC answer. A terminal that answers DA1 but never OSC 10 keeps one owed
 //! OSC 10 answer for the whole run. Then a real Alt+`]` and the printable keys after it go, until
 //! Alt+`\`, Ctrl+`g` or a key that fits no answer ends the swallow.
 
@@ -43,10 +44,10 @@ pub const OWED_FOR: Duration = Duration::from_secs(5);
 #[derive(Debug)]
 pub struct LateAnswerFilter {
     keys: AnswerKeys,
-    /// The owed answers. Each one ends with Alt+`\`, an OSC answer also with Ctrl+`g`.
+    /// The owed answers. An OSC answer ends with Alt+`\` or Ctrl+`g`.
     owed: LateAnswers,
-    /// The opener of the answer in progress: `_` for Kitty, `]` for OSC.
-    inside: Option<char>,
+    /// An OSC answer is in progress.
+    inside: bool,
     /// The first key after the opener of an OSC answer in progress: `1` for OSC 10, `4` for
     /// OSC 4.
     osc_head: Option<char>,
@@ -73,7 +74,7 @@ impl LateAnswerFilter {
         Self {
             keys: AnswerKeys::default(),
             owed,
-            inside: None,
+            inside: false,
             osc_head: None,
             owed_until: start + OWED_FOR,
         }
@@ -123,7 +124,7 @@ impl LateAnswerFilter {
 
     /// Nothing is owed after `OWED_FOR`, unless an answer is in progress.
     fn expire(&mut self, now: Instant) {
-        if now >= self.owed_until && self.inside.is_none() {
+        if now >= self.owed_until && !self.inside {
             self.owed = LateAnswers::default();
         }
     }
@@ -138,7 +139,8 @@ impl LateAnswerFilter {
 
     /// True when `event` belongs to an owed late answer. A resize, a focus report or a key
     /// release passes and keeps the swallow, because crossterm can put it between the keys of
-    /// one answer. A press that fits no answer ends the swallow.
+    /// one answer. A press that fits no answer ends the swallow. Only Alt+`]` opens a swallow:
+    /// `AnswerKeys` already removed each whole Kitty answer, so an Alt+`_` here is a user key.
     fn swallows(&mut self, event: &Event) -> bool {
         let Event::Key(key) = event else {
             return false;
@@ -149,53 +151,38 @@ impl LateAnswerFilter {
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
-            KeyCode::Char(open @ ('_' | ']'))
-                if alt && self.inside.is_none() && self.owes(open) =>
-            {
-                self.inside = Some(open);
+            KeyCode::Char(']') if alt && !self.inside && self.owed.foreground => {
+                self.inside = true;
                 true
             }
-            KeyCode::Char('\\') if alt && self.inside.is_some() => self.end_answer(),
-            KeyCode::Char('g') if ctrl && self.inside == Some(']') => self.end_answer(),
+            KeyCode::Char('\\') if alt && self.inside => self.end_answer(),
+            KeyCode::Char('g') if ctrl && self.inside => self.end_answer(),
             KeyCode::Char(character)
-                if self.inside.is_some()
+                if self.inside
                     && !alt
                     && !ctrl
                     && character.is_ascii()
                     && !character.is_ascii_control() =>
             {
-                if self.inside == Some(']') && self.osc_head.is_none() {
+                if self.osc_head.is_none() {
                     self.osc_head = Some(character);
                 }
                 true
             }
             _ => {
-                self.inside = None;
+                self.inside = false;
                 self.osc_head = None;
                 false
             }
         }
     }
 
-    /// True when an answer with the opener `open` is owed.
-    const fn owes(&self, open: char) -> bool {
-        if open == ']' {
-            self.owed.foreground
-        } else {
-            self.owed.kitty > 0
-        }
-    }
-
-    /// The last key of an answer: that answer is owed no more. An OSC 4 answer leaves the OSC
+    /// The last key of an OSC answer: that answer is owed no more. An OSC 4 answer leaves the OSC
     /// answer owed, because more OSC 4 answers and the OSC 10 answer can follow.
     fn end_answer(&mut self) -> bool {
-        let head = self.osc_head.take();
-        if self.inside.take() == Some(']') {
-            if head != Some('4') {
-                self.owed.foreground = false;
-            }
-        } else {
-            self.owed.kitty = self.owed.kitty.saturating_sub(1);
+        self.inside = false;
+        if self.osc_head.take() != Some('4') {
+            self.owed.foreground = false;
         }
         true
     }

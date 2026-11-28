@@ -8,8 +8,7 @@
 //!
 //! A picker or an editor that borrows the terminal reads the keys itself. `ReaderPause` holds the
 //! reader for that time, so a keystroke of the child never reaches the app. A paused reader needs
-//! a poll with a timeout, so `spawn_reader` takes no pause, and `spawn_pausable_reader` and
-//! `spawn_filtered_reader` take one.
+//! a poll with a timeout, so `spawn_pausable_reader` and `spawn_filtered_reader` take a pause.
 
 use std::io;
 use std::sync::Arc;
@@ -34,23 +33,12 @@ const PAUSE_WAIT: Duration = Duration::from_millis(500);
 /// The longest wait of one poll of a reader with a pause. A pause takes effect after it.
 const POLL: Duration = Duration::from_millis(50);
 
-/// Starts the reader thread, so that an app gets every event of the terminal in its own loop.
-///
-/// `send` gets each event in its order and returns `false` when the app wants no more events.
-/// After a read error, `send` gets the error and the thread ends.
-pub fn spawn_reader(
-    send: impl FnMut(io::Result<Event>) -> bool + Send + 'static,
-) -> io::Result<JoinHandle<()>> {
-    thread::Builder::new()
-        .name(THREAD_NAME.to_owned())
-        .spawn(move || read_until_stop(event::read, send))
-}
-
 /// Starts the reader thread with a pause, so that an app can lend the terminal to a child process
 /// (`Session::lend`) while the thread runs on.
 ///
-/// `send` acts as in `spawn_reader`. The thread polls at most 50 ms at a time, so a pause takes
-/// effect within that time.
+/// `send` gets each event in its order and returns `false` when the app wants no more events.
+/// After a read error, `send` gets the error and the thread ends. The thread polls at most
+/// 50 ms at a time, so a pause takes effect within that time.
 pub fn spawn_pausable_reader(
     pause: Arc<ReaderPause>,
     mut send: impl FnMut(io::Result<Event>) -> bool + Send + 'static,
@@ -87,21 +75,6 @@ fn poll_terminal(timeout: Duration) -> io::Result<Option<Event>> {
         event::read().map(Some)
     } else {
         Ok(None)
-    }
-}
-
-/// Reads with `read` and hands each result to `send`, until `send` returns `false` or a read
-/// fails.
-fn read_until_stop(
-    mut read: impl FnMut() -> io::Result<Event>,
-    mut send: impl FnMut(io::Result<Event>) -> bool,
-) {
-    loop {
-        let event = read();
-        let failed = event.is_err();
-        if !send(event) || failed {
-            break;
-        }
     }
 }
 
@@ -221,47 +194,15 @@ mod filtered {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
     use std::io;
 
     use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 
-    use super::{ReaderPause, pausable_pass, read_until_stop};
+    use super::{ReaderPause, pausable_pass};
 
     /// A key press of `character`.
     fn key(character: char) -> Event {
         Event::Key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE))
-    }
-
-    #[test]
-    fn the_reader_sends_each_event_and_ends_after_a_read_error() {
-        let reads = RefCell::new(vec![
-            Err(io::Error::other("gone")),
-            Ok(key('b')),
-            Ok(key('a')),
-        ]);
-        let mut sent = Vec::new();
-        read_until_stop(
-            || reads.borrow_mut().pop().unwrap_or_else(|| Ok(key('z'))),
-            |event| {
-                sent.push(event.map_err(|error| error.to_string()));
-                true
-            },
-        );
-        assert_eq!(sent, [Ok(key('a')), Ok(key('b')), Err("gone".to_owned())]);
-    }
-
-    #[test]
-    fn the_reader_ends_when_the_app_wants_no_more_events() {
-        let mut reads = 0;
-        read_until_stop(
-            || {
-                reads += 1;
-                Ok(key('a'))
-            },
-            |_| false,
-        );
-        assert_eq!(reads, 1);
     }
 
     #[test]

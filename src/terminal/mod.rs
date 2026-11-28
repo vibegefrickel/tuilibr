@@ -7,6 +7,7 @@
 
 use std::io::{self, Write};
 use std::panic::PanicHookInfo;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::{
     cursor,
@@ -33,8 +34,12 @@ mod sync;
 pub use palette::{Palette, XTERM_SLOTS};
 #[cfg(feature = "pictures")]
 pub use reader::spawn_filtered_reader;
-pub use reader::{ReaderPause, spawn_pausable_reader, spawn_reader};
+pub use reader::{ReaderPause, spawn_pausable_reader};
 pub use sync::{BEGIN_SYNC, END_SYNC, draw_synchronized, synchronized};
+
+/// The panic hook gave the terminal back. The unwind then drops the `Session`, and a second
+/// release would pop the keyboard mode stack of the main screen and write over the panic message.
+static PANIC_RELEASED: AtomicBool = AtomicBool::new(false);
 
 /// The modes of the terminal that an app turns on for its run.
 ///
@@ -233,7 +238,7 @@ impl Session {
     /// Gives the terminal to a child process: the modes off, raw mode off, the cursor shown, the
     /// screen left. `resume` takes it back. A second call changes nothing.
     pub fn suspend(&mut self) -> io::Result<()> {
-        if !self.active {
+        if !self.active || PANIC_RELEASED.load(Ordering::SeqCst) {
             return Ok(());
         }
         self.active = false;
@@ -425,6 +430,7 @@ fn install_hook(modes: Modes, worker: Option<WorkerHook>) {
                 reason = "the terminal is in a panic, a failed release cannot be reported"
             )]
             let _ = release_terminal_to(&mut io::stdout(), modes, disable_raw_mode);
+            PANIC_RELEASED.store(true, Ordering::SeqCst);
             previous(info);
         } else if let Some(worker) = &worker {
             if !in_log_writer() {
