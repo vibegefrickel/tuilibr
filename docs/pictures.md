@@ -388,11 +388,14 @@ key is lost, and the start takes no longer than in plain Ghostty.
   `$TMPDIR` (626 MB on 2026-11-11), and the maintainer deletes them by hand.
 - Every image converts into Display P3 (phewr `[terminal] colorspace`), because Ghostty shows the
   pixels without a conversion.
-- Every decode route caps its pixel buffer at 512 MB (`image::Limits`), also libjpeg-turbo and the
-  JPEG preview fallback. A small JPEG whose header claims a huge size fails before the
-  allocation.
+- Every decode route caps its pixel buffer at 512 MB (`image::Limits`), also libjpeg-turbo, the
+  JPEG preview fallback and libheif. A small file whose header claims a huge size fails before
+  the allocation. libjpeg-turbo refuses a file above 512 MB before it reads the file. The sips
+  zoom lowers its `-Z` side, so that the temp TIFF stays below 512 MB at 8 bytes per pixel.
 - `decode::dimensions` gives the shown size after the EXIF orientation on every route. A JPEG
-  size comes from the first 256 KB with the marker walk, a JXL size from the codestream header.
+  size comes from the first 256 KB with the marker walk, a JXL size from the codestream header,
+  a HEIC size from libheif with the crop of `clap`. `shape::shown_size` reads only the HEIF boxes
+  for the grid sample, without the crop.
 - The thumbnail cache key hashes the version (`<app>-thumbnail-v23`), the path, the size, the
   mtime, the target size and the color target. A fixed FNV-1a hash makes the key, so a new Rust
   release keeps the cache. If the thumbnail output changes, raise `v23` in
