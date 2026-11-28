@@ -14,9 +14,10 @@
   `decode::dimensions` first for its status row (uncommitted in phewr).
 - Done (uncommitted): `just lint` builds each decoder feature and `test-support` alone.
 - Open (agent): none.
-- Open (user): commit the justfile and this handoff, and the app changes.
+- Open (user): commit the app changes of today in youtr, glisr and phewr.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (817, 247 and 692 tests). No worker.
+- Health: 2026-11-29: `just check` green (817, 247 and 692 tests). All five apps pass `just check`
+  against `88b5591`. Real-file tests of the new caps passed. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
