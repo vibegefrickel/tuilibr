@@ -147,8 +147,8 @@ pub fn first_frame_args(
 /// The frames of one grid loop run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LoopSampling {
-    /// Every keyframe and no other frame (`-skip_frame nokey`).
-    Keyframes,
+    /// Every keyframe and no other frame (`-skip_frame nokey`), up to the frame cap if any.
+    Keyframes(Option<usize>),
     /// At most `count` frames at a constant `fps` from the start. An animation keeps its delays,
     /// and a short clip with few keyframes gets frames between them.
     Fps {
@@ -180,9 +180,9 @@ pub fn loop_args(
     // A loop runs in the background and takes at most 2 cores.
     let mut input_options: Vec<&str> = vec!["-threads", "2", "-filter_threads", "1"];
     let frames = match sampling {
-        LoopSampling::Keyframes => {
+        LoopSampling::Keyframes(cap) => {
             input_options.extend(["-skip_frame", "nokey"]);
-            None
+            cap
         }
         LoopSampling::Fps { fps, count } => {
             info.fps = fps;

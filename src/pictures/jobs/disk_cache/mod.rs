@@ -11,7 +11,7 @@ use std::time::SystemTime;
 /// When the thumbnail output changes, change the number. The app name keeps the keys of two apps
 /// apart.
 fn thumbnail_cache_version() -> String {
-    format!("{}-thumbnail-v22", crate::pictures::names::app_name())
+    format!("{}-thumbnail-v23", crate::pictures::names::app_name())
 }
 
 /// QOI decodes twice as fast as PNG at the same file size.
@@ -25,16 +25,48 @@ const OLD_CACHE_EXTENSION: &str = "png";
 /// The extension of the loop files of the grid. The prune removes them before the stills.
 pub const LOOP_EXTENSION: &str = "loop";
 
-/// The name of the thumbnail folder below the cache root of an app.
-const THUMBNAIL_FOLDER: &str = "thumbnails";
+/// A file that a hit has not touched for this long gets a new modification time.
+const TOUCH_AGE: std::time::Duration = std::time::Duration::from_hours(24);
 
-/// The folder of the thumbnail cache below `cache_root`, the cache folder of the app.
-///
-/// The module offers no default folder: the app passes the folder of its thumbnails. The prune
-/// deletes the cache files at the top of that folder, so the thumbnails must not share it with
-/// other files of the app. The prune also refuses a folder that holds a subfolder.
-pub fn thumbnail_dir_below(cache_root: &Path) -> PathBuf {
-    cache_root.join(THUMBNAIL_FOLDER)
+/// Set the modification time of a cache file that a hit read to now, so the prune removes the
+/// least used file first. A file younger than a day keeps its time, to save the write.
+pub(crate) fn touch_if_old(file: &Path) {
+    let old = std::fs::metadata(file)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_some_and(|age| age > TOUCH_AGE);
+    if old {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a cache file with an old time is only pruned early"
+        )]
+        let _ = std::fs::File::options()
+            .write(true)
+            .open(file)
+            .and_then(|handle| handle.set_modified(SystemTime::now()));
+    }
+}
+
+/// A fixed 64-bit FNV-1a hash. The std hasher gives no promise across Rust releases.
+struct Fnv1a(u64);
+
+impl Default for Fnv1a {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl std::hash::Hasher for Fnv1a {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
 }
 
 /// The length and the modification time of a source file. The disk cache hashes it into the
@@ -71,6 +103,7 @@ impl CacheEntry {
     pub fn load(&self) -> Option<RgbaImage> {
         let bytes = std::fs::read(&self.file).ok()?;
         if let Ok(image) = image::load_from_memory_with_format(&bytes, CACHE_FORMAT) {
+            touch_if_old(&self.file);
             Some(image.into_rgba8())
         } else {
             #[expect(
@@ -159,7 +192,6 @@ fn cache_entry(
     version: &str,
     extension: &str,
 ) -> Option<CacheEntry> {
-    use std::collections::hash_map::DefaultHasher;
     use std::fs;
     use std::hash::{Hash, Hasher};
 
@@ -169,7 +201,7 @@ fn cache_entry(
     let mtime = stamp.mtime?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     let canonical_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
 
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = Fnv1a::default();
     version.hash(&mut hasher);
     crate::pictures::decode::color::target().hash(&mut hasher);
     canonical_path.hash(&mut hasher);
@@ -301,7 +333,6 @@ mod tests {
     /// valid.
     #[test]
     fn key_hashes_old_key_input() {
-        use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
         let dir = test_dir();
@@ -314,7 +345,7 @@ mod tests {
             .unwrap()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap();
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = super::Fnv1a::default();
         super::thumbnail_cache_version().hash(&mut hasher);
         crate::pictures::decode::color::target().hash(&mut hasher);
         fs::canonicalize(&source).unwrap().hash(&mut hasher);
@@ -328,6 +359,42 @@ mod tests {
             get_cache_file_path(&cache, &source, (120, 80)),
             Some(cache.join(format!("{:016x}.qoi", hasher.finish())))
         );
+    }
+
+    #[test]
+    fn fnv1a_has_a_fixed_value() {
+        use std::hash::Hasher;
+        let mut hasher = super::Fnv1a::default();
+        hasher.write(b"a");
+        assert_eq!(hasher.finish(), 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[test]
+    fn hit_touches_an_old_file_only() {
+        let dir = test_dir();
+        let cache = dir.path().join("cache");
+        let source = dir.path().join("a.png");
+        RgbaImage::new(4, 4).save(&source).unwrap();
+        let thumb = RgbaImage::new(2, 3);
+        try_save_to_disk_cache(&cache, &source, (2, 3), &thumb).unwrap();
+        let file = get_cache_file_path(&cache, &source, (2, 3)).unwrap();
+        let mtime = |file: &std::path::Path| fs::metadata(file).unwrap().modified().unwrap();
+        let old = SystemTime::now() - std::time::Duration::from_hours(72);
+        let set = |time| {
+            fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+        set(old);
+        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_some());
+        assert!(mtime(&file) > old + std::time::Duration::from_hours(24));
+        let recent = SystemTime::now() - std::time::Duration::from_hours(1);
+        set(recent);
+        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_some());
+        assert_eq!(mtime(&file), recent, "a young file keeps its time");
     }
 
     #[test]

@@ -154,7 +154,9 @@ impl Run<'_> {
         if duration > LONG_CLIP_SECONDS {
             return self.seek_frames(duration);
         }
-        let keyframes = self.frames(LoopSampling::Keyframes)?;
+        // A clip with no length can run for hours: cap its frames.
+        let cap = (duration <= 0.0).then_some(KEPT_KEYFRAMES);
+        let keyframes = self.frames(LoopSampling::Keyframes(cap))?;
         if keyframes.len() < VIDEO_LOOP_FRAMES && duration > 0.0 && duration <= SHORT_CLIP_SECONDS {
             #[expect(
                 clippy::cast_precision_loss,
@@ -174,13 +176,24 @@ impl Run<'_> {
         Ok(pick_evenly(keyframes, VIDEO_LOOP_FRAMES))
     }
 
-    /// The run skips a seek point that gives no frame.
+    /// The run skips a seek point that gives no frame. A cancel or a timeout ends the run.
     fn seek_frames(&self, duration: f64) -> io::Result<Vec<RgbaImage>> {
         let mut frames = Vec::new();
         for seconds in seek_points(duration) {
             match self.frames(LoopSampling::KeyframeAt(seconds)) {
                 Ok(mut frame) => frames.append(&mut frame),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
+                // A slow point later in the file keeps the frames that came before.
+                Err(error) if error.kind() == io::ErrorKind::TimedOut && !frames.is_empty() => {
+                    break;
+                }
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    return Err(error);
+                }
                 Err(_) => {}
             }
         }
@@ -220,7 +233,7 @@ impl Run<'_> {
         );
         let frame_bytes = rgba_bytes(self.frame);
         let limit = match sampling {
-            LoopSampling::Keyframes => KEPT_KEYFRAMES,
+            LoopSampling::Keyframes(_) => KEPT_KEYFRAMES,
             // ffmpeg stops after `count` frames. These runs keep every frame.
             LoopSampling::Fps { count, .. } => count + 1,
             LoopSampling::KeyframeAt(_) => 2,
@@ -570,6 +583,44 @@ mod tests {
         );
         assert!(starts[1].contains("-frames:v 1"), "{}", starts[1]);
         assert_eq!(frames.frames.len(), VIDEO_LOOP_FRAMES);
+    }
+
+    #[test]
+    fn unknown_length_caps_keyframes() {
+        let info = clip(0.0);
+        let decoder = fake_decoder(info.clone());
+        decoder.queue_run(frames_for(&info, 4));
+        decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.webm"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let args = decoder.last_args();
+        assert!(args.contains("-skip_frame nokey"), "{args}");
+        assert!(
+            args.contains(&format!("-frames:v {}", super::KEPT_KEYFRAMES)),
+            "{args}"
+        );
+    }
+
+    #[test]
+    fn long_clip_stops_at_timeout() {
+        let decoder = fake_decoder(clip(120.0));
+        // No queued run: the first seek gives no frame and times out.
+        let result = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        );
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(decoder.starts().len(), 1, "no later seek point runs");
     }
 
     #[test]

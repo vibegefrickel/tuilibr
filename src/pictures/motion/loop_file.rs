@@ -2,7 +2,7 @@
 
 use super::loop_frames::LoopFrames;
 use crate::pictures::jobs::disk_cache::{
-    CACHE_FORMAT, LOOP_EXTENSION, cache_file_path, no_cache_key, write_cache_file,
+    CACHE_FORMAT, LOOP_EXTENSION, cache_file_path, no_cache_key, touch_if_old, write_cache_file,
 };
 use std::io;
 use std::path::Path;
@@ -18,12 +18,14 @@ fn loop_cache_version() -> String {
 const LOOP_MAGIC: &[u8; 8] = b"PHEWRLP1";
 
 /// The loop frames of `path` for a grid picture of `target` pixels. The call removes a broken file.
-pub fn try_load_loop(cache_dir: &Path, path: &Path, target: (u32, u32)) -> Option<LoopFrames> {
+fn try_load_loop(cache_dir: &Path, path: &Path, target: (u32, u32)) -> Option<LoopFrames> {
     let version = loop_cache_version();
     let cache_path = cache_file_path(cache_dir, path, target, &version, LOOP_EXTENSION)?;
     let bytes = std::fs::read(&cache_path).ok()?;
     let frames = decode_loop_file(&bytes);
-    if frames.is_none() {
+    if frames.is_some() {
+        touch_if_old(&cache_path);
+    } else {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "a cache file that stays is only disk space, the cache prunes it"

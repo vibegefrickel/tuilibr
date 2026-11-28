@@ -105,8 +105,8 @@ fn remove_stale_temp_file(entry: &std::fs::DirEntry) {
 /// Remove cache files until the cache takes at most `max_bytes`: the loop files first, then the
 /// stills, each oldest first. A loop takes 3 to 12 times the bytes of its still.
 ///
-/// A folder with a subfolder is the cache root of an app, not a thumbnail folder
-/// (`thumbnail_dir_below`). The prune then deletes nothing.
+/// A folder with a subfolder is the cache root of an app, not a thumbnail folder.
+/// The prune then deletes nothing.
 fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
     let Ok(entries) = std::fs::read_dir(cache_dir) else {
         return;
@@ -145,7 +145,7 @@ fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
             })
         })
         .collect();
-    let mut total_bytes: u64 = files.iter().map(|(_, bytes, _)| bytes).sum();
+    let total_bytes: u64 = files.iter().map(|(_, bytes, _)| bytes).sum();
     if total_bytes <= max_bytes {
         return;
     }
@@ -154,19 +154,34 @@ fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
         let still = path.extension().and_then(|ext| ext.to_str()) == Some(CACHE_EXTENSION);
         (still, *modified)
     });
+    remove_until(files, total_bytes, max_bytes);
+}
+
+/// Remove the files in order until `total_bytes` fits `max_bytes`. A file that another process
+/// removed counts as freed.
+fn remove_until(
+    files: Vec<(PathBuf, u64, std::time::SystemTime)>,
+    mut total_bytes: u64,
+    max_bytes: u64,
+) {
     for (path, bytes, _) in files {
         if total_bytes <= max_bytes {
             break;
         }
-        if std::fs::remove_file(path).is_ok() {
-            total_bytes = total_bytes.saturating_sub(bytes);
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => continue,
         }
+        total_bytes = total_bytes.saturating_sub(bytes);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{prune_disk_cache, prunes_after_write, write_cache_file_with};
+    use super::{
+        PathBuf, prune_disk_cache, prunes_after_write, remove_until, write_cache_file_with,
+    };
     use crate::pictures::test_support::test_dir;
     use std::fs;
     use std::time::{Duration, SystemTime};
@@ -337,7 +352,7 @@ mod tests {
     }
 
     /// The cache root of an app with its own files: a media folder, a PNG and a QOI file.
-    fn app_cache_root(root: &std::path::Path) -> [std::path::PathBuf; 3] {
+    fn app_cache_root(root: &std::path::Path) -> [PathBuf; 3] {
         let media = root.join("media");
         fs::create_dir_all(&media).unwrap();
         let files = [
@@ -359,8 +374,7 @@ mod tests {
         let dir = test_dir();
         let root = dir.path();
         let app_files = app_cache_root(root);
-        let thumbnails = super::super::thumbnail_dir_below(root);
-        assert_eq!(thumbnails, root.join("thumbnails"));
+        let thumbnails = root.join("thumbnails");
         fs::create_dir_all(&thumbnails).unwrap();
         let old = thumbnails.join("old.png");
         fs::write(&old, [0_u8; 10]).unwrap();
@@ -379,6 +393,16 @@ mod tests {
         for file in &app_files {
             assert!(file.exists(), "{} stays", file.display());
         }
+    }
+
+    #[test]
+    fn prune_counts_a_vanished_file_as_freed() {
+        let dir = test_dir();
+        let (gone, kept) = (dir.path().join("gone.qoi"), dir.path().join("b.qoi"));
+        fs::write(&kept, [0_u8; 100]).unwrap();
+        let at = SystemTime::UNIX_EPOCH;
+        remove_until(vec![(gone, 100, at), (kept.clone(), 100, at)], 200, 100);
+        assert!(kept.exists(), "the vanished file freed the bytes");
     }
 
     #[test]
