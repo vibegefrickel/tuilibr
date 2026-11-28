@@ -96,8 +96,6 @@ icons! {
     TShirt => "t-shirt", '\u{F0A7B}';
     Bicycle => "bicycle", '\u{F109C}';
     PersonSimpleHike => "person-simple-hike", '\u{F0D7F}';
-    Package => "package", '\u{F03D7}';
-    GitDiff => "git-diff", '\u{F018A}';
     CoatHanger => "coat-hanger", '\u{F02C8}';
     ListChecks => "list-checks", '\u{F0756}';
     User => "user", '\u{F0004}';
@@ -115,13 +113,7 @@ icons! {
     CloudSnow => "cloud-snow", '\u{F0598}';
     CloudFog => "cloud-fog", '\u{F0591}';
     CloudLightning => "cloud-lightning", '\u{F0593}';
-    Wind => "wind", '\u{F059D}';
     Question => "question", '\u{F0625}';
-    WhatsappLogo => "whatsapp-logo", '\u{F232}';
-    TelegramLogo => "telegram-logo", '\u{F2C6}';
-    SlackLogo => "slack-logo", '\u{F198}';
-    AppleLogo => "apple-logo", '\u{F179}';
-    ChatCircle => "chat-circle", '\u{F0B79}';
 }
 
 /// The weight of an icon: the form of its lines.

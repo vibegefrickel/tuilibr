@@ -510,3 +510,25 @@ fn sdr_fixtures_pass_unchanged() {
     let least = if cfg!(feature = "heic") { 80 } else { 64 };
     assert!(checked >= least, "{checked}");
 }
+
+#[test]
+fn stills_and_animations_read_one_cicp_table_and_an_unknown_hdr_code_is_bt2020() {
+    assert_eq!(Primaries::of_cicp(5), Some(Primaries::Bt470Bg));
+    assert_eq!(Primaries::of_cicp(6), Some(Primaries::Smpte170m));
+    assert_eq!(Primaries::of_cicp(2), None);
+    let still = |primaries| {
+        let source = SourceColor::Cicp {
+            primaries,
+            transfer: 16,
+        };
+        format!("{:?}", ToneMap::of_source(&source, ColorTarget::Srgb))
+    };
+    let new = |primaries| {
+        format!(
+            "{:?}",
+            Some(ToneMap::new(Curve::Pq, primaries, ColorTarget::Srgb))
+        )
+    };
+    assert_eq!(still(6), new(Primaries::Smpte170m));
+    assert_eq!(still(2), new(Primaries::Bt2020));
+}

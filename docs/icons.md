@@ -1,6 +1,6 @@
 # The icons
 
-`tuilibr::icons` is the shared icon set of the apps: 37 Phosphor Icons in three weights, and a Nerd
+`tuilibr::icons` is the shared icon set of the apps: 29 Phosphor Icons in three weights, and a Nerd
 Font glyph for each icon. schnattr, phewr, youtr and glisr show them. agendr builds without
 `pictures` and shows none. This file holds the rules of the icons.
 
@@ -75,8 +75,6 @@ without the Kitty graphics protocol. The `md-` glyphs come from `glyphnames.json
 | `TShirt` | `t-shirt` | glisr, clothing | fill | `md-tshirt_crew` | U+F0A7B |
 | `Bicycle` | `bicycle` | glisr, bike | fill | `md-bicycle` | U+F109C |
 | `PersonSimpleHike` | `person-simple-hike` | glisr, hike | fill | `md-hiking` | U+F0D7F |
-| `Package` | `package` | none yet, a box for glisr | fill | `md-package_variant_closed` | U+F03D7 |
-| `GitDiff` | `git-diff` | none yet, a compare view for glisr | fill | `md-compare` | U+F018A |
 | `CoatHanger` | `coat-hanger` | glisr, the closet | fill | `md-hanger` | U+F02C8 |
 | `ListChecks` | `list-checks` | glisr, the lists table | fill | `md-format_list_checks` | U+F0756 |
 | `User` | `user` | schnattr, direct chat, and youtr, channel | fill | `md-account` | U+F0004 |
@@ -94,16 +92,7 @@ without the Kitty graphics protocol. The `md-` glyphs come from `glyphnames.json
 | `CloudSnow` | `cloud-snow` | glisr weather, snow, sleet | duotone | `md-weather_snowy` | U+F0598 |
 | `CloudFog` | `cloud-fog` | glisr weather, fog | duotone | `md-weather_fog` | U+F0591 |
 | `CloudLightning` | `cloud-lightning` | glisr weather, thunderstorm, hail | duotone | `md-weather_lightning` | U+F0593 |
-| `Wind` | `wind` | none yet, a wind row for the glisr weather | duotone | `md-weather_windy` | U+F059D |
 | `Question` | `question` | every app, an unknown kind | fill | `md-help_circle_outline` | U+F0625 |
-| `WhatsappLogo` | `whatsapp-logo` | none yet, a network picture for schnattr | fill | `fa-whatsapp` | U+F232 |
-| `TelegramLogo` | `telegram-logo` | none yet, a network picture for schnattr | fill | `fa-telegram` | U+F2C6 |
-| `SlackLogo` | `slack-logo` | none yet, a network picture for schnattr | fill | `fa-slack` | U+F198 |
-| `AppleLogo` | `apple-logo` | none yet, iMessage for schnattr | fill | `fa-apple` | U+F179 |
-| `ChatCircle` | `chat-circle` | none yet, Signal for schnattr | fill | `md-chat` | U+F0B79 |
-
-Nerd Fonts 3.5.1 has no `md-telegram`. So the logos take the Font Awesome glyphs that schnattr
-uses in `Network::icon`. Phosphor has no Signal logo, so Signal takes `chat-circle`.
 
 ## The files
 

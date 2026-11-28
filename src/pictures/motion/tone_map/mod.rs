@@ -53,15 +53,7 @@ impl Primaries {
         match source {
             SourceColor::Srgb => Some(Self::Bt709),
             SourceColor::DisplayP3 => Some(Self::DisplayP3),
-            SourceColor::Cicp { primaries, .. } => match primaries {
-                1 => Some(Self::Bt709),
-                5 => Some(Self::Bt470Bg),
-                6 | 7 => Some(Self::Smpte170m),
-                9 => Some(Self::Bt2020),
-                11 => Some(Self::DciP3),
-                12 => Some(Self::DisplayP3),
-                _ => None,
-            },
+            SourceColor::Cicp { primaries, .. } => Self::of_cicp(*primaries),
             SourceColor::Icc(data) => Self::of_source_color(&icc_known_space(data)?),
             SourceColor::AdobeRgb | SourceColor::PngGamma { .. } => None,
         }

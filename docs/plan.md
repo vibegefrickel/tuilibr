@@ -9,12 +9,14 @@
   colour math. `programs` holds `output_within` and `reap_on_thread`.
 - Done: the maintainer kept the generic key of `ThumbnailCache` (94 phewr call sites). The
   `IconPicture::with_glyph` method stays, because glisr calls it.
-- Done: youtr, glisr and schnattr changed their call sites for `secondary` and `Answer::placement`.
-  The changes stay uncommitted in the apps.
+- Done: all five apps build against the merges. Their call-site changes stay uncommitted in the
+  apps.
+- Done: the 8 icons that no app used are gone (uncommitted): `Package`, `GitDiff`, `Wind` and the
+  five network logos, with their 24 SVG files.
+- Done: one CICP table in `Primaries::of_cicp` for the stills and the animations (uncommitted). An
+  HDR still with an unknown code still counts as BT.2020.
 - Open (agent): none.
-- Open (user): commit the app changes. phewr must drop `Answer::placement` at
-  `kitty_output/mod.rs:112` and use `LazyEntry` in `app/thumbnails/tests.rs`. 8 icons wait for
-  an app (`docs/icons.md`, "none yet"). `Primaries` has two CICP maps (`of_cicp`, `of_source_color`).
+- Open (user): commit the icon removal, the CICP change and the app changes.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
 - Health: 2026-11-28: each merge passed `just check` after its rebase. No worker.
 

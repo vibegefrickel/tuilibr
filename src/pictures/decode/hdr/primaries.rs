@@ -24,13 +24,17 @@ pub enum Primaries {
 }
 
 impl Primaries {
-    /// The primaries of an HDR still. Other codes count as BT.2020, the primaries of BT.2100.
-    pub(in crate::pictures) const fn of_cicp(primaries: u8) -> Self {
+    /// The primaries of a CICP code of ITU-T H.273, for the stills and the animations alike.
+    /// `None` for an unknown code.
+    pub(in crate::pictures) const fn of_cicp(primaries: u8) -> Option<Self> {
         match primaries {
-            1 => Self::Bt709,
-            11 => Self::DciP3,
-            12 => Self::DisplayP3,
-            _ => Self::Bt2020,
+            1 => Some(Self::Bt709),
+            5 => Some(Self::Bt470Bg),
+            6 | 7 => Some(Self::Smpte170m),
+            9 => Some(Self::Bt2020),
+            11 => Some(Self::DciP3),
+            12 => Some(Self::DisplayP3),
+            _ => None,
         }
     }
 

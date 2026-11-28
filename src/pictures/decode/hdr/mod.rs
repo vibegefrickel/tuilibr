@@ -164,7 +164,9 @@ impl ToneMap {
             return None;
         };
         let curve = Curve::of_transfer(transfer)?;
-        Some(Self::new(curve, Primaries::of_cicp(primaries), target))
+        // An unknown code counts as BT.2020, the primaries of BT.2100.
+        let primaries = Primaries::of_cicp(primaries).unwrap_or(Primaries::Bt2020);
+        Some(Self::new(curve, primaries, target))
     }
 
     /// The matrices in double precision, as the cube builds them.
