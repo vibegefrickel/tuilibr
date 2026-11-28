@@ -139,7 +139,7 @@ pub(super) fn parse(json: &[u8], packet_limit: Option<usize>) -> io::Result<Vide
     } else {
         (stream.height, stream.width)
     };
-    let hdr = Hdr::of_transfer(&stream.color_transfer);
+    let hdr = Hdr::of_name(&stream.color_transfer);
     let hdr_peak = hdr.and_then(|_| peak_of(&stream.side_data_list));
     let primaries = Primaries::of_name(&stream.color_primaries);
     let samples = samples(&stream.pix_fmt);

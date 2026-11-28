@@ -6,7 +6,7 @@ use crate::pictures::decode::hdr::{TARGETS, ToneMap, cicp, exact};
 use image::RgbaImage;
 
 #[test]
-fn failed_rename_leaves_no_partial() {
+fn failed_rename_leaves_no_temp_file() {
     let dir = tempfile::tempdir().unwrap();
     let cube = hdr_cube(Hdr::Hlg, ColorTarget::Srgb);
     // A directory in the place of the cube makes the rename fail.

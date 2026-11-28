@@ -7,29 +7,22 @@
 
 mod math;
 
+/// The transfer curve of an HDR video, the same as of an HDR still.
+pub use crate::pictures::decode::hdr::Curve as Hdr;
+/// The primaries of a video or an animation, the same as of an HDR still.
+pub use crate::pictures::decode::hdr::primaries::Primaries;
+
 use crate::pictures::decode::color::{ColorTarget, SourceColor};
-use crate::pictures::decode::hdr::Peak;
-use math::{conversion, convert_sdr, rgb_to_xyz, tone_map};
+use crate::pictures::decode::hdr::primaries::{conversion, rgb_to_xyz};
+use crate::pictures::decode::hdr::{HDR_PEAK_NITS, Peak};
+use math::{convert_sdr, tone_map};
 use moxcms::ColorProfile;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// Two threads never write the same temp file.
-static PARTIAL_COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-/// The transfer curve of an HDR video.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hdr {
-    /// Hybrid log-gamma (ARIB STD-B67): iPhone videos, and the base of Dolby Vision profile 8.4.
-    Hlg,
-    /// Perceptual quantizer (SMPTE ST 2084): HDR10 and Dolby Vision profile 8.1.
-    Pq,
-}
 
 impl Hdr {
     /// `None` for an SDR `color_transfer` name.
-    pub(in crate::pictures::motion) fn of_transfer(transfer: &str) -> Option<Self> {
+    pub(in crate::pictures::motion) fn of_name(transfer: &str) -> Option<Self> {
         match transfer {
             "arib-std-b67" => Some(Self::Hlg),
             "smpte2084" => Some(Self::Pq),
@@ -38,25 +31,8 @@ impl Hdr {
     }
 }
 
-/// The primaries of an SDR video or animation. The cube reads the signal with the sRGB curve,
-/// as `decode::color` reads an untagged still image and a CICP image with a video curve.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Primaries {
-    /// BT.709 and sRGB. An untagged stream counts as BT.709.
-    #[default]
-    Bt709,
-    /// BT.601 for 525 lines (SMPTE 170M and 240M, SMPTE C): NTSC video.
-    Smpte170m,
-    /// BT.601 for 625 lines (BT.470 BG, EBU): PAL video.
-    Bt470Bg,
-    /// Display P3 (SMPTE EG 432-1).
-    DisplayP3,
-    /// DCI-P3 (SMPTE RP 431-2): the P3 primaries with the DCI white point.
-    DciP3,
-    /// BT.2020 in SDR. The HDR curves always use these primaries.
-    Bt2020,
-}
-
+// The cube reads the signal of an SDR video or animation with the sRGB curve, as
+// `decode::color` reads an untagged still image and a CICP image with a video curve.
 impl Primaries {
     /// An unknown `color_primaries` name is BT.709.
     pub(in crate::pictures::motion) fn of_name(name: &str) -> Self {
@@ -105,31 +81,6 @@ impl Primaries {
             Self::DisplayP3 => SourceColor::DisplayP3,
             Self::DciP3 => cicp(11),
             Self::Bt2020 => cicp(9),
-        }
-    }
-
-    const fn of_target(target: ColorTarget) -> Self {
-        match target {
-            ColorTarget::DisplayP3 => Self::DisplayP3,
-            ColorTarget::Srgb => Self::Bt709,
-        }
-    }
-
-    /// The CIE xy chromaticities of red, green and blue.
-    const fn chromaticities(self) -> [[f64; 2]; 3] {
-        match self {
-            Self::Bt709 => [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]],
-            Self::Smpte170m => [[0.630, 0.340], [0.310, 0.595], [0.155, 0.070]],
-            Self::Bt470Bg => [[0.64, 0.33], [0.29, 0.60], [0.15, 0.06]],
-            Self::DisplayP3 | Self::DciP3 => [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
-            Self::Bt2020 => [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
-        }
-    }
-
-    const fn white(self) -> [f64; 2] {
-        match self {
-            Self::DciP3 => [0.314, 0.351],
-            _ => D65,
         }
     }
 
@@ -291,12 +242,6 @@ const CUBE_VERSION: u32 = 4;
 const SDR_LUT_SIZE: u32 = 17;
 /// 33 points per channel, as in common `.cube` files.
 const HDR_LUT_SIZE: u32 = 33;
-/// The HLG reference display.
-const HDR_PEAK_NITS: f64 = 1000.0;
-/// The HDR level that becomes SDR white before the roll-off. 500 nits come closest to the
-/// macOS SDR export (`avconvert`) of three iPhone HLG clips.
-const SDR_WHITE_NITS: f64 = 500.0;
-const D65: [f64; 2] = [0.3127, 0.3290];
 
 /// The file of `cube` in the first of `dirs` that works.
 ///
@@ -308,8 +253,7 @@ pub(in crate::pictures::motion) fn cube_file(dirs: &[&Path], cube: Cube) -> Opti
 }
 
 fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
-    let name = cube.file_name();
-    let file = dir.join(&name);
+    let file = dir.join(cube.file_name());
     // The filter graph of ffmpeg reads these characters as syntax.
     let safe = file.to_str()?.chars().all(|character| {
         !character.is_control()
@@ -318,26 +262,9 @@ fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
     if !safe {
         return None;
     }
+    // The atomic write: a second app process or a parallel thumbnail job never reads half a cube.
     if !file.is_file() {
-        std::fs::create_dir_all(dir).ok()?;
-        // A temp file and a rename: a second app process or a parallel thumbnail job never reads
-        // half a cube.
-        let partial = dir.join(format!(
-            "{name}.{}.{}.partial",
-            std::process::id(),
-            PARTIAL_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        if std::fs::write(&partial, cube.text())
-            .and_then(|()| std::fs::rename(&partial, &file))
-            .is_err()
-        {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the prune removes a stale partial file"
-            )]
-            let _ = std::fs::remove_file(&partial);
-            return None;
-        }
+        crate::files::write_atomic_unsynced(&file, cube.text().as_bytes(), None).ok()?;
     }
     Some(file)
 }

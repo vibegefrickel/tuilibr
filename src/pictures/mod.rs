@@ -5,7 +5,9 @@
 //! of the Kitty layer are in `docs/pictures.md`.
 //!
 //! The module imports no app type. It refers to itself through `super::`, `self::` or
-//! `crate::pictures::`, and to no other module of the crate.
+//! `crate::pictures::`. Of the other modules of the crate, it uses only the std-only plumbing
+//! modules `files` and `programs`. `kitty::screen` also re-exports the marks of a synchronized
+//! update from `terminal`.
 pub mod decode;
 pub mod jobs;
 pub mod kitty;

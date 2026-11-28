@@ -1,11 +1,12 @@
 //! The tone map of HDR stills: a PQ or HLG signal in AVIF, HEIC, JPEG XL or PNG.
 //!
-//! The map copies the math of the video cube (`motion::tone_map`), and a test compares both at
-//! each cube point. A still and a video of one scene show the same colors.
+//! The video cube (`motion::tone_map`) takes the primaries, the curves and the levels of this
+//! module. The single precision map here repeats the roll-off of the cube, and a test compares
+//! both at each cube point. A still and a video of one scene show the same colors.
 //! `Decoded` maps the 16-bit image after the resize. An 8-bit HDR image maps in `color::convert`.
 //! The libheif route maps a deep image itself, with the HDR10 peak of its `clli` or `mdcv` box.
 
-mod primaries;
+pub(in crate::pictures) mod primaries;
 
 #[cfg(all(test, feature = "jxl"))]
 use primaries::apply;
@@ -16,10 +17,11 @@ use image::{DynamicImage, RgbImage, RgbaImage};
 use rayon::prelude::*;
 use std::sync::OnceLock;
 
-/// The HLG reference display, as in `motion::tone_map`.
-const HDR_PEAK_NITS: f64 = 1000.0;
-/// The HDR level that becomes SDR white, as in `motion::tone_map`.
-const SDR_WHITE_NITS: f64 = 500.0;
+/// The HLG reference display, for the stills and the video cubes.
+pub(in crate::pictures) const HDR_PEAK_NITS: f64 = 1000.0;
+/// The HDR level that becomes SDR white before the roll-off. 500 nits come closest to the
+/// macOS SDR export (`avconvert`) of three iPhone HLG clips.
+pub(in crate::pictures) const SDR_WHITE_NITS: f64 = 500.0;
 /// The output table steps over the square root of the linear value. Near black, one step moves
 /// the output by less than 0.25 levels.
 const ENCODE_STEPS: usize = 4096;
@@ -92,7 +94,7 @@ impl Curve {
 
     /// Display light in nits for PQ, scene light from 0 to 1 for HLG. The HLG display light needs
     /// all three channels (`ToneMap::linear`).
-    fn light(self, signal: f64) -> f64 {
+    pub(in crate::pictures) fn light(self, signal: f64) -> f64 {
         match self {
             Self::Pq => {
                 let (m1, m2) = (0.159_301_757_812_5, 78.843_75);

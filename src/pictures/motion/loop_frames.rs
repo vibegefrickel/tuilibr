@@ -33,6 +33,34 @@ pub struct LoopFrames {
     pub shown: (u32, u32),
 }
 
+impl LoopFrames {
+    /// The loop of `frames` that each show for `delay`, with the repeats merged. Fewer than two
+    /// different frames give `InvalidData`, and the cell keeps its still.
+    pub(super) fn from_frames(
+        frames: Vec<RgbaImage>,
+        delay: Duration,
+        shown: (u32, u32),
+    ) -> io::Result<Self> {
+        let (frames, delays) = merge_repeats(frames, delay);
+        if frames.len() < 2 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "fewer than two different frames",
+            ));
+        }
+        Ok(Self {
+            frames,
+            delays,
+            shown,
+        })
+    }
+}
+
+/// The error of a loop that the cancel flag stops.
+pub(super) fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "the loop was cancelled")
+}
+
 const VIDEO_LOOP_FRAMES: usize = 12;
 
 /// About 3 frames per second.
@@ -109,30 +137,23 @@ pub fn decode_loop(
         cancel,
         software: Cell::new(false),
     };
-    let (frames, delays) = if info.is_animation() {
+    let (frames, delay) = if info.is_animation() {
         let fps = animation_fps(info.fps, info.duration);
         let sampling = LoopSampling::Fps {
             fps,
             count: MAX_ANIMATION_FRAMES,
         };
-        merge_repeats(run.frames(sampling)?, Duration::from_secs_f64(1.0 / fps))
+        (run.frames(sampling)?, Duration::from_secs_f64(1.0 / fps))
     } else {
-        merge_repeats(run.video_frames()?, VIDEO_FRAME_INTERVAL)
+        (run.video_frames()?, VIDEO_FRAME_INTERVAL)
     };
-    if frames.len() < 2 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "fewer than two different frames",
-        ));
-    }
-    Ok(LoopFrames {
-        frames: frames
-            .into_iter()
-            .map(|frame| convert_first_frame(frame, &info, color_target))
-            .collect(),
-        delays,
-        shown: frame_box(size, target),
-    })
+    let mut looped = LoopFrames::from_frames(frames, delay, frame_box(size, target))?;
+    looped.frames = looped
+        .frames
+        .into_iter()
+        .map(|frame| convert_first_frame(frame, &info, color_target))
+        .collect();
+    Ok(looped)
 }
 
 struct Run<'a> {
@@ -219,7 +240,6 @@ impl Run<'_> {
     /// A frame that does not come within `FIRST_FRAME_TIMEOUT` kills the run with `TimedOut`.
     /// The cancel flag kills it within [`CANCEL_POLL`] with `Interrupted`.
     fn run(&self, sampling: LoopSampling, pipeline: Pipeline) -> io::Result<Vec<RgbaImage>> {
-        let cancelled = || io::Error::new(io::ErrorKind::Interrupted, "the loop was cancelled");
         if self.cancel.load(Ordering::Relaxed) {
             return Err(cancelled());
         }
@@ -319,10 +339,7 @@ fn pick_evenly<T>(items: Vec<T>, want: usize) -> Vec<T> {
 
 /// One frame per run of equal frames, with the summed delay. A constant-rate animation
 /// repeats a frame with a long delay, and two seeks can give the same keyframe.
-pub(super) fn merge_repeats(
-    frames: Vec<RgbaImage>,
-    delay: Duration,
-) -> (Vec<RgbaImage>, Vec<Duration>) {
+fn merge_repeats(frames: Vec<RgbaImage>, delay: Duration) -> (Vec<RgbaImage>, Vec<Duration>) {
     let mut kept: Vec<RgbaImage> = Vec::with_capacity(frames.len());
     let mut delays: Vec<Duration> = Vec::with_capacity(frames.len());
     for frame in frames {

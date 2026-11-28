@@ -20,14 +20,6 @@ pub fn pixel_format(info: &VideoInfo) -> (&'static str, usize) {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Output {
-    pixels: &'static str,
-    /// `-fps_mode passthrough`: every frame keeps its own time.
-    passthrough: bool,
-    frames: Option<usize>,
-}
-
 /// The parts that differ between the runs of one video.
 struct Extras<'a> {
     seek: f64,
@@ -35,7 +27,12 @@ struct Extras<'a> {
     input_options: &'a [&'a str],
     /// The rate of the `fps` filter in front of the graph.
     sample_fps: Option<f64>,
-    output: Output,
+    /// The raw pixel format of the output.
+    pixels: &'static str,
+    /// `-fps_mode passthrough`: every frame keeps its own time.
+    passthrough: bool,
+    /// The most frames that ffmpeg writes.
+    frames: Option<usize>,
 }
 
 /// The command line that writes raw frames of `frame` pixels to stdout.
@@ -53,11 +50,9 @@ pub fn args(
         seek,
         input_options: &[],
         sample_fps: None,
-        output: Output {
-            pixels: pixel_format(info).0,
-            passthrough: false,
-            frames: None,
-        },
+        pixels: pixel_format(info).0,
+        passthrough: false,
+        frames: None,
     };
     build(video, info, frame, cube, pipeline, &extras)
 }
@@ -108,11 +103,11 @@ fn build(
         None => graph,
     };
     args.extend(["-an", "-sn", "-vf", &graph].map(OsString::from));
-    args.extend(["-f", "rawvideo", "-pix_fmt", extras.output.pixels].map(OsString::from));
-    if extras.output.passthrough {
+    args.extend(["-f", "rawvideo", "-pix_fmt", extras.pixels].map(OsString::from));
+    if extras.passthrough {
         args.extend(["-fps_mode", "passthrough"].map(OsString::from));
     }
-    if let Some(frames) = extras.output.frames {
+    if let Some(frames) = extras.frames {
         args.extend([
             OsString::from("-frames:v"),
             OsString::from(frames.to_string()),
@@ -135,11 +130,9 @@ pub fn first_frame_args(
         seek: 0.0,
         input_options: &[],
         sample_fps: None,
-        output: Output {
-            pixels: "rgba",
-            passthrough: false,
-            frames: Some(1),
-        },
+        pixels: "rgba",
+        passthrough: false,
+        frames: Some(1),
     };
     build(video, info, frame, cube, pipeline, &extras)
 }
@@ -199,11 +192,9 @@ pub fn loop_args(
         seek,
         input_options: &input_options,
         sample_fps,
-        output: Output {
-            pixels: "rgba",
-            passthrough: !info.is_animation(),
-            frames,
-        },
+        pixels: "rgba",
+        passthrough: !info.is_animation(),
+        frames,
     };
     build(video, &info, frame, cube, pipeline, &extras)
 }

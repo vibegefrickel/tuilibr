@@ -12,7 +12,7 @@
 //! layers with a gradient each) took 0.3 s for the still and 1 s for the loop at 80 MB.
 
 use super::frame_box::frame_box;
-use super::loop_frames::{LoopFrames, MAX_ANIMATION_FRAMES, MAX_LOOP_FPS, loop_box, merge_repeats};
+use super::loop_frames::{LoopFrames, MAX_ANIMATION_FRAMES, MAX_LOOP_FPS, cancelled, loop_box};
 use flate2::read::GzDecoder;
 use image::RgbaImage;
 use std::borrow::Cow;
@@ -77,10 +77,7 @@ fn loop_within(
     let mut frames = Vec::with_capacity(points.len());
     for point in points {
         if cancel.load(Ordering::Relaxed) {
-            return Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "the loop was cancelled",
-            ));
+            return Err(cancelled());
         }
         frames.push(render(&mut renderer, point, &mut pixels, size)?);
         if start.elapsed() > budget {
@@ -90,18 +87,7 @@ fn loop_within(
             ));
         }
     }
-    let (frames, delays) = merge_repeats(frames, delay);
-    if frames.len() < 2 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "fewer than two different frames",
-        ));
-    }
-    Ok(LoopFrames {
-        frames,
-        delays,
-        shown: frame_box(source, target),
-    })
+    LoopFrames::from_frames(frames, delay, frame_box(source, target))
 }
 
 /// The composition of a TGS sticker or of plain Lottie JSON.

@@ -1,20 +1,31 @@
-//! The primaries of an HDR source and of the targets, and the matrices between them.
+//! The primaries of a source and of the targets, and the matrices between them. The HDR stills
+//! and the video cubes share this math.
 
 use crate::pictures::decode::color::ColorTarget;
 
+/// The primaries of a source. The video cubes and the HDR stills convert with the same matrices.
+///
 /// All but DCI-P3 have the white point D65.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Primaries {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Primaries {
+    /// BT.709 and sRGB. An untagged stream counts as BT.709.
+    #[default]
     Bt709,
+    /// BT.601 for 525 lines (SMPTE 170M and 240M, SMPTE C): NTSC video.
+    Smpte170m,
+    /// BT.601 for 625 lines (BT.470 BG, EBU): PAL video.
+    Bt470Bg,
+    /// Display P3 (SMPTE EG 432-1).
     DisplayP3,
-    /// SMPTE RP 431-2: the P3 primaries with the DCI white point.
+    /// DCI-P3 (SMPTE RP 431-2): the P3 primaries with the DCI white point.
     DciP3,
+    /// BT.2020. The HDR curves always use these primaries.
     Bt2020,
 }
 
 impl Primaries {
-    /// Other codes count as BT.2020, the primaries of BT.2100.
-    pub(super) const fn of_cicp(primaries: u8) -> Self {
+    /// The primaries of an HDR still. Other codes count as BT.2020, the primaries of BT.2100.
+    pub(in crate::pictures) const fn of_cicp(primaries: u8) -> Self {
         match primaries {
             1 => Self::Bt709,
             11 => Self::DciP3,
@@ -23,16 +34,20 @@ impl Primaries {
         }
     }
 
-    pub(super) const fn of_target(target: ColorTarget) -> Self {
+    /// The primaries of the terminal color space.
+    pub(in crate::pictures) const fn of_target(target: ColorTarget) -> Self {
         match target {
             ColorTarget::DisplayP3 => Self::DisplayP3,
             ColorTarget::Srgb => Self::Bt709,
         }
     }
 
+    /// The CIE xy chromaticities of red, green and blue.
     const fn chromaticities(self) -> [[f64; 2]; 3] {
         match self {
             Self::Bt709 => [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]],
+            Self::Smpte170m => [[0.630, 0.340], [0.310, 0.595], [0.155, 0.070]],
+            Self::Bt470Bg => [[0.64, 0.33], [0.29, 0.60], [0.15, 0.06]],
             Self::DisplayP3 | Self::DciP3 => [[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]],
             Self::Bt2020 => [[0.708, 0.292], [0.170, 0.797], [0.131, 0.046]],
         }
@@ -48,9 +63,11 @@ impl Primaries {
 
 const D65: [f64; 2] = [0.3127, 0.3290];
 
-type Matrix = [[f64; 3]; 3];
+/// A 3x3 matrix in rows.
+pub(in crate::pictures) type Matrix = [[f64; 3]; 3];
 
-pub(super) fn apply(matrix: &Matrix, vector: [f64; 3]) -> [f64; 3] {
+/// The product of `matrix` and the column `vector`.
+pub(in crate::pictures) fn apply(matrix: &Matrix, vector: [f64; 3]) -> [f64; 3] {
     matrix.map(|row| row[0] * vector[0] + row[1] * vector[1] + row[2] * vector[2])
 }
 
@@ -89,14 +106,14 @@ fn xyz([x, y]: [f64; 2]) -> [f64; 3] {
 }
 
 /// Linear RGB to CIE XYZ, with white at Y = 1.
-pub(super) fn rgb_to_xyz(primaries: Primaries) -> Matrix {
+pub(in crate::pictures) fn rgb_to_xyz(primaries: Primaries) -> Matrix {
     let [red, green, blue] = primaries.chromaticities().map(xyz);
     let columns = [0, 1, 2].map(|row| [red[row], green[row], blue[row]]);
     let scale = apply(&invert(&columns), xyz(primaries.white()));
     columns.map(|row| [0, 1, 2].map(|column| row[column] * scale[column]))
 }
 
-/// The Bradford cone response matrix, as in `motion::tone_map`.
+/// The Bradford cone response matrix, as in the ICC profiles that `decode::color` reads.
 const BRADFORD: Matrix = [
     [0.8951, 0.2664, -0.1614],
     [-0.7502, 1.7135, 0.0367],
@@ -113,11 +130,43 @@ fn adaptation(source: [f64; 2], target: [f64; 2]) -> Matrix {
     multiply(&invert(&BRADFORD), &multiply(&gains, &BRADFORD))
 }
 
-/// Linear RGB of `source` to linear RGB of `target`, white to white, as in the video cubes.
-pub(super) fn conversion(source: Primaries, target: Primaries) -> Matrix {
+/// Linear RGB of `source` to linear RGB of `target`, white to white.
+pub(in crate::pictures) fn conversion(source: Primaries, target: Primaries) -> Matrix {
     let adapted = multiply(
         &adaptation(source.white(), target.white()),
         &rgb_to_xyz(source),
     );
     multiply(&invert(&rgb_to_xyz(target)), &adapted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Primaries, conversion, multiply, rgb_to_xyz};
+
+    #[test]
+    fn primaries_give_known_matrices() {
+        let to_bt709 = conversion(Primaries::Bt2020, Primaries::Bt709);
+        let expected = [
+            [1.6605, -0.5876, -0.0728],
+            [-0.1246, 1.1329, -0.0083],
+            [-0.0182, -0.1006, 1.1187],
+        ];
+        for (row, expected) in to_bt709.iter().zip(expected) {
+            for (value, expected) in row.iter().zip(expected) {
+                assert!((value - expected).abs() < 1e-4, "{to_bt709:?}");
+            }
+        }
+        let luma = rgb_to_xyz(Primaries::Bt709)[1];
+        assert!((luma[0] - 0.2126).abs() < 1e-4 && (luma[1] - 0.7152).abs() < 1e-4);
+        let round_trip = multiply(
+            &conversion(Primaries::DisplayP3, Primaries::Bt709),
+            &conversion(Primaries::Bt709, Primaries::DisplayP3),
+        );
+        for (row, line) in round_trip.iter().enumerate() {
+            for (column, value) in line.iter().enumerate() {
+                let identity = if row == column { 1.0 } else { 0.0 };
+                assert!((value - identity).abs() < 1e-9);
+            }
+        }
+    }
 }

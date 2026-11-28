@@ -42,7 +42,7 @@ fn write_cache_file_with(
     }
 
     let sequence = temp_sequence.fetch_add(1, Ordering::Relaxed);
-    // The temp name of `files`: `remove_stale_temp_file` and the sweep of `files` know it.
+    // The temp name of `files`: the sweep of `files` in the prune knows it.
     let temp_path = crate::files::temp_path(cache_path)?;
     if let Err(error) = write(&temp_path) {
         #[expect(
@@ -77,31 +77,6 @@ const fn prunes_after_write(sequence: u64) -> bool {
 /// write.
 const STALE_TEMP_AGE: Duration = Duration::from_secs(3600);
 
-/// Remove a temp file or a partial cube file older than `STALE_TEMP_AGE`. A quit during a write
-/// leaves one, and the size prune counts the cache files only.
-fn remove_stale_temp_file(entry: &std::fs::DirEntry) {
-    let path = entry.path();
-    let extension = path.extension().and_then(|ext| ext.to_str());
-    // A thumbnail temp file starts with a dot. A partial cube file of the tone map ends in
-    // `.partial` (`motion/tone_map`).
-    let is_temp = (extension == Some("tmp")
-        && entry.file_name().to_string_lossy().starts_with('.'))
-        || extension == Some("partial");
-    let is_stale = entry
-        .metadata()
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .and_then(|modified| modified.elapsed().ok())
-        .is_some_and(|age| age > STALE_TEMP_AGE);
-    if is_temp && is_stale {
-        #[expect(
-            clippy::let_underscore_must_use,
-            reason = "a temp file that stays is only disk space, the next prune tries again"
-        )]
-        let _ = std::fs::remove_file(path);
-    }
-}
-
 /// Remove cache files until the cache takes at most `max_bytes`: the loop files first, then the
 /// stills, each oldest first. A loop takes 3 to 12 times the bytes of its still.
 ///
@@ -118,6 +93,12 @@ fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
     {
         return;
     }
+    // A quit during a write leaves a temp file, and the size prune counts the cache files only.
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a temp file that stays is only disk space, the next prune tries again"
+    )]
+    let _ = crate::files::remove_stale_temps(cache_dir, STALE_TEMP_AGE);
     let mut files: Vec<(PathBuf, u64, std::time::SystemTime)> = entries
         .into_iter()
         .filter_map(|entry| {
@@ -132,7 +113,6 @@ fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
                 return None;
             }
             if extension != Some(CACHE_EXTENSION) && extension != Some(LOOP_EXTENSION) {
-                remove_stale_temp_file(&entry);
                 return None;
             }
             let metadata = entry.metadata().ok()?;
@@ -329,13 +309,11 @@ mod tests {
         let left = cache.join(".abc.png.1.0.tmp");
         let writing = cache.join(".def.png.2.0.tmp");
         let other = cache.join("other.tmp");
-        let cube = cache.join("tonemap-hlg-p3-v4.cube.3.0.partial");
-        let cube_writing = cache.join("tonemap-pq1000-p3-v4.cube.4.0.partial");
-        for path in [&left, &writing, &other, &cube, &cube_writing] {
+        for path in [&left, &writing, &other] {
             fs::write(path, [0_u8; 10]).unwrap();
         }
         let two_hours_ago = SystemTime::now() - Duration::from_secs(7200);
-        for path in [&left, &other, &cube] {
+        for path in [&left, &other] {
             let file = fs::File::options().write(true).open(path).unwrap();
             file.set_modified(two_hours_ago).unwrap();
         }
@@ -347,8 +325,6 @@ mod tests {
         );
         assert!(writing.exists(), "a write in progress stays");
         assert!(other.exists(), "only the temp files of the cache go");
-        assert!(!cube.exists(), "an old partial cube file goes");
-        assert!(cube_writing.exists(), "a cube write in progress stays");
     }
 
     /// The cache root of an app with its own files: a media folder, a PNG and a QOI file.
