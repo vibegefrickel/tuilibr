@@ -3,20 +3,17 @@
 ## Handoff
 
 - Date: 2026-11-28
-- Commit: dad391b
-- Done: the lean audit pass. Four workers with an auto review merged: frame `bb82657`, kitty
-  `08a179c`, colour `346a0b6`, decode `2a3d452`. The photos and the videos share one copy of the
-  colour math. `programs` holds `output_within` and `reap_on_thread`.
-- Done: the maintainer kept the generic key of `ThumbnailCache` (94 phewr call sites). The
-  `IconPicture::with_glyph` method stays, because glisr calls it.
-- Done: all five apps build against the merges. Their call-site changes stay uncommitted in the
-  apps.
-- Done: the 8 icons that no app used are gone (uncommitted): `Package`, `GitDiff`, `Wind` and the
-  five network logos, with their 24 SVG files.
-- Done: one CICP table in `Primaries::of_cicp` for the stills and the animations (uncommitted). An
-  HDR still with an unknown code still counts as BT.2020.
+- Commit: 2a78e3e
+- Done: the lean audit pass. Four workers merged: frame `bb82657`, kitty `08a179c`, colour
+  `346a0b6`, decode `2a3d452`. Photos and videos share one copy of the colour math.
+- Done: the 8 unused icons are gone, and one CICP table serves stills and animations (`fb0eaa9`).
+- Done: the third audit. Three workers fixed 11 findings: text field and atomic write `14ad223`,
+  libheif, sips and turbo caps `29c686a`, screen clear, synced cubes and HDR video primaries
+  `0f9ec79`. Cube version 5 holds the stream primaries in the name.
+- Done: the maintainer kept the generic key of `ThumbnailCache`. `IconPicture::with_glyph` stays,
+  because glisr calls it.
 - Open (agent): none.
-- Open (user): commit the icon removal, the CICP change and the app changes.
+- Open (user): commit the app changes. phewr updates its cube and primaries doc lines.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
 - Health: 2026-11-28: each merge passed `just check` after its rebase. No worker.
 
