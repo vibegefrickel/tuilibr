@@ -35,7 +35,7 @@ mod job;
 #[cfg(test)]
 mod tests;
 
-pub use job::{LoopOutcome, LoopResult, LoopTicket, run_caught, run_caught_with};
+pub use job::{LoopOutcome, LoopResult, LoopTicket, run_caught_with};
 
 use super::{place_loop_frame, transmit_loop_to};
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
@@ -130,6 +130,14 @@ impl<K> fmt::Debug for LoopPlayer<K> {
 /// A quit during a decode ends the ffmpeg runs within their poll time.
 impl<K> Drop for LoopPlayer<K> {
     fn drop(&mut self) {
+        self.cancel_jobs();
+    }
+}
+
+impl<K> LoopPlayer<K> {
+    /// Sets the cancel flag of every running job, for example when new stills need the cores.
+    /// The jobs count for the caps until their results come back.
+    pub fn cancel_jobs(&self) {
         self.running
             .values()
             .for_each(|job| job.cancel.store(true, Ordering::Relaxed));
@@ -174,11 +182,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.tick
     }
 
-    /// The tick of this frame, for an app that places the frames itself.
-    pub const fn tick(&self) -> u64 {
-        self.tick
-    }
-
     /// The box `key` is on screen in this frame. With `play` false (a dimmed pane, an overlay),
     /// the box keeps its loop, shows its still and starts no job. A second call for the same key
     /// keeps its first place in the order and plays when one of the calls plays.
@@ -212,24 +215,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// file later (a grid index), and a missing program can come. The cost is one hash lookup per
     /// loop, job and mark.
     pub fn drop_hidden(&mut self) {
-        let (play, stale) = (&self.play, &mut self.stale);
-        self.loops.retain(|key, cell| {
-            let keep = play.contains_key(key);
-            if !keep {
-                stale.extend_from_slice(&cell.ids);
-            }
-            keep
-        });
-        self.running.retain(|key, job| {
-            let keep = play.contains_key(key);
-            if !keep {
-                job.cancel.store(true, Ordering::Relaxed);
-            }
-            keep
-        });
-        self.over_budget.retain(|key| play.contains_key(key));
-        self.failed.retain(|key| play.contains_key(key));
-        self.held.retain(|key| play.contains_key(key));
+        let play = std::mem::take(&mut self.play);
+        self.forget_where(|key| !play.contains_key(key));
+        self.play = play;
     }
 
     /// Starts the jobs of the playing boxes without a loop in the order of the screen, within
@@ -342,14 +330,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             update.add_pixel_bytes(bytes);
             kept = kept.saturating_add(bytes);
         }
-        let (over, stale) = (&self.over_budget, &mut self.stale);
-        self.loops.retain(|key, cell| {
-            let keep = !over.contains(key);
-            if !keep {
-                stale.extend_from_slice(&cell.ids);
-            }
-            keep
-        });
+        let over = std::mem::take(&mut self.over_budget);
+        self.retire_loops(|key| over.contains(key));
+        self.over_budget = over;
         Ok(())
     }
 
@@ -423,14 +406,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             .map(|next| self.clock.instant_of(next).saturating_duration_since(now))
     }
 
-    /// Sets the cancel flag of every running job, for example when new stills need the cores.
-    /// The jobs count for the caps until their results come back.
-    pub fn cancel_jobs(&self) {
-        self.running
-            .values()
-            .for_each(|job| job.cancel.store(true, Ordering::Relaxed));
-    }
-
     /// Drops every loop, job, failure and budget mark, and the boxes of the last frame, for a
     /// new list or a new box size. The ids of the loops go to the stale list, and the results of
     /// the old jobs go away. A `start_jobs` before the next frame starts no job.
@@ -452,14 +427,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// The loops, the jobs and the marks of the keys where `forget` is true go, for example when
     /// their file changed. Such a box can loop again.
     pub fn forget_where(&mut self, mut forget: impl FnMut(&K) -> bool) {
-        let stale = &mut self.stale;
-        self.loops.retain(|key, cell| {
-            let keep = !forget(key);
-            if !keep {
-                stale.extend_from_slice(&cell.ids);
-            }
-            keep
-        });
+        self.retire_loops(&mut forget);
         self.running.retain(|key, job| {
             let keep = !forget(key);
             if !keep {
@@ -470,6 +438,18 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.failed.retain(|key| !forget(key));
         self.over_budget.retain(|key| !forget(key));
         self.held.retain(|key| !forget(key));
+    }
+
+    /// The loops of the keys where `gone` is true go, and their ids go to the stale list.
+    fn retire_loops(&mut self, mut gone: impl FnMut(&K) -> bool) {
+        let stale = &mut self.stale;
+        self.loops.retain(|key, cell| {
+            let keep = !gone(key);
+            if !keep {
+                stale.extend_from_slice(&cell.ids);
+            }
+            keep
+        });
     }
 
     /// The terminal deleted every placement. The next frame places each loop again.

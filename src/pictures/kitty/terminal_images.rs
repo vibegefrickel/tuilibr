@@ -13,24 +13,22 @@ pub const TERMINAL_IMAGE_BUDGET: usize = 128 * 1024 * 1024;
 pub struct TerminalImages {
     stored: LruCache<u32, usize>,
     bytes: usize,
-    /// A test sets a small budget.
-    pub budget: usize,
-}
-
-impl Default for TerminalImages {
-    fn default() -> Self {
-        Self::new()
-    }
+    budget: usize,
 }
 
 impl TerminalImages {
-    /// An empty record with the default budget.
-    pub fn new() -> Self {
+    /// An empty record that keeps at most `budget` pixel bytes. A test sets a small budget.
+    pub fn new(budget: usize) -> Self {
         Self {
             stored: LruCache::unbounded(),
             bytes: 0,
-            budget: TERMINAL_IMAGE_BUDGET,
+            budget,
         }
+    }
+
+    /// The pixel bytes that the record keeps at most.
+    pub const fn budget(&self) -> usize {
+        self.budget
     }
 
     /// Record a transmitted image as the newest one.
@@ -117,9 +115,7 @@ mod tests {
 
     #[test]
     fn counts_bytes_newest_last() {
-        let mut images = TerminalImages::new();
-        assert_eq!(images.budget, super::TERMINAL_IMAGE_BUDGET);
-        images.budget = 10;
+        let mut images = TerminalImages::new(10);
         images.insert(1, 4);
         images.insert(2, 4);
         images.insert(3, 4);
@@ -145,8 +141,7 @@ mod tests {
 
     #[test]
     fn trim_skips_older_shown_image() {
-        let mut images = TerminalImages::new();
-        images.budget = 10;
+        let mut images = TerminalImages::new(10);
         images.insert(1, 4);
         images.insert(2, 4);
         images.insert(3, 4);

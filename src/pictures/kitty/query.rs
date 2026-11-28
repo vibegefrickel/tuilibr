@@ -279,25 +279,6 @@ fn string_terminators_end(answer: &[u8], count: usize) -> Option<usize> {
     }
 }
 
-fn query_terminal_until(sequence: &[u8], end: impl Fn(&[u8]) -> Option<usize>) -> Option<Vec<u8>> {
-    let mut answer = Vec::new();
-    query_terminal_into(sequence, &mut answer, end)?;
-    Some(answer)
-}
-
-/// Send `sequence` to the tty and read the answer into `answer`. `None` after `PROBE_TIMEOUT`.
-///
-/// The read takes every byte of the tty, and a key typed before the answer is lost. The caller
-/// asks only at the start, and after a resize when the terminal answered at the start.
-fn query_terminal_into(
-    sequence: &[u8],
-    answer: &mut Vec<u8>,
-    end: impl Fn(&[u8]) -> Option<usize>,
-) -> Option<()> {
-    let mut tty = send_to_tty(sequence)?;
-    read_answer(&mut tty, answer, Instant::now() + PROBE_TIMEOUT, end)
-}
-
 /// Open the tty and send `sequence`. The tty stays open, so that several reads take the answers.
 fn send_to_tty(sequence: &[u8]) -> Option<std::fs::File> {
     let mut tty = std::fs::File::options()
@@ -344,10 +325,20 @@ fn read_answer(
 ///
 /// The window size (TIOCGWINSZ) includes the Ghostty window padding. Its division gives a cell
 /// that is a fraction too tall, and a grid of 50 rows drifts by a cell.
+///
+/// The read takes every byte of the tty, and a key typed before the answer is lost. The caller
+/// asks only at the start, and after a resize when the terminal answered at the start. The
+/// answer must come within `PROBE_TIMEOUT`.
 pub fn query_cell_pixel_size() -> Option<(u32, u32)> {
-    query_terminal_until(CELL_SIZE_QUERY, cell_size_report_end)
-        .as_deref()
-        .and_then(parse_cell_size_report)
+    let mut tty = send_to_tty(CELL_SIZE_QUERY)?;
+    let mut answer = Vec::new();
+    read_answer(
+        &mut tty,
+        &mut answer,
+        Instant::now() + PROBE_TIMEOUT,
+        cell_size_report_end,
+    )?;
+    parse_cell_size_report(&answer)
 }
 
 /// The cell size from the window size, when the terminal does not answer the query.
@@ -359,7 +350,7 @@ pub fn window_cell_pixel_size() -> (u32, u32) {
 const CELL_SIZE_QUERY: &[u8] = b"\x1b[16t";
 
 fn cell_size_report_end(answer: &[u8]) -> Option<usize> {
-    let start = answer.windows(3).position(|bytes| bytes == b"\x1b[6")?;
+    let start = find(answer, b"\x1b[6")?;
     let length = answer[start..].iter().position(|&byte| byte == b't')?;
     Some(start + length + 1)
 }

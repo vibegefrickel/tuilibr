@@ -65,12 +65,7 @@ impl fmt::Debug for LoopOutcome {
 /// Runs `job` and gives `Failed` when it panics, so the box of a panicked job never waits.
 ///
 /// The panic hook of the app still runs. The job drops its state on the panic, so nothing that
-/// it touched stays in use.
-pub fn run_caught(job: impl FnOnce() -> LoopOutcome) -> LoopOutcome {
-    run_caught_with(job, |_| {})
-}
-
-/// [`run_caught`] that gives the text of a panic to `on_panic`, so the app can log it with the
+/// it touched stays in use. `on_panic` gets the text of a panic, so the app can log it with the
 /// level and the fields of its choice.
 ///
 /// A panic with a `&str` or a `String` gives that text. Any other payload gives
@@ -146,16 +141,4 @@ pub struct LoopResult<K> {
     /// The cancel flag of the job. While the ticket or the result holds it, the job counts as
     /// running. The player frees the place of a job whose ticket and result the app dropped.
     pub(super) _alive: Arc<AtomicBool>,
-}
-
-impl<K> LoopResult<K> {
-    /// The box of the job, so the app can log or route the result.
-    pub const fn key(&self) -> &K {
-        &self.key
-    }
-
-    /// The outcome of the job, so the app can log a failure.
-    pub const fn outcome(&self) -> &LoopOutcome {
-        &self.outcome
-    }
 }

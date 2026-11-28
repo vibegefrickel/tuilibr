@@ -142,7 +142,6 @@ fn a_refusal_is_new_once_per_error() {
     store.insert("a".to_owned(), bitmap(1));
     let refusal = |error: &str| Answer {
         id: 1,
-        placement: None,
         error: error.to_owned(),
     };
     assert_eq!(
@@ -166,7 +165,6 @@ fn a_refusal_of_an_unknown_picture_is_ignored() {
     let mut store: PictureStore<String> = PictureStore::new(DIRECT, true);
     let refusal = Answer {
         id: 7,
-        placement: None,
         error: "EINVAL: bad".to_owned(),
     };
     assert_eq!(store.answer(&refusal), AnswerNote::Ignored);

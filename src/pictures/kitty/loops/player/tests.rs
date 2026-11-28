@@ -1,6 +1,4 @@
-use super::{
-    LoopLimits, LoopOutcome, LoopPlayer, LoopResult, LoopTicket, run_caught, run_caught_with,
-};
+use super::{LoopLimits, LoopOutcome, LoopPlayer, LoopResult, LoopTicket, run_caught_with};
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
 use crate::pictures::kitty::screen::{Placements, Screen, Update};
 use crate::pictures::kitty::{KittyBackend, Loops, Transfer};
@@ -582,10 +580,10 @@ fn outcomes_map_the_errors_and_a_panic_fails() {
     ));
     assert_eq!(format!("{outcome:?}"), "Frames(2)");
 
-    let caught = run_caught(|| panic!("a decode that panics"));
+    let caught = run_caught_with(|| panic!("a decode that panics"), |_| {});
     assert!(matches!(caught, LoopOutcome::Failed));
     assert!(matches!(
-        run_caught(|| LoopOutcome::Cancelled),
+        run_caught_with(|| LoopOutcome::Cancelled, |_| {}),
         LoopOutcome::Cancelled
     ));
 

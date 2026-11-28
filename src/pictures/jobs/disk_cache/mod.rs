@@ -229,29 +229,6 @@ pub fn cache_file_path(
     cache_entry(cache_dir, path, target, version, extension).map(|entry| entry.file)
 }
 
-/// The cached thumbnail of `path` at `target`, for a test.
-#[cfg(any(test, feature = "test-support"))]
-pub fn try_load_from_disk_cache(
-    cache_dir: &Path,
-    path: &Path,
-    target: (u32, u32),
-) -> Option<RgbaImage> {
-    thumbnail_entry(cache_dir, path, target)?.load()
-}
-
-/// Save a thumbnail of `path` at `target`, for a test.
-#[cfg(any(test, feature = "test-support"))]
-pub fn try_save_to_disk_cache(
-    cache_dir: &Path,
-    path: &Path,
-    target: (u32, u32),
-    img: &RgbaImage,
-) -> io::Result<()> {
-    thumbnail_entry(cache_dir, path, target)
-        .ok_or_else(no_cache_key)?
-        .save(img)
-}
-
 /// The calls per source path of one function, for the tests that count file reads.
 ///
 /// Each test uses its own temp paths. One `BTreeMap` entry per path keeps the cost fixed when all
@@ -306,7 +283,7 @@ pub fn no_cache_key() -> io::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{LazyEntry, get_cache_file_path, try_load_from_disk_cache, try_save_to_disk_cache};
+    use super::{LazyEntry, get_cache_file_path};
     use crate::pictures::test_support::test_dir;
     use image::RgbaImage;
     use std::fs;
@@ -376,7 +353,9 @@ mod tests {
         let source = dir.path().join("a.png");
         RgbaImage::new(4, 4).save(&source).unwrap();
         let thumb = RgbaImage::new(2, 3);
-        try_save_to_disk_cache(&cache, &source, (2, 3), &thumb).unwrap();
+        LazyEntry::new(&cache, &source, (2, 3))
+            .save(&thumb)
+            .unwrap();
         let file = get_cache_file_path(&cache, &source, (2, 3)).unwrap();
         let mtime = |file: &std::path::Path| fs::metadata(file).unwrap().modified().unwrap();
         let old = SystemTime::now() - std::time::Duration::from_hours(72);
@@ -389,11 +368,11 @@ mod tests {
                 .unwrap();
         };
         set(old);
-        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_some());
+        assert!(LazyEntry::new(&cache, &source, (2, 3)).load().is_some());
         assert!(mtime(&file) > old + std::time::Duration::from_hours(24));
         let recent = SystemTime::now() - std::time::Duration::from_hours(1);
         set(recent);
-        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_some());
+        assert!(LazyEntry::new(&cache, &source, (2, 3)).load().is_some());
         assert_eq!(mtime(&file), recent, "a young file keeps its time");
     }
 
@@ -407,23 +386,31 @@ mod tests {
         thumb.put_pixel(1, 2, image::Rgba([10, 20, 30, 128]));
 
         assert!(get_cache_file_path(&cache, &dir.path().join("missing.png"), (1, 1)).is_none());
-        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_none());
-        try_save_to_disk_cache(&cache, &source, (2, 3), &thumb).unwrap();
-        try_save_to_disk_cache(&cache, &source, (2, 3), &thumb).unwrap();
+        assert!(LazyEntry::new(&cache, &source, (2, 3)).load().is_none());
+        LazyEntry::new(&cache, &source, (2, 3))
+            .save(&thumb)
+            .unwrap();
+        LazyEntry::new(&cache, &source, (2, 3))
+            .save(&thumb)
+            .unwrap();
         assert_eq!(
-            try_load_from_disk_cache(&cache, &source, (2, 3)),
+            LazyEntry::new(&cache, &source, (2, 3)).load(),
             Some(thumb.clone()),
             "the pixels come back without a loss"
         );
 
         let entry = get_cache_file_path(&cache, &source, (2, 3)).unwrap();
         fs::write(&entry, b"not a qoi").unwrap();
-        assert!(try_load_from_disk_cache(&cache, &source, (2, 3)).is_none());
+        assert!(LazyEntry::new(&cache, &source, (2, 3)).load().is_none());
         assert!(!entry.exists(), "a broken entry goes away");
 
         let blocked = dir.path().join("blocked");
         fs::write(&blocked, b"file").unwrap();
-        assert!(try_save_to_disk_cache(&blocked, &source, (2, 3), &thumb).is_err());
+        assert!(
+            LazyEntry::new(&blocked, &source, (2, 3))
+                .save(&thumb)
+                .is_err()
+        );
     }
 
     #[test]

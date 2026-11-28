@@ -26,8 +26,6 @@ pub const MAX_ANSWER_BYTES: usize = 1024;
 pub struct Answer {
     /// The image id (`i=`).
     pub id: u32,
-    /// The placement id (`p=`), when the command had one.
-    pub placement: Option<u32>,
     /// The message, for example `ENOENT: image not found`.
     pub error: String,
 }
@@ -121,10 +119,7 @@ fn scan(bytes: &[u8]) -> Scan {
         return Scan::Other;
     }
     let body = &bytes[ANSWER_START.len()..];
-    match body
-        .windows(ANSWER_END.len())
-        .position(|pair| pair == ANSWER_END)
-    {
+    match find(body, ANSWER_END) {
         Some(end) => Scan::Whole(
             ANSWER_START.len() + end + ANSWER_END.len(),
             parse(&body[..end]),
@@ -142,17 +137,13 @@ fn parse(body: &[u8]) -> Option<Answer> {
         return None;
     }
     let mut id = None;
-    let mut placement = None;
     for key in keys.split(',') {
-        match key.split_once('=') {
-            Some(("i", value)) => id = value.parse().ok(),
-            Some(("p", value)) => placement = value.parse().ok(),
-            _ => {}
+        if let Some(("i", value)) = key.split_once('=') {
+            id = value.parse().ok();
         }
     }
     Some(Answer {
         id: id?,
-        placement,
         error: message.to_owned(),
     })
 }

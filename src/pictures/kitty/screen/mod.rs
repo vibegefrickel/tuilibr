@@ -274,10 +274,8 @@ impl Screen {
     /// A screen that keeps at most `budget` pixel bytes in the terminal. A test sets a small
     /// budget.
     pub fn with_budget(budget: usize) -> Self {
-        let mut store = TerminalImages::new();
-        store.budget = budget;
         Self {
-            store,
+            store: TerminalImages::new(budget),
             maybe_stored: BTreeSet::new(),
             resend: BTreeSet::new(),
             placed: BTreeMap::new(),
@@ -325,7 +323,7 @@ impl Screen {
             return false;
         }
         times.push(now);
-        self.forget_lost(answer.id);
+        self.lost(answer.id);
         true
     }
 
@@ -341,7 +339,7 @@ impl Screen {
         for id in due {
             self.held.remove(&id);
             if self.store.contains(id) {
-                self.forget_lost(id);
+                self.lost(id);
             }
         }
     }
@@ -388,7 +386,7 @@ impl Screen {
                 protocol::delete_image_to(update, id)?;
             }
         }
-        if self.store.bytes() <= self.store.budget {
+        if self.store.bytes() <= self.store.budget() {
             return Ok(());
         }
         let keep: HashSet<u32> = frame
@@ -432,6 +430,12 @@ impl Screen {
                 send,
                 write: false,
             };
+            let stand_in_step = |this: &Self| {
+                this.stand_in(place, shown).map(|(earlier, shown)| Step {
+                    shown,
+                    ..step(earlier, None)
+                })
+            };
             let needs_send = !self.store.contains(place.id) || self.resend.contains(&place.id);
             if sent.contains(&place.id) || !needs_send {
                 steps.push(step(place.id, None));
@@ -441,11 +445,8 @@ impl Screen {
                 }
                 if self.store.contains(place.id) {
                     steps.push(step(place.id, None));
-                } else if let Some((earlier, shown)) = self.stand_in(place, shown) {
-                    steps.push(Step {
-                        shown,
-                        ..step(earlier, None)
-                    });
+                } else {
+                    steps.extend(stand_in_step(self));
                 }
                 continue;
             } else if let Some(data) = pixels(place.id) {
@@ -453,12 +454,7 @@ impl Screen {
                 sent.insert(place.id);
                 steps.push(step(place.id, Some(data)));
             } else {
-                if let Some((earlier, shown)) = self.stand_in(place, shown) {
-                    steps.push(Step {
-                        shown,
-                        ..step(earlier, None)
-                    });
-                }
+                steps.extend(stand_in_step(self));
                 continue;
             }
             retired.extend(place.earlier.filter(|&earlier| earlier != place.id));
@@ -600,7 +596,7 @@ impl Screen {
 
     /// The pixel bytes that the terminal stores at most.
     pub const fn budget(&self) -> usize {
-        self.store.budget
+        self.store.budget()
     }
 
     /// True when the placements ask for the error answers of the terminal.
@@ -643,16 +639,6 @@ impl Screen {
         self.waiting.clear();
     }
 
-    /// Forgets the picture `id` that the terminal lost, so the next flush sends it again. The
-    /// terminal can still hold it, so its id moves to `maybe_stored`, and a later delete still
-    /// reaches it.
-    fn forget_lost(&mut self, id: u32) {
-        if self.forget(id) {
-            self.maybe_stored.insert(id);
-        }
-        self.lost_any = true;
-    }
-
     /// Removes the picture `id` and its placements from the record. Returns `false` when the
     /// terminal did not store it.
     fn forget(&mut self, id: u32) -> bool {
@@ -668,6 +654,7 @@ impl Screen {
 impl Screen {
     /// The same screen with a byte cap of `bytes` new pixel bytes per flush.
     #[must_use]
+    #[cfg(any(test, feature = "test-support"))]
     pub const fn with_pass_bytes(mut self, bytes: usize) -> Self {
         self.pass_bytes = bytes;
         self
@@ -708,11 +695,8 @@ impl Screen {
     /// their ids move to `maybe_stored`, and a later delete still reaches them.
     pub fn cleared(&mut self) {
         let ids: Vec<u32> = self.store.ids().collect();
+        self.forget_all();
         self.maybe_stored.extend(ids);
-        self.store.clear();
-        self.resend.clear();
-        self.placed.clear();
-        self.waiting.clear();
     }
 
     /// The terminal has the focus again. A terminal or a multiplexer can drop pictures while
@@ -736,9 +720,13 @@ impl Screen {
     }
 
     /// The terminal lost the picture `id`, for example after an error answer. The next flush
-    /// that places it sends it again.
+    /// that places it sends it again. The terminal can still hold it, so its id moves to
+    /// `maybe_stored`, and a later delete still reaches it.
     pub fn lost(&mut self, id: u32) {
-        self.forget_lost(id);
+        if self.forget(id) {
+            self.maybe_stored.insert(id);
+        }
+        self.lost_any = true;
     }
 }
 

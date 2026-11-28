@@ -5,10 +5,9 @@ use std::time::Instant;
 
 const MISSING: &[u8] = b"\x1b_Gi=4000000001,p=1;ENOENT: image not found\x1b\\";
 
-fn missing(id: u32, placement: Option<u32>) -> Answer {
+fn missing(id: u32) -> Answer {
     Answer {
         id,
-        placement,
         error: "ENOENT: image not found".to_owned(),
     }
 }
@@ -25,15 +24,15 @@ fn read_once(bytes: &[u8]) -> (Vec<Answer>, Vec<u8>) {
 #[test]
 fn reads_a_whole_answer() {
     let (answers, keys) = read_once(MISSING);
-    assert_eq!(answers, vec![missing(4_000_000_001, Some(1))]);
+    assert_eq!(answers, vec![missing(4_000_000_001)]);
     assert!(answers[0].is_missing());
     assert!(keys.is_empty());
 }
 
 #[test]
-fn reads_an_answer_without_a_placement_id() {
+fn reads_an_answer_without_other_keys() {
     let (answers, _) = read_once(b"\x1b_Gi=7;ENOENT: image not found\x1b\\");
-    assert_eq!(answers, vec![missing(7, None)]);
+    assert_eq!(answers, vec![missing(7)]);
 }
 
 #[test]
@@ -73,10 +72,7 @@ fn keys_around_answers_keep_their_order() {
     input.extend_from_slice(b"\x1b_Gi=9,p=2;ENOENT: image not found\x1b\\");
     input.push(b'z');
     let (answers, keys) = read_once(&input);
-    assert_eq!(
-        answers,
-        vec![missing(4_000_000_001, Some(1)), missing(9, Some(2))]
-    );
+    assert_eq!(answers, vec![missing(4_000_000_001), missing(9)]);
     assert_eq!(keys, b"a\x1b[Bz");
 }
 
@@ -97,7 +93,7 @@ fn an_answer_in_pieces_waits_for_its_end() {
             assert!(answers.is_empty());
             continue;
         }
-        assert_eq!(answers, vec![missing(4_000_000_001, Some(1))], "{split}");
+        assert_eq!(answers, vec![missing(4_000_000_001)], "{split}");
         assert_eq!(keys, b"jk", "{split}");
         assert_eq!(reader.pending(), 0);
     }
@@ -163,7 +159,7 @@ fn key_events_of_an_answer_become_the_answer() {
     input.extend(key_events(MISSING));
     input.extend(key_events(b"k"));
     let (events, answers) = read_events(&mut reader, input);
-    assert_eq!(answers, vec![missing(4_000_000_001, Some(1))]);
+    assert_eq!(answers, vec![missing(4_000_000_001)]);
     assert_eq!(events, key_events(b"jk"));
     assert_eq!(reader.wait(Instant::now()), None);
 }
@@ -214,7 +210,7 @@ fn a_resize_or_a_focus_event_inside_an_answer_keeps_the_hold() {
         let (events, answers) = read_events(&mut reader, input);
         assert_eq!(
             answers,
-            vec![missing(4_000_000_001, Some(1))],
+            vec![missing(4_000_000_001)],
             "{between:?}: the answer comes whole"
         );
         let mut expected = vec![between.clone()];
