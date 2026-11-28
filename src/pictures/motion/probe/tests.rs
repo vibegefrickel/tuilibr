@@ -1,11 +1,9 @@
-use super::{
-    Chroma, ProbeCache, Rate, Samples, frame_peak_args, output_within, packet_limit, probe,
-    probe_args,
-};
+use super::{Chroma, ProbeCache, Rate, Samples, frame_peak_args, packet_limit, probe, probe_args};
 use crate::pictures::decode::hdr::Peak;
 use crate::pictures::motion::tone_map::{Hdr, Primaries};
 use crate::pictures::test_support::fixture;
 use crate::pictures::test_support::video::real_ffprobe;
+use crate::programs::output_within;
 use std::cell::Cell;
 use std::path::Path;
 use std::process::Command;
@@ -193,28 +191,6 @@ fn panicked_probe_frees_path() {
         Ok(crate::pictures::test_support::video::clip_info())
     });
     assert!(info.is_ok(), "the next caller probes and does not wait");
-}
-
-#[test]
-fn hanging_program_times_out() {
-    let mut command = Command::new("/bin/sh");
-    command.args(["-c", "sleep 30"]);
-    let started = std::time::Instant::now();
-    let error = output_within(command, Duration::from_millis(50)).unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "the kill ends the wait"
-    );
-
-    let mut command = Command::new("/bin/sh");
-    command.args(["-c", "printf out; printf err >&2; exit 3"]);
-    let output = output_within(command, Duration::from_secs(10)).unwrap();
-    assert_eq!(
-        (output.stdout, output.stderr),
-        (b"out".to_vec(), b"err".to_vec())
-    );
-    assert_eq!(output.status.code(), Some(3));
 }
 
 /// A variable and a constant-rate clip that the real ffmpeg writes.

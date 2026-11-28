@@ -8,6 +8,7 @@
 pub mod copies;
 pub mod corners;
 
+#[cfg(all(feature = "sips", target_os = "macos"))]
 use crate::pictures::decode::Route;
 use std::path::Path;
 
@@ -63,21 +64,13 @@ pub fn aspect_of(path: &Path) -> Option<f64> {
 
 /// The size after the EXIF orientation or the HEIF rotation.
 pub fn shown_size(path: &Path) -> Option<(u32, u32)> {
-    #[cfg(feature = "heic")]
-    if crate::pictures::decode::libheif::decodes_with_libheif(path) {
-        return crate::pictures::decode::heif_boxes::HeifItems::read(path)?.primary_size();
+    // The embedded JPEG of a RAW or PSD file has the shape of the photo. PDF and SVG count as
+    // 3:2. No sips run.
+    #[cfg(all(feature = "sips", target_os = "macos"))]
+    if matches!(Route::for_path(path), Route::Sips) {
+        return crate::pictures::decode::embedded_jpeg::find(path).map(|jpeg| jpeg.shown_size());
     }
-    match Route::for_path(path) {
-        Route::Raster => crate::pictures::decode::raster::header_dimensions(path),
-        #[cfg(feature = "jxl")]
-        Route::Jxl => crate::pictures::decode::jxl::dimensions(path),
-        // The embedded JPEG of a RAW or PSD file has the shape of the photo. PDF and SVG count as
-        // 3:2.
-        #[cfg(all(feature = "sips", target_os = "macos"))]
-        Route::Sips => {
-            crate::pictures::decode::embedded_jpeg::find(path).map(|jpeg| jpeg.shown_size())
-        }
-    }
+    crate::pictures::decode::dimensions(path)
 }
 
 #[cfg(test)]

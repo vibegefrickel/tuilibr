@@ -47,9 +47,7 @@ pub(super) fn heif_plane_pixels(
     let (w, h) = (plane.width, plane.height);
     let row_bytes = w as usize * layout.pixel_type().size();
     let fitted = target.and_then(|max| scaled_down_size((w, h), max));
-    let resize = |pixels: &[u8], dst| {
-        resize_region(pixels, (w, h), (0, 0, w, h), dst, layout).map(|resized| resized.data)
-    };
+    let resize = |pixels: &[u8], dst| resize_region(pixels, (w, h), (0, 0, w, h), dst, layout);
     if let Some(dst) = fitted
         && plane.stride == row_bytes
         && let Some(resized) = plane

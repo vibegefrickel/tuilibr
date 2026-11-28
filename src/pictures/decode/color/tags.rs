@@ -2,8 +2,9 @@
 //! `cicp` tag of an ICC profile.
 
 use super::SourceColor;
+use crate::pictures::decode::tiff_ifd::{Source, read_ifd, tiff_order};
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufReader, Read};
 use std::path::Path;
 
 /// The PNG chunks `cICP`, `sRGB`, `gAMA` and `cHRM`, in the order of the PNG specification:
@@ -119,52 +120,17 @@ const MAX_ICC_BYTES: u32 = 16 * 1024 * 1024;
 /// Tag 34675 of the first image. The TIFF decoder of `image` 0.25 asks for the type BYTE, and
 /// the tag has the type UNDEFINED.
 pub fn tiff_icc_profile(path: &Path) -> Option<Vec<u8>> {
-    let mut file = BufReader::new(File::open(path).ok()?);
-    let mut header = [0; 8];
-    file.read_exact(&mut header).ok()?;
-    let big_endian = match header {
-        [b'I', b'I', 42, 0, ..] => false,
-        [b'M', b'M', 0, 42, ..] => true,
-        _ => return None,
-    };
-    let u16_of = |b: [u8; 2]| {
-        if big_endian {
-            u16::from_be_bytes(b)
-        } else {
-            u16::from_le_bytes(b)
-        }
-    };
-    let u32_of = |b: [u8; 4]| {
-        if big_endian {
-            u32::from_be_bytes(b)
-        } else {
-            u32::from_le_bytes(b)
-        }
-    };
-    let [_, _, _, _, o0, o1, o2, o3] = header;
-    file.seek(SeekFrom::Start(u64::from(u32_of([o0, o1, o2, o3]))))
-        .ok()?;
-    let mut count = [0; 2];
-    file.read_exact(&mut count).ok()?;
-    for _ in 0..u16_of(count) {
-        let mut entry = [0; 12];
-        file.read_exact(&mut entry).ok()?;
-        let [t0, t1, _, _, c0, c1, c2, c3, v0, v1, v2, v3] = entry;
-        if u16_of([t0, t1]) != 34_675 {
-            continue;
-        }
-        let length = u32_of([c0, c1, c2, c3]);
-        // A profile has a 128-byte header and never fits into the entry.
-        if !(128..=MAX_ICC_BYTES).contains(&length) {
-            return None;
-        }
-        file.seek(SeekFrom::Start(u64::from(u32_of([v0, v1, v2, v3]))))
-            .ok()?;
-        let mut profile = vec![0; length as usize];
-        file.read_exact(&mut profile).ok()?;
-        return Some(profile);
+    let mut source = Source::open(path).ok()?;
+    let (order, first) = tiff_order(&mut source, 0)?;
+    let ifd = read_ifd(&mut source, 0, first, order)?;
+    let entry = ifd.get(34_675)?;
+    // A profile has a 128-byte header and never fits into the entry.
+    if !(128..=MAX_ICC_BYTES).contains(&entry.count) {
+        return None;
     }
-    None
+    source
+        .read_at(u64::from(entry.data_offset(order)?), u64::from(entry.count))
+        .ok()
 }
 
 /// The primaries and transfer of the `cicp` tag (ICC.1:2022), without a full profile parse.

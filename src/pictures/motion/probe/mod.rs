@@ -9,17 +9,17 @@ mod parse;
 
 use super::tone_map::{Hdr, Primaries};
 use crate::pictures::jobs::disk_cache::FileStamp;
+use crate::programs::output_within;
 use lru::LruCache;
 use parse::{parse, parse_frame_peak};
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::io::{self, Read};
+use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Command;
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The header facts of a video. The size is the size on the screen, after the rotation.
 #[derive(Debug, Clone, PartialEq)]
@@ -355,63 +355,6 @@ impl Drop for Probing<'_> {
         self.cache.lock().probing.remove(self.path);
         self.cache.probed.notify_all();
     }
-}
-
-/// `Command::output` with a timeout. The function kills a longer run, and the error is `TimedOut`.
-fn output_within(mut command: Command, timeout: Duration) -> io::Result<Output> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = read_on_thread(child.stdout.take());
-    let stderr = read_on_thread(child.stderr.take());
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a process that ended needs no kill"
-            )]
-            let _ = child.kill();
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the wait only reaps the process"
-            )]
-            let _ = child.wait();
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "the program did not finish in time",
-            ));
-        }
-        thread::sleep(OUTPUT_POLL);
-    };
-    Ok(Output {
-        status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
-    })
-}
-
-/// A probe takes about 30 ms.
-const OUTPUT_POLL: Duration = Duration::from_millis(1);
-
-/// A full pipe must never block the child.
-fn read_on_thread(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if let Some(mut pipe) = pipe {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a read error keeps the bytes so far, and the exit status tells the rest"
-            )]
-            let _ = pipe.read_to_end(&mut bytes);
-        }
-        bytes
-    })
 }
 
 fn invalid(text: &str) -> io::Error {

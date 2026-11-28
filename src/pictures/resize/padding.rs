@@ -1,5 +1,6 @@
 //! The padding of the grid pictures to whole cells: each picture starts at a cell border.
 
+use super::scaled_up_to;
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
 use crate::pictures::kitty::placement::box_px;
 use image::RgbaImage;
@@ -80,22 +81,6 @@ fn whole_cells(size: (u32, u32), target: (u32, u32), cell_px: (u32, u32)) -> (u1
         cells(size.0, target.0, cell_px.0),
         cells(size.1, target.1, cell_px.1),
     )
-}
-
-/// `size` scaled up to fit `target`: the size of the sharp decode of a preview.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the scale fits `size` into `target`, so each side stays in 0..=u32::MAX"
-)]
-fn scaled_up_to(size: (u32, u32), target: (u32, u32)) -> (u32, u32) {
-    let (width, height) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
-    let scale = f64::min(f64::from(target.0) / width, f64::from(target.1) / height);
-    let scaled = (
-        (width * scale).round() as u32,
-        (height * scale).round() as u32,
-    );
-    (scaled.0.max(1), scaled.1.max(1))
 }
 
 /// The smallest canvas with the shape of `target` that holds `size`.

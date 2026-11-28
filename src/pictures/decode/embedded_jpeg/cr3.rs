@@ -1,6 +1,6 @@
 //! The JPEGs of a Canon CR3 file and the orientation in its `CMT1` box.
 
-use super::tiff::tiff_orientation;
+use super::tiff::ifd0_orientation;
 use super::{ByteOrder, EmbeddedJpeg, Source};
 use std::io::{Read, Seek};
 
@@ -22,7 +22,7 @@ pub(super) fn find_in_cr3<R: Read + Seek>(source: &mut Source<R>) -> Option<Embe
             let body_offset = offset + head;
             for (tag, start, end) in child_boxes(&body, &[*b"PRVW", *b"THMB", *b"CMT1"]) {
                 if tag == *b"CMT1" {
-                    orientation = tiff_orientation(&body[start..end]);
+                    orientation = cmt1_orientation(&body[start..end]);
                     continue;
                 }
                 let found = cr3_jpeg_in(source, &body, body_offset, start, end);
@@ -43,6 +43,12 @@ pub(super) fn find_in_cr3<R: Read + Seek>(source: &mut Source<R>) -> Option<Embe
 
 /// The size, the header length and the tag of the box at `offset`. `None` for a box smaller
 /// than its header or past the end.
+/// The IFD0 orientation of a `CMT1` box. Only tag 0x112 counts: the Exif IFD lives in `CMT2`, so
+/// a pointer to it (0x8769) in `CMT1` lies outside the box and must not fail the read.
+fn cmt1_orientation(tiff: &[u8]) -> Option<u8> {
+    ifd0_orientation(&mut Source::from_reader(std::io::Cursor::new(tiff)).ok()?)
+}
+
 fn cr3_box_at<R: Read + Seek>(source: &mut Source<R>, offset: u64) -> Option<(u64, u64, [u8; 4])> {
     let header = source.read_at(offset, 16).ok()?;
     let size = u64::from(ByteOrder::Big.u32(&header[0..4])?);
@@ -89,4 +95,30 @@ fn child_boxes(data: &[u8], tags: &[[u8; 4]]) -> Vec<([u8; 4], usize, usize)> {
         pos += 1;
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cmt1_orientation;
+
+    /// A big-endian TIFF with IFD0 entries `(tag, kind, value)`, each with count 1.
+    fn tiff(entries: &[(u16, u16, u32)]) -> Vec<u8> {
+        let mut out = b"MM\0\x2a\0\0\0\x08".to_vec();
+        out.extend_from_slice(&u16::try_from(entries.len()).unwrap().to_be_bytes());
+        for &(tag, kind, value) in entries {
+            out.extend_from_slice(&tag.to_be_bytes());
+            out.extend_from_slice(&kind.to_be_bytes());
+            out.extend_from_slice(&1_u32.to_be_bytes());
+            let inline = if kind == 3 { value << 16 } else { value };
+            out.extend_from_slice(&inline.to_be_bytes());
+        }
+        out.extend_from_slice(&[0; 4]);
+        out
+    }
+
+    #[test]
+    fn orientation_survives_an_exif_pointer_outside_the_box() {
+        let cmt1 = tiff(&[(0x112, 3, 6), (0x8769, 4, 0x0010_0000)]);
+        assert_eq!(cmt1_orientation(&cmt1), Some(6));
+    }
 }

@@ -19,10 +19,7 @@ pub fn jpeg_color(data: &[u8]) -> SourceColor {
 
 /// The DCF mark: `ColorSpace` 0xFFFF (uncalibrated) and the interoperability index `R03`.
 pub fn exif_marks_adobe_rgb(data: &[u8]) -> bool {
-    let Some(payload) = jpeg_exif_payload(data) else {
-        return false;
-    };
-    let Ok(exif) = exif::Reader::new().read_raw(payload.to_vec()) else {
+    let Ok(exif) = exif::Reader::new().read_from_container(&mut std::io::Cursor::new(data)) else {
         return false;
     };
     let uncalibrated = exif
@@ -97,19 +94,6 @@ pub fn jpeg_size(data: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// The TIFF data of the first `Exif` APP1 segment.
-fn jpeg_exif_payload(data: &[u8]) -> Option<&[u8]> {
-    for segment in jpeg_segments(data) {
-        let (marker, segment) = segment?;
-        if marker == 0xE1
-            && let Some(payload) = segment.strip_prefix(b"Exif\0\0")
-        {
-            return Some(payload);
-        }
-    }
-    None
-}
-
 /// The `ICC_PROFILE` APP2 segments in sequence order. A profile above 64 KB spans several.
 /// `None` when a segment is missing.
 #[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
@@ -143,9 +127,7 @@ pub(crate) fn jpeg_icc_profile(data: &[u8]) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::{
-        exif_marks_adobe_rgb, jpeg_color, jpeg_exif_payload, jpeg_icc_profile, jpeg_segments,
-    };
+    use super::{exif_marks_adobe_rgb, jpeg_color, jpeg_icc_profile, jpeg_segments};
     use crate::pictures::decode::color::{ColorTarget, SourceColor, convert};
     use crate::pictures::decode::hdr::Peak;
     use crate::pictures::test_support::fixture;
@@ -251,17 +233,6 @@ pub(super) mod tests {
             red.abs_diff(green) <= 1 && green.abs_diff(blue) <= 1,
             "gray stays gray"
         );
-    }
-
-    #[test]
-    fn cut_jpeg_has_no_exif() {
-        let jpeg = [
-            0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x0A, b'E', b'x', b'i', b'f', 0, 0, 1, 2,
-        ];
-        assert_eq!(jpeg_exif_payload(&jpeg), Some(&[1, 2][..]));
-        for length in 0..jpeg.len() {
-            assert_eq!(jpeg_exif_payload(&jpeg[..length]), None, "{length} bytes");
-        }
     }
 
     #[test]

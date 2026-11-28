@@ -10,21 +10,18 @@ mod psd;
 mod tiff;
 
 use crate::pictures::decode::Decoded;
-pub use crate::pictures::decode::color::jpeg_size;
+use crate::pictures::decode::color::jpeg_size;
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::decode_jpeg_bytes;
+use crate::pictures::decode::tiff_ifd::{ByteOrder, Source};
 use cr3::find_in_cr3;
 use orf::find_in_orf;
 use psd::find_in_psd;
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek};
 use std::path::Path;
 use tiff::{find_in_tiff, find_in_tiff_by, ifd0_orientation};
 
 const WITHOUT_PREVIEW: &[&str] = &["jp2", "pdf", "svg", "icns", "sgi", "dds", "pict"];
-
-/// A full-size preview of a 45 MP camera is 20 MB.
-const MAX_JPEG_BYTES: u64 = 128 * 1024 * 1024;
 
 /// The APP segments (EXIF, XMP, ICC) come before the SOF, each at most 64 KB.
 const SOF_SCAN_BYTES: u64 = 512 * 1024;
@@ -150,48 +147,7 @@ pub fn decode_covering(path: &Path, jpeg: &EmbeddedJpeg, box_px: (u32, u32)) -> 
         .flatten()
 }
 
-/// A file with its length, for bounded reads.
-struct Source<R> {
-    reader: R,
-    len: u64,
-}
-
-impl Source<File> {
-    fn open(path: &Path) -> io::Result<Self> {
-        let reader = File::open(path)?;
-        let len = reader.metadata()?.len();
-        Ok(Self { reader, len })
-    }
-}
-
 impl<R: Read + Seek> Source<R> {
-    fn from_reader(mut reader: R) -> io::Result<Self> {
-        let len = reader.seek(SeekFrom::End(0))?;
-        Ok(Self { reader, len })
-    }
-
-    fn holds(&self, offset: u64, length: u64) -> bool {
-        offset
-            .checked_add(length)
-            .is_some_and(|end| end <= self.len)
-    }
-
-    /// A range outside the file is an error.
-    fn read_at(&mut self, offset: u64, length: u64) -> io::Result<Vec<u8>> {
-        if !self.holds(offset, length) || length > MAX_JPEG_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the embedded data lies outside the file",
-            ));
-        }
-        let count =
-            usize::try_from(length).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-        self.reader.seek(SeekFrom::Start(offset))?;
-        let mut data = vec![0; count];
-        self.reader.read_exact(&mut data)?;
-        Ok(data)
-    }
-
     /// A JPEG that a baseline or progressive decoder reads, with its SOF size and its own EXIF
     /// orientation. The caller puts the container orientation over it.
     fn jpeg_at(&mut self, offset: u64, length: u64) -> Option<EmbeddedJpeg> {
@@ -206,35 +162,6 @@ impl<R: Read + Seek> Source<R> {
             width,
             height,
             orientation: crate::pictures::decode::raster::orientation_from_bytes(&head),
-        })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ByteOrder {
-    Little,
-    Big,
-}
-
-impl ByteOrder {
-    fn u16(self, bytes: &[u8]) -> Option<u16> {
-        let pair = [*bytes.first()?, *bytes.get(1)?];
-        Some(match self {
-            Self::Little => u16::from_le_bytes(pair),
-            Self::Big => u16::from_be_bytes(pair),
-        })
-    }
-
-    fn u32(self, bytes: &[u8]) -> Option<u32> {
-        let quad = [
-            *bytes.first()?,
-            *bytes.get(1)?,
-            *bytes.get(2)?,
-            *bytes.get(3)?,
-        ];
-        Some(match self {
-            Self::Little => u32::from_le_bytes(quad),
-            Self::Big => u32::from_be_bytes(quad),
         })
     }
 }

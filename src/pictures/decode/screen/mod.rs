@@ -8,9 +8,7 @@ use super::color::{self, ColorTarget, SourceColor};
 use super::hdr::Peak;
 use super::{EmbeddedThumbnail, decode_image};
 use crate::pictures::kitty::Pixels;
-use crate::pictures::resize::{
-    Layout, Resized, resize_region, rgb_resize_is_fastest, scaled_down_size,
-};
+use crate::pictures::resize::{Layout, resize_region, rgb_resize_is_fastest, scaled_down_size};
 use image::{DynamicImage, RgbImage, RgbaImage};
 use std::io;
 use std::path::Path;
@@ -169,13 +167,12 @@ impl ScreenImage {
 
     /// `None` when the resize fails.
     fn resized_region(&self, crop: (u32, u32, u32, u32), dst: (u32, u32)) -> Option<Self> {
-        let rgba =
-            |resized: Resized| RgbaImage::from_raw(resized.width, resized.height, resized.data);
+        let rgba = |resized| RgbaImage::from_raw(dst.0, dst.1, resized);
         match self {
             Self::Rgb(rgb) if rgb_resize_is_fastest((crop.2, crop.3), Some(dst)) => {
                 let resized =
                     resize_region(rgb.as_raw(), rgb.dimensions(), crop, dst, Layout::Rgb)?;
-                RgbImage::from_raw(resized.width, resized.height, resized.data).map(Self::Rgb)
+                RgbImage::from_raw(dst.0, dst.1, resized).map(Self::Rgb)
             }
             Self::Rgb(rgb) => {
                 let region = rgba_region(rgb, crop)?;

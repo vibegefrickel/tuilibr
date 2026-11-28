@@ -35,8 +35,11 @@ pub(super) fn fit_opaque_rgba_within(rgba: RgbaImage, max_w: u32, max_h: u32) ->
 fn fit_within_as(rgba: RgbaImage, max_w: u32, max_h: u32, layout: Layout) -> RgbaImage {
     let size = rgba.dimensions();
     scaled_down_size(size, (max_w, max_h))
-        .and_then(|dst| resize_region(rgba.as_raw(), size, (0, 0, size.0, size.1), dst, layout))
-        .and_then(|pixels| RgbaImage::from_raw(pixels.width, pixels.height, pixels.data))
+        .and_then(|dst| {
+            resize_region(rgba.as_raw(), size, (0, 0, size.0, size.1), dst, layout)
+                .map(|pixels| (dst, pixels))
+        })
+        .and_then(|(dst, pixels)| RgbaImage::from_raw(dst.0, dst.1, pixels))
         .unwrap_or(rgba)
 }
 
@@ -51,16 +54,12 @@ pub(super) fn fit_deep_within(image: DynamicImage, max_w: u32, max_h: u32) -> Dy
     let resized = match &image {
         DynamicImage::ImageRgb16(rgb) => {
             resize_region(rgb.as_raw().as_bytes(), size, whole, dst, Layout::Rgb16)
-                .and_then(|pixels| {
-                    ImageBuffer::from_raw(dst.0, dst.1, native_samples(&pixels.data))
-                })
+                .and_then(|pixels| ImageBuffer::from_raw(dst.0, dst.1, native_samples(&pixels)))
                 .map(DynamicImage::ImageRgb16)
         }
         DynamicImage::ImageRgba16(rgba) => {
             resize_region(rgba.as_raw().as_bytes(), size, whole, dst, Layout::Rgba16)
-                .and_then(|pixels| {
-                    ImageBuffer::from_raw(dst.0, dst.1, native_samples(&pixels.data))
-                })
+                .and_then(|pixels| ImageBuffer::from_raw(dst.0, dst.1, native_samples(&pixels)))
                 .map(DynamicImage::ImageRgba16)
         }
         _ => None,
@@ -95,6 +94,22 @@ pub fn scaled_down_size(size: (u32, u32), max: (u32, u32)) -> Option<(u32, u32)>
     let dst_w = ((f64::from(orig_w) * scale) as u32).max(1);
     let dst_h = ((f64::from(orig_h) * scale) as u32).max(1);
     Some((dst_w, dst_h))
+}
+
+/// `size` scaled up to fit `target`: the size of the sharp decode of a preview.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the scale fits `size` into `target`, so each side stays in 0..=u32::MAX"
+)]
+pub(crate) fn scaled_up_to(size: (u32, u32), target: (u32, u32)) -> (u32, u32) {
+    let (width, height) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
+    let scale = f64::min(f64::from(target.0) / width, f64::from(target.1) / height);
+    let scaled = (
+        (width * scale).round() as u32,
+        (height * scale).round() as u32,
+    );
+    (scaled.0.max(1), scaled.1.max(1))
 }
 
 /// Catmull-Rom is faster than Lanczos3 and keeps the edges sharp.
@@ -137,12 +152,6 @@ pub fn rgb_resize_is_fastest(size: (u32, u32), dst: Option<(u32, u32)>) -> bool 
     })
 }
 
-pub(super) struct Resized {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) data: Vec<u8>,
-}
-
 /// Resize the region `crop` (x, y, width, height) of `pixels` to `dst`. The pixels stay
 /// borrowed. A smaller region is a view, and the zoom pays no crop copy.
 pub(super) fn resize_region(
@@ -151,7 +160,7 @@ pub(super) fn resize_region(
     crop: (u32, u32, u32, u32),
     dst: (u32, u32),
     layout: Layout,
-) -> Option<Resized> {
+) -> Option<Vec<u8>> {
     let pixel_type = layout.pixel_type();
     let source = fir::images::ImageRef::new(size.0, size.1, pixels, pixel_type).ok()?;
     let mut target = fir::images::Image::new(dst.0, dst.1, pixel_type);
@@ -164,11 +173,7 @@ pub(super) fn resize_region(
         let view = fir::images::CroppedImage::new(&source, x, y, width, height).ok()?;
         resizer.resize(&view, &mut target, &options).ok()?;
     }
-    Some(Resized {
-        width: dst.0,
-        height: dst.1,
-        data: target.into_vec(),
-    })
+    Some(target.into_vec())
 }
 
 #[cfg(test)]

@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use super::output_within;
 use super::{Reaper, copy, find_on_path, is_openable_link, launch, open};
+use std::process::Command;
 
 /// An executable shell script `name` in `dir` with `body`.
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -124,14 +126,11 @@ fn launch_returns_at_once_and_reports_the_exit_later() {
 
 #[test]
 fn a_reaper_without_its_thread_kills_and_reaps_the_child() {
-    let child = std::process::Command::new("sleep")
-        .arg("30")
-        .spawn()
-        .unwrap();
+    let child = Command::new("sleep").arg("30").spawn().unwrap();
     let pid = child.id().to_string();
     drop(Reaper(Some(child)));
     // `kill -0` fails for a pid that no longer exists: the child is dead and reaped.
-    let alive = std::process::Command::new("kill")
+    let alive = Command::new("kill")
         .args(["-0", &pid])
         .stderr(std::process::Stdio::null())
         .status()
@@ -157,4 +156,26 @@ fn only_web_and_mail_links_open() {
     ] {
         assert!(!is_openable_link(link), "{link}");
     }
+}
+
+#[test]
+fn hanging_program_times_out_and_pipes_are_read() {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "sleep 30"]);
+    let started = std::time::Instant::now();
+    let error = output_within(command, Duration::from_millis(50)).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the kill ends the wait"
+    );
+
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "printf out; printf err >&2; exit 3"]);
+    let output = output_within(command, Duration::from_secs(10)).unwrap();
+    assert_eq!(
+        (output.stdout, output.stderr),
+        (b"out".to_vec(), b"err".to_vec())
+    );
+    assert_eq!(output.status.code(), Some(3));
 }

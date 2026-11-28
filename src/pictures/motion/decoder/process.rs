@@ -157,7 +157,10 @@ impl Drop for FrameStream {
                 reason = "a process that ended needs no kill"
             )]
             let _ = child.kill();
-            reap(child);
+            crate::programs::reap_on_thread(
+                child,
+                &format!("{}-reap", crate::pictures::names::app_name()),
+            );
         }
     }
 }
@@ -204,34 +207,6 @@ impl Drop for PooledFrame {
             let _ = home.send(std::mem::take(&mut self.data));
         }
     }
-}
-
-/// Wait for the exit of `child` on a thread. If the thread does not start, wait here.
-fn reap(child: Child) {
-    let (send, receive) = mpsc::channel::<Child>();
-    let reaper = thread::Builder::new()
-        .name(format!("{}-reap", crate::pictures::names::app_name()))
-        .spawn(move || {
-            if let Ok(mut child) = receive.recv() {
-                wait_for_exit(&mut child);
-            }
-        });
-    // A failed spawn drops the receiver, and the send gives the child back.
-    let unsent = match reaper {
-        Ok(_) => send.send(child).err().map(|error| error.0),
-        Err(_) => Some(child),
-    };
-    if let Some(mut child) = unsent {
-        wait_for_exit(&mut child);
-    }
-}
-
-fn wait_for_exit(child: &mut Child) {
-    #[expect(
-        clippy::let_underscore_must_use,
-        reason = "the wait only reaps the process"
-    )]
-    let _ = child.wait();
 }
 
 /// The pool zeroes a buffer one time. The buffer then goes round: reader, channel, player and

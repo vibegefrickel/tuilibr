@@ -96,7 +96,7 @@ fn rgba_zoom(
         return crop;
     }
     let resized = resize_region(crop.as_raw(), (w, h), (0, 0, w, h), dst, Layout::Rgba);
-    RgbaImage::from_raw(dst.0, dst.1, resized.unwrap().data).unwrap()
+    RgbaImage::from_raw(dst.0, dst.1, resized.unwrap()).unwrap()
 }
 
 fn screen_zoom(

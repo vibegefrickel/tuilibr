@@ -16,6 +16,7 @@ pub mod raster;
 pub mod screen;
 #[cfg(all(feature = "sips", target_os = "macos"))]
 pub mod sips;
+mod tiff_ifd;
 pub mod tonemap;
 #[cfg(feature = "turbo")]
 pub mod turbo;

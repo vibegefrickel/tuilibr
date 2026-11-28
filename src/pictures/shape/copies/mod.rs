@@ -293,7 +293,7 @@ fn resize_buffer<P: Pixel<Subpixel = u8> + 'static>(
         dst,
         layout,
     )
-    .and_then(|resized| ImageBuffer::from_raw(resized.width, resized.height, resized.data))
+    .and_then(|resized| ImageBuffer::from_raw(dst.0, dst.1, resized))
     .unwrap_or_else(|| ImageBuffer::new(dst.0, dst.1))
 }
 

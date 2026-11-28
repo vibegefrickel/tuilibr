@@ -4,8 +4,8 @@
 //! ORF files hold no JPEG. If a file has no maker note preview, the TIFF IFD walk runs, in case a
 //! camera writes a JPEG there.
 
-use super::tiff::{Entry, Ifd, read_ifd, tiff_order};
-use super::{ByteOrder, EmbeddedJpeg, Source};
+use super::EmbeddedJpeg;
+use crate::pictures::decode::tiff_ifd::{ByteOrder, Entry, Ifd, Source, read_ifd, tiff_order};
 use std::io::{Read, Seek};
 
 /// The longest maker note header: `OM SYSTEM\0\0\0`, the byte order and the version.

@@ -10,23 +10,20 @@ use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::{add_file_color, decode_upright};
 use crate::pictures::names::app_name;
-use crate::pictures::resize::scaled_down_size;
+use crate::pictures::resize::{scaled_down_size, scaled_up_to};
+use crate::programs::output_within;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, GrayImage, ImageFormat, ImageReader, Luma, Rgba};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Command, Output};
+use std::time::Duration;
 
 const SIPS: &str = "/usr/bin/sips";
 
 /// A sips run that takes longer hangs, and the decode kills it.
 const SIPS_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The step of the wait for sips. A run takes 50 ms and more.
-const SIPS_POLL: Duration = Duration::from_millis(2);
 
 /// sips draws the vector formats sharp at each size.
 const VECTOR_EXTENSIONS: &[&str] = &["pdf", "svg"];
@@ -227,7 +224,11 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
     let stored = stored_size(path)?;
     Ok(match (target, vector) {
         (Some(target), false) => covering_side(stored, target),
-        (Some(target), true) => Some(enlarged_side(stored, target)),
+        (Some(target), true) => {
+            // The longest side that fills `target`, larger or smaller than the vector image.
+            let (w, h) = scaled_up_to(stored, target);
+            Some(w.max(h))
+        }
         (None, _) => Some(stored.0.max(stored.1).max(VECTOR_ZOOM_SIDE)),
     })
 }
@@ -240,18 +241,6 @@ fn covering_side(stored: (u32, u32), target: (u32, u32)) -> Option<u32> {
         |size: (u32, u32)| scaled_down_size(size, target).map_or_else(|| longest(size), longest);
     let side = fitted(stored).max(fitted((stored.1, stored.0)));
     (side < longest(stored)).then_some(side)
-}
-
-/// The longest side that fills `target`, larger or smaller than the vector image.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "the side is at least 1 and at most the longer side of `target`"
-)]
-fn enlarged_side(size: (u32, u32), target: (u32, u32)) -> u32 {
-    let (w, h) = (f64::from(size.0.max(1)), f64::from(size.1.max(1)));
-    let scale = f64::min(f64::from(target.0) / w, f64::from(target.1) / h);
-    (w.max(h) * scale).round().max(1.0) as u32
 }
 
 /// Black text on a transparent page needs white paper on a dark terminal.
@@ -336,35 +325,11 @@ fn run(args: &[&OsStr]) -> io::Result<Output> {
     run_with_limit(Path::new(SIPS), args, SIPS_TIMEOUT)
 }
 
-/// sips can hang on a file that it cannot read, so `program` gets `limit`, and then a kill. The
-/// pipes of stdout and stderr hold 64 KB, and sips writes a few lines, so the wait reads them at
-/// the end.
+/// sips can hang on a file that it cannot read, so `program` gets `limit`, and then a kill.
 fn run_with_limit(program: &Path, args: &[&OsStr], limit: Duration) -> io::Result<Output> {
-    let named = |e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", program.display()));
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(named)?;
-    let deadline = Instant::now() + limit;
-    while child.try_wait().map_err(named)?.is_none() {
-        if Instant::now() >= deadline {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a child that exited between the poll and the kill needs no kill"
-            )]
-            let _ = child.kill();
-            child.wait().map_err(named)?;
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                format!("{} took more than {limit:?}", program.display()),
-            ));
-        }
-        thread::sleep(SIPS_POLL);
-    }
-    let output = child.wait_with_output().map_err(named)?;
+    let mut command = Command::new(program);
+    command.args(args);
+    let output = output_within(command, limit)?;
     if output.status.success() {
         return Ok(output);
     }

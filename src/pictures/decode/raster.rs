@@ -35,30 +35,9 @@ fn decode_bytes_with_image(data: &[u8], container_orientation: Option<u8>) -> io
         .with_guessed_format()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let jpeg = reader.format() == Some(ImageFormat::Jpeg);
-    let mut decoder = reader
-        .into_decoder()
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let orientation = match container_orientation.and_then(Orientation::from_exif) {
-        Some(orientation) => orientation,
-        None => decoder.orientation().unwrap_or(Orientation::NoTransforms),
-    };
-    let color = if jpeg {
-        color::jpeg_color(data)
-    } else {
-        icc_color(&mut decoder)
-    };
-    image::Limits::default()
-        .reserve(decoder.total_bytes())
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let mut image = DynamicImage::from_decoder(decoder)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    image.apply_orientation(orientation);
-    Ok(Decoded {
-        image,
-        color,
-        opaque: false,
-        peak: None,
-    })
+    let override_with = container_orientation.and_then(Orientation::from_exif);
+    decode_oriented(reader, override_with, jpeg.then(|| color::jpeg_color(data)))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// The shown size from the header, after the EXIF orientation. `open` takes the format from the
@@ -161,11 +140,22 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
 pub fn decode_upright<R: io::BufRead + io::Seek>(
     reader: ImageReader<R>,
 ) -> image::ImageResult<Decoded> {
+    decode_oriented(reader, None, None)
+}
+
+/// The one decode path of `image`. `orientation` wins over the EXIF of the decoder. `jpeg` holds
+/// the color of a JPEG, read from its tags, else the decoder gives it. The allocation limit of
+/// `ImageReader::decode` applies in each case.
+fn decode_oriented<R: io::BufRead + io::Seek>(
+    reader: ImageReader<R>,
+    orientation: Option<Orientation>,
+    color: Option<SourceColor>,
+) -> image::ImageResult<Decoded> {
     let mut decoder = reader.into_decoder()?;
     // A broken EXIF block must not stop the decode of the pixels.
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let color = icc_color(&mut decoder);
-    // The allocation limit of `ImageReader::decode`.
+    let orientation =
+        orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
+    let color = color.unwrap_or_else(|| icc_color(&mut decoder));
     image::Limits::default().reserve(decoder.total_bytes())?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);

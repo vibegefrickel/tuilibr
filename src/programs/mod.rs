@@ -17,6 +17,9 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 
+mod child;
+pub use child::{output_within, reap_on_thread};
+
 #[cfg(test)]
 mod tests;
 
@@ -101,18 +104,30 @@ where
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| named("start", program, &error))?;
-    // When the thread does not start, the closure drops, and the drop of the reaper kills the
-    // child and waits for it.
+    wait_on_thread(
+        child,
+        &format!("wait for {}", program.to_string_lossy()),
+        on_exit,
+    )
+    .map_err(|error| named("wait for", program, &error))
+}
+
+/// The thread of `launch` and `reap_on_thread`. When the thread does not start, the closure
+/// drops, and the drop of the reaper kills the child and waits for it.
+fn wait_on_thread(
+    child: Child,
+    name: &str,
+    on_exit: impl FnOnce(io::Result<ExitStatus>) + Send + 'static,
+) -> io::Result<()> {
     let mut reaper = Reaper(Some(child));
     thread::Builder::new()
-        .name(format!("wait for {}", program.to_string_lossy()))
+        .name(name.to_owned())
         .spawn(move || {
             if let Some(mut child) = reaper.0.take() {
                 on_exit(child.wait());
             }
         })
         .map(drop)
-        .map_err(|error| named("wait for", program, &error))
 }
 
 /// A child that the drop kills and waits for, so a child without its waiter thread leaves no

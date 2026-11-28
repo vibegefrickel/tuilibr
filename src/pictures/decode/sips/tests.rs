@@ -1,7 +1,7 @@
 use super::{
     FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, corrected, covering_side, decode,
-    dimensions, enlarged_side, flip_gap, gray_thumbnail, is_all_black, mean_difference,
-    misses_turn, parse_size, preview_turns, run_with_limit,
+    dimensions, flip_gap, gray_thumbnail, is_all_black, mean_difference, misses_turn, parse_size,
+    preview_turns, run_with_limit,
 };
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::embedded_jpeg::find;
@@ -76,6 +76,10 @@ fn relative_path_is_no_sips_option() {
 
 #[test]
 fn vector_image_fills_box() {
+    let enlarged_side = |size, target| {
+        let (w, h) = crate::pictures::resize::scaled_up_to(size, target);
+        w.max(h)
+    };
     assert_eq!(enlarged_side((40, 20), (400, 400)), 400);
     assert_eq!(enlarged_side((612, 792), (3400, 2220)), 2220);
     assert_eq!(enlarged_side((4000, 2000), (100, 100)), 100);
