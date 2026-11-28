@@ -294,11 +294,18 @@ fn variable_fps(real: f64, average: f64) -> Option<f64> {
 ///
 /// An animated file gets the stream with the most frames: an AVIS file lists its still item
 /// first. Another file gets the stream that ffmpeg picks itself (`map_auto_video`): the area
-/// plus 5,000,000 for the default flag, cover art last. On a tie, the first stream wins.
+/// plus 5,000,000 for the default flag, cover art last. On a tie, the first stream wins. A gray
+/// stream is an alpha plane and counts only when no stream has colour.
 fn choose_stream(streams: &[Stream], animation: bool) -> Option<&Stream> {
     if animation && streams.len() >= 2 {
+        let colour = streams
+            .iter()
+            .any(|stream| !stream.pix_fmt.starts_with("gray"));
+        // `max_by_key` keeps the last maximum: the reversed order makes it the first stream.
         return streams
             .iter()
+            .rev()
+            .filter(|stream| !colour || !stream.pix_fmt.starts_with("gray"))
             .max_by_key(|stream| stream.nb_frames.parse::<u64>().unwrap_or(0));
     }
     let score = |stream: &Stream| {

@@ -12,7 +12,9 @@
 //! layers with a gradient each) took 0.3 s for the still and 1 s for the loop at 80 MB.
 
 use super::frame_box::frame_box;
-use super::loop_frames::{LoopFrames, MAX_ANIMATION_FRAMES, MAX_LOOP_FPS, cancelled, loop_box};
+use super::loop_frames::{
+    LoopFrames, MAX_ANIMATION_FRAMES, MAX_LOOP_FPS, MIN_ANIMATION_FPS, cancelled, loop_box,
+};
 use flate2::read::GzDecoder;
 use image::RgbaImage;
 use std::borrow::Cow;
@@ -135,7 +137,8 @@ fn plan(composition: &Composition) -> io::Result<(Vec<u32>, Duration)> {
     }
     let source = composition.frame_count().max(1);
     let count = loop_count(source, rate);
-    let seconds = f64::from(source) / rate / f64::from(count);
+    // The cap is one frame per minute, as in `animation_fps`.
+    let seconds = (f64::from(source) / rate / f64::from(count)).min(1.0 / MIN_ANIMATION_FPS);
     let delay = Duration::try_from_secs_f64(seconds)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     Ok((even_points(source, count), delay))
@@ -315,6 +318,21 @@ mod tests {
         assert_eq!(planned(60, 600), (48, Duration::from_secs(10) / 48));
         // A slow animation keeps its own rate.
         assert_eq!(planned(3, 3), (3, Duration::from_secs(1) / 3));
+    }
+
+    #[test]
+    fn a_tiny_rate_caps_the_delay_and_the_merge_does_not_overflow() {
+        // The shape shows from frame 5990 only: the 48 frames before it are equal.
+        let json = MOVING_SQUARE
+            .replace(r#""fr":3,"ip":0,"op":3"#, r#""fr":3e-16,"ip":0,"op":6000"#)
+            .replace(r#""ip":0,"op":3,"st":0"#, r#""ip":5990,"op":6000,"st":0"#);
+        let composition = parse(json.as_bytes()).expect("parse");
+        let (_, delay) = plan(&composition).expect("plan");
+        assert_eq!(delay, Duration::from_secs(60));
+        // All 48 frames are equal: the merge sums 48 delays and the loop is no loop.
+        let error = lottie_loop(json.as_bytes(), (128, 128), &AtomicBool::new(false))
+            .expect_err("one frame");
+        assert_eq!(error.kind(), ErrorKind::InvalidData);
     }
 
     #[test]

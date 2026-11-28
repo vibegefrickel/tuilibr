@@ -83,7 +83,7 @@ pub(super) const MAX_LOOP_FPS: f64 = 12.0;
 const KEPT_KEYFRAMES: usize = 4 * VIDEO_LOOP_FRAMES;
 
 /// The lowest rate is one frame per minute, also for a container that claims a length of years.
-const MIN_ANIMATION_FPS: f64 = 1.0 / 60.0;
+pub(super) const MIN_ANIMATION_FPS: f64 = 1.0 / 60.0;
 
 const CANCEL_POLL: Duration = Duration::from_millis(20);
 
@@ -346,7 +346,7 @@ fn merge_repeats(frames: Vec<RgbaImage>, delay: Duration) -> (Vec<RgbaImage>, Ve
         if kept.last() == Some(&frame)
             && let Some(time) = delays.last_mut()
         {
-            *time += delay;
+            *time = time.saturating_add(delay);
             continue;
         }
         kept.push(frame);

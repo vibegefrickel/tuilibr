@@ -203,6 +203,18 @@ fn burst_clip_paces_at_average() {
     assert!((info.duration - 1.616_667).abs() < 1e-9);
 }
 
+/// `avifenc` with RGBA frames: two stills, then a colour and an alpha sequence of 3 frames.
+const AVIS_ALPHA: &str = r#"{"packets":[{"stream_index":2,"duration":1},{"stream_index":2,"duration":1},{"stream_index":2,"duration":1},{"stream_index":3,"duration":1},{"stream_index":3,"duration":1},{"stream_index":3,"duration":1}],"programs":[],"stream_groups":[],"streams":[{"index":0,"width":16,"height":12,"pix_fmt":"yuv444p","r_frame_rate":"1/1","avg_frame_rate":"1/1","time_base":"1/1","nb_frames":"1","disposition":{"default":1,"attached_pic":0}},{"index":1,"width":16,"height":12,"pix_fmt":"gray","r_frame_rate":"1/1","avg_frame_rate":"1/1","time_base":"1/1","nb_frames":"1","disposition":{"default":0,"attached_pic":0}},{"index":2,"width":16,"height":12,"pix_fmt":"yuv444p","r_frame_rate":"5/1","avg_frame_rate":"5/1","time_base":"1/5","nb_frames":"3","disposition":{"default":1,"attached_pic":0}},{"index":3,"width":16,"height":12,"pix_fmt":"gray","r_frame_rate":"5/1","avg_frame_rate":"5/1","time_base":"1/5","nb_frames":"3","disposition":{"default":0,"attached_pic":0}}],"format":{"duration":"0.600000"}}"#;
+
+#[test]
+fn an_alpha_plane_is_not_the_stream() {
+    let avis = parse(AVIS_ALPHA.as_bytes(), Some(34)).unwrap();
+    assert_eq!(avis.stream, 2, "{avis:?}");
+    // Without a gray stream, streams 2 and 3 tie: the first wins.
+    let tie = AVIS_ALPHA.replace("\"gray\"", "\"yuv444p\"");
+    assert_eq!(parse(tie.as_bytes(), Some(34)).unwrap().stream, 2);
+}
+
 #[test]
 fn animation_timing_from_packets() {
     let gif = parse(GIF.as_bytes(), Some(17)).unwrap();

@@ -162,14 +162,14 @@ impl CellLoop {
 /// frame shows for at least one tick.
 fn tick_ends(delays: &[Duration]) -> Vec<u64> {
     let mut total = 0_u128;
-    let mut last = 0;
+    let mut last = 0_u64;
     delays
         .iter()
         .map(|delay| {
             total += delay.as_nanos();
             let ticks = (total * u128::from(TICKS_PER_SECOND) + 500_000_000) / 1_000_000_000;
             let rounded = u64::try_from(ticks).unwrap_or(u64::MAX);
-            last = rounded.max(last + 1);
+            last = rounded.max(last.saturating_add(1));
             last
         })
         .collect()
