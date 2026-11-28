@@ -86,11 +86,12 @@ crate, not the fixtures of an app.
 
 `test-support` also builds the test-only items of the module that the app tests use:
 
-- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count` and
-  `self_checks`, `Placements::cells`, `protocol::temp_file_paths`, `probe::detect_transfer`.
+- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count`,
+  `Screen::with_pass_bytes` and `self_checks`, `Placements::cells`,
+  `protocol::temp_file_paths`, `probe::detect_transfer`.
 - `ThumbJob::new`, `JobQueue::len`, the `PartialEq` of a `JobQueue` with an array of jobs.
 - `ThumbnailCache::capacity`, `parked_count` and `bytes`, `disk_cache::PathCounter` with
-  `KEY_COMPUTATIONS`, the three disk cache test helpers.
+  `KEY_COMPUTATIONS`, `get_cache_file_path`.
 - `ScreenImage::put_pixel`, `Decoded::into_display`, `decode_image_with_hint`, `real_test_file`,
   `color::converts`, `jxl::copy_times` with `CopyTimes`, `hdr::{TARGETS, exact, cicp}`.
 - `From<RgbaImage> for GridPicture`, `names::{test_variable, test_file}`.
@@ -157,7 +158,7 @@ src/pictures/motion/
 src/pictures/kitty/loops/
   mod.rs        the write of the frames of one loop, and the frame at a tick
   player/       `LoopPlayer`: the loops of a screen, their jobs, their frames and the wake
-                job.rs: `LoopTicket`, `LoopOutcome`, `LoopResult`, `run_caught`
+                job.rs: `LoopTicket`, `LoopOutcome`, `LoopResult`, `run_caught_with`
 ```
 
 The player lives below `kitty`, because it sends and places frames. The direction of the
@@ -225,9 +226,9 @@ steps:
 3. Call `send_frames(..)`, then give `take_stale()` to `Screen::write_frame` as the deletes.
 4. Call `place(key, ..)` for each box, and give `pixels_of` to the pixel lookup of the frame.
 
-A job runs `run_caught`, maps its load with `LoopOutcome::of(load_or_decode(..), shape)`, and
-sends `ticket.finish(outcome)` to the app. If the app logs the panic of a job, it runs
-`run_caught_with(job, on_panic)`, and `on_panic` gets the text of the panic. The app gives the
+A job runs `run_caught_with(job, on_panic)`, maps its load with
+`LoopOutcome::of(load_or_decode(..), shape)`, and sends `ticket.finish(outcome)` to the app.
+`on_panic` gets the text of a panic, so the app can log it. The app gives the
 result to `ready(result, loops)`. The run loop sleeps for `next_wake(now)`. `is_decoding(key)`
 tells whether a job runs for a box, for a test of the app.
 
