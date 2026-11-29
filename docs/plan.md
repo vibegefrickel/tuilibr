@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: a5bad41
+- Commit: 232d87e
 - Done: five audits on 2026-11-28 and 2026-11-29. Each finding is fixed and merged through a
   herdr worker with an auto pre-review, apart from lean 11 and lean 20 (maintainer decisions).
 - Done: the fifth audit, 13 fixes and one follow-up: JPEG coefficients at the sampled size and
@@ -11,13 +11,15 @@
   "yesterday" with `age_in` `24ec208`; long WebP and APNG lengths, the AVIS alpha merge and loop
   key v2 `8d4405f` with the timeout fallback `2251a62`; the age-only prune, cache key v24 from
   explicit bytes and `next_held_release` `ef1c63a`.
+- Done: every app passes `just check` after the fifth audit. glisr wakes its event loop at
+  `next_held_release` (uncommitted in glisr).
 - Open (agent): none.
-- Open (user): commit the app changes. schnattr takes the "yesterday" text and `age_in` through
-  its worker `tuilibr-age`. glisr and youtr can wake at `next_held_release` (optional; glisr asks
-  you first). Run `just check` in youtr: its session is gone.
+- Open (user): commit the `next_held_release` wake in glisr (1750 tests). Decide if youtr gets
+  it too (optional).
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (825, 249 and 699 tests). glisr passes against
-  `ef1c63a`. phewr and agendr checks are asked for. No worker.
+- Health: 2026-11-29: `just check` green at `232d87e` (825, 249 and 699 tests). The apps pass:
+  youtr against `232d87e` (295 tests), phewr and agendr against `a5bad41`, glisr against
+  `ef1c63a`, schnattr at its `626f649`. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
