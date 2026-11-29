@@ -8,7 +8,7 @@ mod words;
 use jiff::civil::{Date, Time};
 
 use words::{
-    WEEKDAYS, anchor_lead, month_number, relative_days, same_word, short_number, weekday_phrase,
+    WEEKDAYS, anchor_lead, is_hour_word, month_number, relative_days, short_number, weekday_phrase,
 };
 
 use super::clock_word::{ClockWord, Meridiem, digits};
@@ -204,7 +204,7 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
         return Ok(None);
     };
     taken += 1;
-    let hour_word = words.get(taken).is_some_and(|word| same_word(word, "uhr"));
+    let hour_word = words.get(taken).is_some_and(|word| is_hour_word(word));
     taken += usize::from(hour_word);
     let marked = clock.contains(':') || hour_word || word.meridiem.is_some();
     if !(lead || bare || marked) {

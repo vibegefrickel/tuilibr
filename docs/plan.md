@@ -3,21 +3,22 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: ce565b5 (plus the uncommitted work below)
-- Done: `tuilibr::time::{Anchor, Spoken}` for glisr (`fe8453c`), with the agendr `pm` rule
-  (`ce565b5`).
-- Done (uncommitted): `time::{ClockWord, Meridiem}` for the agendr insert line. `Spoken` uses them.
-- Done (uncommitted): `EditorError::Kept(status, path)`: a non-zero editor exit after a change
-  keeps the file and names its path.
-- Done (uncommitted): `Crop`, `Placements::place_crop` and `PictureStore::place_crop` for the
-  glisr map: `a=t`, then `a=p` with `x=,y=,w=,h=`. A new crop sends no pixels.
+- Commit: c374ae0
+- Done: `time::{Anchor, Spoken}` for glisr (`fe8453c`, `ce565b5`), with the agendr `pm` rule.
+- Done: `time::{ClockWord, Meridiem}` (`c374ae0`). agendr uses `Spoken` for the date jump
+  (`b83295f`) and `ClockWord` for the insert line (`1d2d2fd`).
+- Done: `EditorError::Kept(status, path)`: a non-zero editor exit after a change keeps the file
+  and names its path (`c374ae0`).
+- Done: `Crop`, `Placements::place_crop` and `PictureStore::place_crop` for the glisr map
+  (`c374ae0`): `a=t`, then `a=p` with `x=,y=,w=,h=`. A new crop sends no pixels.
+- Done (uncommitted): `Spoken::parse` takes `o'clock`, `o’clock` and `oclock` as `Uhr`.
 - Done: youtr wakes at `next_held_release` since `7b700f3`.
-- Open (agent): none. glisr-e3 and agendr-70 have the APIs and wait for the commit.
-- Open (user): commit tuilibr now: agendr `b83295f` and `1d2d2fd` use `Spoken` and `ClockWord`
-  from this working tree. Test the crop scroll of the glisr map in herdr and Ghostty.
+- Open (agent): none.
+- Open (user): commit the `o'clock` change. Test the crop scroll of the glisr map in herdr and
+  Ghostty: no real terminal showed a crop yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (836, 259 and 710 tests). No app calls `place_as_to`
-  or matches each `EditorError` variant. `just apps-check` not run. No worker.
+- Health: 2026-11-29: `just check` green (837, 260 and 711 tests). The review of `c374ae0`
+  found nothing. `just apps-check` not run. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

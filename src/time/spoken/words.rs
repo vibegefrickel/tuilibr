@@ -30,6 +30,9 @@ pub(super) const WEEKDAYS: [(Weekday, &[&str]); 7] = [
 /// The words before a weekday. They count only before a weekday, so `Zell am See` stays text.
 const WEEKDAY_LEADS: [&str; 3] = ["next", "on", "am"];
 
+/// The words after a clock word that make it a time, as in `11 Uhr` or `11 o'clock`.
+const HOUR_WORDS: [&str; 4] = ["uhr", "o'clock", "o’clock", "oclock"];
+
 /// The month names in English and German, in the order of the months.
 const MONTHS: [&[&str]; 12] = [
     &["january", "jan", "januar", "jän"],
@@ -75,6 +78,11 @@ pub(super) fn same_word(word: &str, keyword: &str) -> bool {
 /// Tells if `word` is one of the lowercase keywords.
 fn is_word_of(word: &str, keywords: &[&str]) -> bool {
     keywords.iter().any(|keyword| same_word(word, keyword))
+}
+
+/// Tells if `word` is `Uhr` or `o'clock`, so that the clock word before it is a time.
+pub(super) fn is_hour_word(word: &str) -> bool {
+    is_word_of(word, &HOUR_WORDS)
 }
 
 /// Tells if `words` starts with the lowercase `phrase`.

@@ -107,6 +107,9 @@ fn reads_each_time_shape() {
         ("11", Some(at(11, 0))),
         ("11:30", Some(at(11, 30))),
         ("Bern 11 Uhr", Some(at(11, 0))),
+        ("Bern 11 o'clock", Some(at(11, 0))),
+        ("Bern 11 O’Clock", Some(at(11, 0))),
+        ("Bern 11 OCLOCK", Some(at(11, 0))),
         ("Bern um 11", Some(at(11, 0))),
         ("Bern at 11", Some(at(11, 0))),
         ("Bern 11am", Some(at(11, 0))),
@@ -244,4 +247,21 @@ fn writes_a_text_that_parses_back() {
         assert_eq!(value.text(today()), want);
         assert_eq!(parse(want), value, "{want}");
     }
+}
+
+#[test]
+fn takes_o_clock_after_an_hour_as_uhr() {
+    assert_eq!(
+        parse("Bern 11 o'clock"),
+        spoken("Bern", None, Some(at(11, 0)), Anchor::At)
+    );
+    assert_eq!(
+        parse("next tue around 13 oclock Hopfgarten"),
+        spoken(
+            "Hopfgarten",
+            Some(date(2026, 12, 1)),
+            Some(at(13, 0)),
+            Anchor::Around
+        )
+    );
 }
