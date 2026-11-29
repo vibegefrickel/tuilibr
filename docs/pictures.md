@@ -53,7 +53,7 @@ tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
 ```
 
 Before the set, the name is `tuilibr`. The tests of the module run with that name, so the
-real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v23`.
+real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v24`.
 
 ## The features
 
@@ -408,10 +408,10 @@ key is lost, and the start takes no longer than in plain Ghostty.
   size comes from the first 256 KB with the marker walk, a JXL size from the codestream header,
   a HEIC size from libheif with the crop of `clap`. `shape::shown_size` reads only the HEIF boxes
   for the grid sample, without the crop.
-- The thumbnail cache key hashes the version (`<app>-thumbnail-v23`), the path, the size, the
-  mtime, the target size and the color target. A fixed FNV-1a hash makes the key, so a new Rust
-  release keeps the cache. If the thumbnail output changes, raise `v23` in
-  `jobs/disk_cache/mod.rs`. The thumbnails of phewr sit at the top of its cache folder
+- The thumbnail cache key hashes the version (`<app>-thumbnail-v24`), the path, the size, the
+  mtime, the target size and the color target. A fixed FNV-1a hash over explicit bytes makes the
+  key, so a new Rust release keeps the cache. If the thumbnail output changes, raise `v24` in
+  `jobs/disk_cache/mod.rs`. The prune removes the oldest files first, loops and stills alike. The thumbnails of phewr sit at the top of its cache folder
   (`~/.cache/phewr`), and the prune refuses a folder with a subfolder.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
