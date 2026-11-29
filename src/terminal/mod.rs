@@ -41,6 +41,11 @@ pub use sync::{BEGIN_SYNC, END_SYNC, draw_synchronized, synchronized};
 /// release would pop the keyboard mode stack of the main screen and write over the panic message.
 static PANIC_RELEASED: AtomicBool = AtomicBool::new(false);
 
+/// A `Session` holds the terminal right now: raw mode is on since `enter` or `resume`. The panic
+/// hook releases the terminal only when it clears this flag, so a panic inside `lend` or after
+/// `restore` writes nothing to the main screen.
+static HELD: AtomicBool = AtomicBool::new(false);
+
 /// The modes of the terminal that an app turns on for its run.
 ///
 /// Each one is off by default. The same value goes into `Session::enter`, `install_panic_hook` and
@@ -166,7 +171,9 @@ impl Session {
     /// before it and returns the error.
     pub fn enter(modes: Modes) -> io::Result<Self> {
         enable_raw_mode()?;
+        HELD.store(true, Ordering::SeqCst);
         if let Err(error) = enter_to(&mut io::stdout(), modes) {
+            HELD.store(false, Ordering::SeqCst);
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the entry error matters more than a failed cleanup"
@@ -240,6 +247,10 @@ impl Session {
         if self.detached {
             return Ok(());
         }
+        // The hook cleared the flag when it released the terminal: a second release writes twice.
+        if !HELD.swap(false, Ordering::SeqCst) {
+            return Ok(());
+        }
         release_terminal_to(&mut io::stdout(), self.modes(), disable_raw_mode)
     }
 
@@ -256,6 +267,7 @@ impl Session {
             return Ok(());
         }
         enable_raw_mode()?;
+        HELD.store(true, Ordering::SeqCst);
         self.active = true;
         enter_to(&mut io::stdout(), self.modes())
     }
@@ -385,8 +397,8 @@ pub fn repaint_on_next_draw<B: Backend>(terminal: &mut Terminal<B>) {
     terminal.swap_buffers();
 }
 
-/// A panic on the thread that installs the hook gives the terminal back before the message prints,
-/// else the alternate screen swallows the message.
+/// A panic on the thread that installs the hook, while a `Session` holds the terminal, gives the
+/// terminal back before the message prints, else the alternate screen swallows the message.
 ///
 /// A panic on another thread (a decode worker, an async task) leaves the terminal to the UI, which
 /// goes on drawing, and runs the hook that was in place before, which prints the message on stderr,
@@ -420,12 +432,14 @@ fn install_hook(modes: Modes, worker: Option<WorkerHook>) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if std::thread::current().id() == ui_thread {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "the terminal is in a panic, a failed release cannot be reported"
-            )]
-            let _ = release_terminal_to(&mut io::stdout(), modes, disable_raw_mode);
-            PANIC_RELEASED.store(true, Ordering::SeqCst);
+            if HELD.swap(false, Ordering::SeqCst) {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "the terminal is in a panic, a failed release cannot be reported"
+                )]
+                let _ = release_terminal_to(&mut io::stdout(), modes, disable_raw_mode);
+                PANIC_RELEASED.store(true, Ordering::SeqCst);
+            }
             previous(info);
         } else if let Some(worker) = &worker {
             if !in_log_writer() {

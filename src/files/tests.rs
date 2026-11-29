@@ -163,6 +163,7 @@ fn a_write_through_a_symlink_keeps_the_link() {
 #[test]
 fn a_write_through_a_dangling_symlink_keeps_the_link() {
     let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("sub")).unwrap();
     let link = dir.path().join("link.txt");
     std::os::unix::fs::symlink("sub/target.txt", &link).unwrap();
     write_atomic(&link, b"new", None).unwrap();
@@ -180,11 +181,29 @@ fn a_replace_without_a_mode_keeps_the_mode_of_the_old_file() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("secret.txt");
     fs::write(&path, b"old").unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o4766)).unwrap();
     write_atomic(&path, b"new", None).unwrap();
+    // 0o666 shows the umask restore, and the setuid bit shows that the set follows the write.
     assert_eq!(
-        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
+        fs::metadata(&path).unwrap().permissions().mode() & 0o7777,
+        0o4766
     );
     assert_eq!(fs::read(&path).unwrap(), b"new");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_link_into_a_missing_folder_fails_and_makes_no_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let link = dir.path().join("ch.toml");
+    std::os::unix::fs::symlink("Dotfiles/youtr/channels.toml", &link).unwrap();
+    let error = write_atomic(&link, b"new", None).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(!dir.path().join("Dotfiles").exists());
+    assert!(
+        fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
 }

@@ -2,9 +2,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil::date};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil::date, tz::TimeZone};
 
-use super::{AgeStyle, LengthStyle, MinuteClock, age, bar_date, bar_time, clock, media_length};
+use super::{AgeStyle, LengthStyle, MinuteClock, age_in, bar_date, bar_time, clock, media_length};
 
 use crate::frame::until_next_minute;
 
@@ -13,9 +13,9 @@ fn now() -> Timestamp {
     Timestamp::from_second(1_795_089_600).expect("a valid time")
 }
 
-/// The age of a time `back` before `now` in `style`.
+/// The age of a time `back` before `now` in `style`, with the calendar days of UTC.
 fn ago(back: SignedDuration, style: AgeStyle) -> String {
-    age(now() - back, now(), style)
+    age_in(now() - back, now(), &TimeZone::UTC, style)
 }
 
 fn mins(count: i64) -> SignedDuration {
@@ -58,7 +58,10 @@ fn age_of_one_day_follows_the_style() {
     assert_eq!(ago(hours(47), AgeStyle::Plain), "1 day ago");
     assert_eq!(ago(hours(24), AgeStyle::Yesterday), "yesterday");
     assert_eq!(ago(hours(30), AgeStyle::Yesterday), "yesterday");
-    assert_eq!(ago(hours(47), AgeStyle::Yesterday), "yesterday");
+    assert_eq!(ago(hours(36), AgeStyle::Yesterday), "yesterday");
+    // 47 hours before 12:00 is the day before yesterday.
+    assert_eq!(ago(hours(37), AgeStyle::Yesterday), "2 days ago");
+    assert_eq!(ago(hours(47), AgeStyle::Yesterday), "2 days ago");
     assert_eq!(ago(hours(48), AgeStyle::Yesterday), "2 days ago");
 }
 

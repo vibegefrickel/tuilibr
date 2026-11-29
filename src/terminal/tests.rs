@@ -779,6 +779,8 @@ fn a_session_gives_nothing_back_after_the_panic_hook_released_the_terminal() {
     let ui = std::thread::spawn(|| {
         install_panic_hook(Modes::default());
         let mut session = Session::detached(Modes::default());
+        // A detached session holds no terminal: the flag stands for a held one.
+        super::HELD.store(true, std::sync::atomic::Ordering::SeqCst);
         let panicked = std::panic::catch_unwind(|| panic!("a panic of the UI thread"));
         assert!(panicked.is_err());
         // The unwind of a real panic drops the session: `restore` is the same call.
@@ -790,4 +792,24 @@ fn a_session_gives_nothing_back_after_the_panic_hook_released_the_terminal() {
     drop(std::panic::take_hook());
     super::PANIC_RELEASED.store(false, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(still_active.ok(), Some(true), "restore ran after the hook");
+}
+
+#[test]
+fn the_panic_hook_leaves_the_screen_alone_when_the_session_holds_no_terminal() {
+    let _lock = session_lock();
+    let ui = std::thread::spawn(|| {
+        install_panic_hook(Modes::default());
+        super::HELD.store(false, std::sync::atomic::Ordering::SeqCst);
+        let panicked = std::panic::catch_unwind(|| panic!("a panic while lent"));
+        assert!(panicked.is_err());
+        super::PANIC_RELEASED.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let released = ui.join();
+    drop(std::panic::take_hook());
+    super::PANIC_RELEASED.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        released.ok(),
+        Some(false),
+        "the hook released a free terminal"
+    );
 }

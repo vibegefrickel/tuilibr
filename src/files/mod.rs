@@ -32,7 +32,8 @@ const TEMP_SUFFIX: &str = ".tmp";
 ///
 /// A crash between the create and the rename leaves one temp file beside `path`. Call
 /// `remove_stale_temps` on the folder at the start of the app, so these files do not collect.
-/// If `path` is a symlink, the write goes to the target, also when the target is missing. The
+/// If `path` is a symlink, the write goes to the target, also when the target is missing. A
+/// missing folder of the target gives `NotFound`: the write makes no folder there. The
 /// temp file then sits beside the target, and the sweep of the folder of the link does not remove
 /// it.
 pub fn write_atomic(path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
@@ -64,6 +65,14 @@ fn write_atomic_with(
     mode: Option<u32>,
     sync: DiskSync,
 ) -> io::Result<()> {
+    // The folder of `path` can be new. The folder of a link target must exist: a write must not
+    // make a folder that the owner of the link plans to clone later.
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        fs::create_dir_all(parent)?;
+    }
     // A symlink keeps its place: the write goes to the target, also when the target is missing.
     // A missing file keeps `path`.
     // shortcut: a missing target resolves one link level, so a chain or a loop of dangling links
@@ -75,12 +84,6 @@ fn write_atomic_with(
         )
     });
     let path = resolved.as_path();
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent)?;
-    }
     let temp = temp_path(path)?;
     let written = write_and_rename(&temp, path, bytes, mode, sync);
     if written.is_err() {
@@ -110,13 +113,14 @@ fn write_and_rename(
         options.mode(mode);
     }
     let mut file = options.open(temp)?;
+    file.write_all(bytes)?;
     if mode.is_none()
         && let Some(old) = old
     {
-        // The set brings back the bits that the umask removed.
+        // The set comes after the write: a write clears setuid and setgid on some systems. It
+        // brings back the bits that the umask removed.
         file.set_permissions(old)?;
     }
-    file.write_all(bytes)?;
     if sync == DiskSync::Full {
         file.sync_all()?;
     }

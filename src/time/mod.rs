@@ -9,7 +9,7 @@ mod age;
 mod minute;
 mod text;
 
-pub use age::{AgeStyle, age};
+pub use age::{AgeStyle, age, age_in};
 pub use minute::MinuteClock;
 pub use text::{LengthStyle, bar_date, bar_time, clock, media_length};
 
