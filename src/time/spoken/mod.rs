@@ -1,0 +1,249 @@
+//! The parser of a spoken date and time in a line of free text, as in `Bern tomorrow around 11`.
+//!
+//! The keywords match whole words without case, in English and German. The parser never reads
+//! the clock: the caller gives the date of today.
+
+mod words;
+
+use jiff::civil::{Date, Time};
+
+use words::{
+    Meridiem, WEEKDAYS, anchor_lead, clock_shape, clock_time, month_number, relative_days,
+    same_word, short_number, weekday_phrase,
+};
+
+/// How the time binds the trip: at the time, around the time or not later than the time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Anchor {
+    /// At the time: `at 11`, `um 11`, `from 11`, `ab 11` or a time without a word.
+    #[default]
+    At,
+    /// Around the time: `around 11`, `about 11`, `gegen 11`, `ca. 11`, `~11`.
+    Around,
+    /// Arrive by the time: `by 11`, `arrive by 11`, `bis 11`, `an 11`.
+    By,
+}
+
+/// The date, the time and the other words of a line, so that an app reads one field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Spoken {
+    /// The date of the line, or `None` without a date word.
+    pub date: Option<Date>,
+    /// The time of the line, or `None` without a time phrase.
+    pub time: Option<Time>,
+    /// The anchor word before the time. It is `At` without a time.
+    pub anchor: Anchor,
+    /// The words that are no date and no time, in their order, with single spaces.
+    pub rest: String,
+}
+
+impl Spoken {
+    /// Reads the date, the time and the anchor from `line`, so that the other words stay as the
+    /// rest. A date without a year that is before `today` goes to the next year. A bare hour is
+    /// a time only at the start of the line or after a date, so that `Raum 3` stays text. A
+    /// date or a time that does not exist, or a second date or time, is an error with its text.
+    ///
+    /// # Errors
+    ///
+    /// Gives the error text for a date or a time that does not exist, and for a second date or
+    /// a second time in the line.
+    pub fn parse(line: &str, today: Date) -> Result<Self, String> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let mut spoken = Self::default();
+        let mut rest = Vec::new();
+        let mut at = 0;
+        let mut date_end = None;
+        while let Some(tail) = words.get(at..)
+            && let Some(word) = tail.first()
+        {
+            if let Some((date, taken)) = date_phrase(tail, today)? {
+                if spoken.date.replace(date).is_some() {
+                    return Err(format!("“{}” is a second date", phrase(tail, taken)));
+                }
+                at += taken;
+                date_end = Some(at);
+            } else if let Some((time, anchor, taken)) =
+                time_phrase(tail, at == 0 || date_end == Some(at))?
+            {
+                if spoken.time.replace(time).is_some() {
+                    return Err(format!("“{}” is a second time", phrase(tail, taken)));
+                }
+                spoken.anchor = anchor;
+                at += taken;
+            } else {
+                rest.push(*word);
+                at += 1;
+            }
+        }
+        spoken.rest = rest.join(" ");
+        Ok(spoken)
+    }
+
+    /// Writes the line that `parse` reads back to this value, as `Bern tomorrow around 11`, so
+    /// that an app shows the field after a change of the date. The words are English.
+    #[must_use]
+    pub fn text(&self, today: Date) -> String {
+        let date = self.date.map(|date| date_text(date, today));
+        let time = self.time.map(|time| {
+            let word = match self.anchor {
+                Anchor::At => "at",
+                Anchor::Around => "around",
+                Anchor::By => "by",
+            };
+            match time.minute() {
+                0 => format!("{word} {}", time.hour()),
+                minute => format!("{word} {}:{minute:02}", time.hour()),
+            }
+        });
+        [Some(self.rest.clone()), date, time]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// Joins the first `taken` words for an error text.
+fn phrase(words: &[&str], taken: usize) -> String {
+    words.get(..taken).unwrap_or(words).join(" ")
+}
+
+/// Reads the date phrase at the start of `words` and gives the date and the number of words.
+fn date_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, String> {
+    let Some(first) = words.first() else {
+        return Ok(None);
+    };
+    if let Some((days, taken)) = relative_days(words) {
+        let date = today
+            .checked_add(jiff::Span::new().days(days))
+            .map_err(|error| format!("“{}” is out of range: {error}", phrase(words, taken)))?;
+        return Ok(Some((date, taken)));
+    }
+    if let Some((weekday, taken)) = weekday_phrase(words) {
+        let date = if today.weekday() == weekday {
+            Ok(today)
+        } else {
+            today.nth_weekday(1, weekday)
+        };
+        let date =
+            date.map_err(|error| format!("“{}” is out of range: {error}", phrase(words, taken)))?;
+        return Ok(Some((date, taken)));
+    }
+    if let Some(date) = numeric_date(first, today)? {
+        return Ok(Some((date, 1)));
+    }
+    let Some(second) = words.get(1) else {
+        return Ok(None);
+    };
+    let day_month = short_number(first)
+        .zip(month_number(second))
+        .or_else(|| short_number(second).zip(month_number(first)));
+    let Some((day, month)) = day_month else {
+        return Ok(None);
+    };
+    let text = format!("{first} {second}");
+    calendar_date(&text, day, month, None, today).map(|date| Some((date, 2)))
+}
+
+/// Reads `18.5.`, `18.5.2026` or `2026-05-18`. A word of another shape is no date.
+fn numeric_date(word: &str, today: Date) -> Result<Option<Date>, String> {
+    let digits = |part: &str, sizes: std::ops::RangeInclusive<usize>| {
+        sizes.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let dotted: Vec<&str> = word.split('.').collect();
+    let dashed: Vec<&str> = word.split('-').collect();
+    let (day, month, year) = match (dotted.as_slice(), dashed.as_slice()) {
+        ([day, month, ""], _) => (*day, *month, None),
+        ([day, month, year], _) | (_, [year, month, day]) => (*day, *month, Some(*year)),
+        _ => return Ok(None),
+    };
+    if !digits(day, 1..=2) || !digits(month, 1..=2) || year.is_some_and(|year| !digits(year, 4..=4))
+    {
+        return Ok(None);
+    }
+    // The digit counts above keep each number in its type.
+    let (Ok(day), Ok(month)) = (day.parse(), month.parse()) else {
+        return Ok(None);
+    };
+    let year = year.and_then(|year| year.parse().ok());
+    calendar_date(word, day, month, year, today).map(Some)
+}
+
+/// Builds the date. Without a year, the date is the first on or after `today`.
+fn calendar_date(
+    text: &str,
+    day: i8,
+    month: i8,
+    year: Option<i16>,
+    today: Date,
+) -> Result<Date, String> {
+    let date = match year {
+        Some(year) => Date::new(year, month, day).ok(),
+        None => [today.year(), today.year().saturating_add(1)]
+            .into_iter()
+            .filter_map(|year| Date::new(year, month, day).ok())
+            .find(|date| *date >= today),
+    };
+    date.ok_or_else(|| format!("“{text}” is not a valid date"))
+}
+
+/// Reads the time phrase at the start of `words`: an optional anchor, the clock word, an
+/// optional `Uhr` and an optional `am` or `pm`. `bare` lets a bare hour be a time. A spoken
+/// `am` counts only at the end of the line, so that `3 am Bahnhof` stays German.
+fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize)>, String> {
+    let (mut anchor, mut taken) = anchor_lead(words);
+    let mut lead = taken > 0;
+    let Some(mut clock) = words.get(taken).copied() else {
+        return Ok(None);
+    };
+    if !lead && let Some(after) = clock.strip_prefix('~') {
+        (anchor, lead, clock) = (Anchor::Around, true, after);
+    }
+    let Some((hours, minutes, attached)) = clock_shape(clock) else {
+        return Ok(None);
+    };
+    taken += 1;
+    let hour_word = words.get(taken).is_some_and(|word| same_word(word, "uhr"));
+    taken += usize::from(hour_word);
+    let marked = clock.contains(':') || hour_word || attached.is_some();
+    if !(lead || bare || marked) {
+        return Ok(None);
+    }
+    let spoken = words
+        .get(taken)
+        .and_then(|word| Meridiem::parse(word))
+        .filter(|meridiem| *meridiem == Meridiem::Pm || taken + 1 == words.len())
+        .filter(|_| !hour_word && attached.is_none() && (1..=12).contains(&hours));
+    taken += usize::from(spoken.is_some());
+    let hours = match attached.or(spoken) {
+        Some(meridiem) => meridiem.twenty_four_hours(hours),
+        None => Some(hours),
+    };
+    hours
+        .and_then(|hours| clock_time(hours, minutes))
+        .map(|time| Some((time, anchor, taken)))
+        .ok_or_else(|| format!("“{clock}” is not a valid time"))
+}
+
+/// Writes a date as `parse` reads it back: `today`, `tomorrow`, `on monday` within the week,
+/// `18.5.` within the year ahead, else `18.5.2026`.
+fn date_text(date: Date, today: Date) -> String {
+    let days = (date - today).get_days();
+    match days {
+        0 => "today".to_owned(),
+        1 => "tomorrow".to_owned(),
+        2..=6 => WEEKDAYS
+            .iter()
+            .find(|(weekday, _)| *weekday == date.weekday())
+            .and_then(|(_, names)| names.first())
+            .map_or_else(String::new, |name| format!("on {name}")),
+        _ if days > 0 && calendar_date("", date.day(), date.month(), None, today) == Ok(date) => {
+            format!("{}.{}.", date.day(), date.month())
+        }
+        _ => format!("{}.{}.{}", date.day(), date.month(), date.year()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

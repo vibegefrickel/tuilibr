@@ -1,0 +1,246 @@
+//! The spoken parser: the table of the request, the date words, the anchors, the errors and the
+//! text that `parse` reads back.
+
+use jiff::civil::{Date, Time, date, time};
+
+use super::{Anchor, Spoken};
+
+/// Sunday, 29 Nov 2026.
+fn today() -> Date {
+    date(2026, 11, 29)
+}
+
+fn parse(line: &str) -> Spoken {
+    Spoken::parse(line, today()).unwrap_or_else(|error| panic!("{line}: {error}"))
+}
+
+fn error(line: &str) -> String {
+    Spoken::parse(line, today()).expect_err(line)
+}
+
+fn spoken(rest: &str, date: Option<Date>, time: Option<Time>, anchor: Anchor) -> Spoken {
+    Spoken {
+        date,
+        time,
+        anchor,
+        rest: rest.to_owned(),
+    }
+}
+
+fn at(hours: i8, minutes: i8) -> Time {
+    time(hours, minutes, 0, 0)
+}
+
+#[test]
+fn reads_the_table_of_the_request() {
+    let tomorrow = Some(date(2026, 11, 30));
+    let rows = [
+        (
+            "Bern tomorrow around 11",
+            spoken("Bern", tomorrow, Some(at(11, 0)), Anchor::Around),
+        ),
+        ("Bern", spoken("Bern", None, None, Anchor::At)),
+        (
+            "tomorrow 7:30 Leipzig Hbf",
+            spoken("Leipzig Hbf", tomorrow, Some(at(7, 30)), Anchor::At),
+        ),
+        (
+            "Zell am See saturday by 18",
+            spoken(
+                "Zell am See",
+                Some(date(2026, 12, 5)),
+                Some(at(18, 0)),
+                Anchor::By,
+            ),
+        ),
+        ("Raum 3", spoken("Raum 3", None, None, Anchor::At)),
+        (
+            "Bern 18.5. um 9",
+            spoken("Bern", Some(date(2027, 5, 18)), Some(at(9, 0)), Anchor::At),
+        ),
+        ("Morgenrot", spoken("Morgenrot", None, None, Anchor::At)),
+    ];
+    for (line, want) in rows {
+        assert_eq!(parse(line), want, "{line}");
+    }
+}
+
+#[test]
+fn reads_each_date_word() {
+    let rows = [
+        ("today", date(2026, 11, 29)),
+        ("Heute", date(2026, 11, 29)),
+        ("tomorrow", date(2026, 11, 30)),
+        ("morgen", date(2026, 11, 30)),
+        ("day after tomorrow", date(2026, 12, 1)),
+        ("Übermorgen", date(2026, 12, 1)),
+        ("yesterday", date(2026, 11, 28)),
+        ("gestern", date(2026, 11, 28)),
+        ("sunday", date(2026, 11, 29)),
+        ("monday", date(2026, 11, 30)),
+        ("next mon", date(2026, 11, 30)),
+        ("on Tuesday", date(2026, 12, 1)),
+        ("am Mittwoch", date(2026, 12, 2)),
+        ("do", date(2026, 12, 3)),
+        ("freitag", date(2026, 12, 4)),
+        ("sa", date(2026, 12, 5)),
+        ("18.5.", date(2027, 5, 18)),
+        ("29.11.", date(2026, 11, 29)),
+        ("18.5.2026", date(2026, 5, 18)),
+        ("2026-05-18", date(2026, 5, 18)),
+        ("may 18", date(2027, 5, 18)),
+        ("18 may", date(2027, 5, 18)),
+        ("24. Dezember", date(2026, 12, 24)),
+    ];
+    for (line, want) in rows {
+        assert_eq!(
+            parse(line),
+            spoken("", Some(want), None, Anchor::At),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn reads_each_time_shape() {
+    let rows = [
+        ("11", Some(at(11, 0))),
+        ("11:30", Some(at(11, 30))),
+        ("Bern 11 Uhr", Some(at(11, 0))),
+        ("Bern um 11", Some(at(11, 0))),
+        ("Bern at 11", Some(at(11, 0))),
+        ("Bern 11am", Some(at(11, 0))),
+        ("Bern 12am", Some(at(0, 0))),
+        ("1 pm Bern", Some(at(13, 0))),
+        ("Bern tomorrow 1 pm", Some(at(13, 0))),
+        ("Bern 0:15", Some(at(0, 15))),
+    ];
+    for (line, want) in rows {
+        assert_eq!(parse(line).time, want, "{line}");
+    }
+}
+
+#[test]
+fn keeps_words_that_only_look_like_a_time() {
+    assert_eq!(
+        parse("3 am Bahnhof"),
+        spoken("am Bahnhof", None, Some(at(3, 0)), Anchor::At)
+    );
+    assert_eq!(
+        parse("Bus 7 nach Bern"),
+        spoken("Bus 7 nach Bern", None, None, Anchor::At)
+    );
+    assert_eq!(
+        parse("Bern by bus"),
+        spoken("Bern by bus", None, None, Anchor::At)
+    );
+    assert_eq!(parse("Frankfurt an der Oder").rest, "Frankfurt an der Oder");
+    assert_eq!(
+        parse("Bern tomorrow 11"),
+        spoken(
+            "Bern",
+            Some(date(2026, 11, 30)),
+            Some(at(11, 0)),
+            Anchor::At
+        )
+    );
+}
+
+#[test]
+fn reads_each_anchor() {
+    let rows = [
+        ("Bern around 11", Anchor::Around),
+        ("Bern about 11", Anchor::Around),
+        ("Bern gegen 11", Anchor::Around),
+        ("Bern ca. 11", Anchor::Around),
+        ("Bern ~ 11", Anchor::Around),
+        ("Bern ~11", Anchor::Around),
+        ("Bern by 11", Anchor::By),
+        ("Bern arrive 11", Anchor::By),
+        ("Bern arrive by 11", Anchor::By),
+        ("Bern bis 11", Anchor::By),
+        ("Bern an 11", Anchor::By),
+        ("Bern at 11", Anchor::At),
+        ("Bern um 11", Anchor::At),
+        ("Bern from 11", Anchor::At),
+        ("Bern ab 11", Anchor::At),
+        ("Bern 11:00", Anchor::At),
+    ];
+    for (line, anchor) in rows {
+        assert_eq!(
+            parse(line),
+            spoken("Bern", None, Some(at(11, 0)), anchor),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn names_the_bad_text_in_each_error() {
+    assert!(error("Bern 31.2.").contains("“31.2.”"));
+    assert!(error("Bern 2026-02-30").contains("“2026-02-30”"));
+    assert!(error("Bern 30 feb").contains("“30 feb”"));
+    assert!(error("Bern 25:00").contains("“25:00”"));
+    assert!(error("Bern um 24").contains("“24”"));
+    assert!(error("Bern 13pm").contains("“13pm”"));
+    assert!(error("today tomorrow").contains("“tomorrow”"));
+    assert!(error("um 9 um 10").contains("“um 10”"));
+}
+
+#[test]
+fn writes_a_text_that_parses_back() {
+    let rows = [
+        (
+            spoken(
+                "Bern",
+                Some(date(2026, 11, 30)),
+                Some(at(11, 0)),
+                Anchor::Around,
+            ),
+            "Bern tomorrow around 11",
+        ),
+        (
+            spoken(
+                "Bern",
+                Some(date(2026, 11, 29)),
+                Some(at(7, 30)),
+                Anchor::At,
+            ),
+            "Bern today at 7:30",
+        ),
+        (
+            spoken(
+                "Zell am",
+                Some(date(2026, 12, 5)),
+                Some(at(18, 0)),
+                Anchor::By,
+            ),
+            "Zell am on saturday by 18",
+        ),
+        (
+            spoken("Bern", Some(date(2026, 12, 10)), None, Anchor::At),
+            "Bern 10.12.",
+        ),
+        (
+            spoken("Bern", Some(date(2027, 11, 28)), None, Anchor::At),
+            "Bern 28.11.",
+        ),
+        (
+            spoken("Bern", Some(date(2027, 11, 29)), None, Anchor::At),
+            "Bern 29.11.2027",
+        ),
+        (
+            spoken("Bern", Some(date(2026, 11, 28)), None, Anchor::At),
+            "Bern 28.11.2026",
+        ),
+        (
+            spoken("Zell an", None, Some(at(9, 0)), Anchor::At),
+            "Zell an at 9",
+        ),
+        (spoken("", None, None, Anchor::At), ""),
+    ];
+    for (value, want) in rows {
+        assert_eq!(value.text(today()), want);
+        assert_eq!(parse(want), value, "{want}");
+    }
+}

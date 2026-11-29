@@ -22,6 +22,15 @@ flate2 = "flate2"
 cll = "cll"
 clli = "clli"
 grammers = "grammers"
+# The German month names of the spoken parser and a place name of its tests.
+januar = "januar"
+februar = "februar"
+juni = "juni"
+juli = "juli"
+oktober = "oktober"
+dezember = "dezember"
+Dezember = "Dezember"
+Oder = "Oder"
 
 [files]
 # The path data of an SVG icon is no text.
