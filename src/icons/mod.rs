@@ -96,6 +96,7 @@ icons! {
     TShirt => "t-shirt", '\u{F0A7B}';
     Bicycle => "bicycle", '\u{F109C}';
     PersonSimpleHike => "person-simple-hike", '\u{F0D7F}';
+    PersonSimpleRun => "person-simple-run", '\u{F046E}';
     CoatHanger => "coat-hanger", '\u{F02C8}';
     ListChecks => "list-checks", '\u{F0756}';
     User => "user", '\u{F0004}';

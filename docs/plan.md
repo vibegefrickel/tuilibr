@@ -12,9 +12,10 @@
 - Done: `Crop`, `Placements::place_crop` and `PictureStore::place_crop` for the glisr map
   (`c374ae0`): `a=t`, then `a=p` with `x=,y=,w=,h=`. A new crop sends no pixels.
 - Done (uncommitted): `Spoken::parse` takes `o'clock`, `o’clock` and `oclock` as `Uhr`.
+- Done (uncommitted): `Icon::PersonSimpleRun` (`md-run_fast` U+F046E) for the glisr fastpack.
 - Done: youtr wakes at `next_held_release` since `7b700f3`.
 - Open (agent): none.
-- Open (user): commit the `o'clock` change. Test the crop scroll of the glisr map in herdr and
+- Open (user): commit the `o'clock` change and the run icon. Test the crop scroll of the glisr map in herdr and
   Ghostty: no real terminal showed a crop yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
 - Health: 2026-11-29: `just check` green (837, 260 and 711 tests). The review of `c374ae0`
