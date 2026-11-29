@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -124,7 +124,8 @@ const PACKET_LIMIT: usize = TIMING_PACKETS + 1;
 const AVIS_PACKET_LIMIT: usize = 2 * PACKET_LIMIT;
 
 /// ffprobe tells no length for a WebP or an APNG file, so the walk sums all its packets. A walk
-/// of 600 frames in 12 MB takes 20 to 30 ms.
+/// of 600 frames in 12 MB takes 20 to 30 ms. A walk that times out falls back to
+/// [`PACKET_LIMIT`].
 const FULL_WALK_PACKET_LIMIT: usize = 4096;
 
 /// The animation extensions without a container length.
@@ -209,10 +210,44 @@ fn frame_peak(program: &Path, path: &Path, stream: usize) -> Option<f64> {
 /// Read the header of `path` with `ffprobe`. Only a PQ stream without HDR10 stream metadata
 /// decodes its first frame.
 pub fn probe(program: &Path, path: &Path) -> io::Result<VideoInfo> {
-    let packet_limit = packet_limit(path);
+    probe_within(program, path, PROBE_TIMEOUT)
+}
+
+/// Run one `ffprobe` of `path` with the packet limit `limit`, for at most `timeout`.
+fn run_probe(
+    program: &Path,
+    path: &Path,
+    limit: Option<usize>,
+    timeout: Duration,
+) -> io::Result<Output> {
     let mut command = Command::new(program);
-    command.args(probe_args(path, packet_limit));
-    let output = output_within(command, PROBE_TIMEOUT)?;
+    command.args(probe_args(path, limit));
+    output_within(command, timeout)
+}
+
+/// [`probe`] with the time limit `timeout` for all `ffprobe` runs together.
+///
+/// The full walk of a WebP or APNG file gets three quarters of `timeout`. If it times out, the
+/// probe runs once more with [`PACKET_LIMIT`] in the last quarter. That walk reads at most
+/// [`TIMING_PACKETS`] packets, so it stays short on the UI thread. The length stays unknown, and the animation plays as a loop.
+fn probe_within(program: &Path, path: &Path, timeout: Duration) -> io::Result<VideoInfo> {
+    let mut packet_limit = packet_limit(path);
+    // One budget: the retry takes a quarter of `timeout`, so both runs together stay in it.
+    let (walk_time, retry_time) = if packet_limit == Some(FULL_WALK_PACKET_LIMIT) {
+        (timeout.saturating_sub(timeout / 4), timeout / 4)
+    } else {
+        (timeout, Duration::ZERO)
+    };
+    let output = match run_probe(program, path, packet_limit, walk_time) {
+        Err(error)
+            if error.kind() == io::ErrorKind::TimedOut
+                && packet_limit == Some(FULL_WALK_PACKET_LIMIT) =>
+        {
+            packet_limit = Some(PACKET_LIMIT);
+            run_probe(program, path, packet_limit, retry_time)?
+        }
+        result => result?,
+    };
     if !output.status.success() {
         let text = String::from_utf8_lossy(&output.stderr);
         let reason = text.lines().map(str::trim).rfind(|line| !line.is_empty());

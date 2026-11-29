@@ -60,6 +60,52 @@ fn avif_reads_packets_for_two_streams() {
     assert_eq!(packet_limit(Path::new("f.AVIF")), Some(34));
 }
 
+/// A fake `ffprobe` that hangs on the full walk and answers the short walk with 17 packets.
+#[cfg(unix)]
+#[test]
+fn timed_out_full_walk_retries_with_short_walk() {
+    use std::os::unix::fs::PermissionsExt;
+    let packets = vec![r#"{"stream_index":0,"duration":10}"#; 17].join(",");
+    let json = format!(
+        r#"{{"packets":[{packets}],"streams":[{{"index":0,"width":32,"height":24,"pix_fmt":"rgba","r_frame_rate":"10/1","avg_frame_rate":"10/1","time_base":"1/100","disposition":{{"default":0,"attached_pic":0}}}}],"format":{{}}}}"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("ffprobe");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in\n  *'%+#4096'*) exec sleep 30 ;;\nesac\ncat <<'EOF'\n{json}\nEOF\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let clip = dir.path().join("long.apng");
+    std::fs::write(&clip, "apng").unwrap();
+
+    let info = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap();
+    assert!(info.is_animation(), "{info:?}");
+    assert!(info.duration.abs() < f64::EPSILON, "the length is unknown");
+}
+
+/// A dead mount stalls both walks. The two runs together stay in the one budget.
+#[cfg(unix)]
+#[test]
+fn stalled_full_walk_and_retry_stay_in_one_budget() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("ffprobe");
+    std::fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let clip = dir.path().join("long.webp");
+    std::fs::write(&clip, "webp").unwrap();
+
+    let start = std::time::Instant::now();
+    let error = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    assert!(
+        start.elapsed() < Duration::from_millis(1400),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
 #[test]
 fn cache_probes_until_file_changes() {
     let cache = ProbeCache::new(8);
