@@ -10,9 +10,9 @@ mod transform;
 
 #[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]
 pub use jpeg::jpeg_color;
-#[cfg(feature = "turbo")]
-pub(crate) use jpeg::jpeg_multi_scan;
 pub use jpeg::{exif_marks_adobe_rgb, jpeg_size};
+#[cfg(feature = "turbo")]
+pub(crate) use jpeg::{jpeg_coefficient_bytes, jpeg_multi_scan};
 
 #[cfg(test)]
 pub use jpeg::tests::jpeg_with_color_space;

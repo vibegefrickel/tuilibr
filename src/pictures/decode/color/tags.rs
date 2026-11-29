@@ -12,8 +12,12 @@ use std::path::Path;
 /// none is present or `iCCP` decides.
 pub fn png_color(path: &Path) -> Option<SourceColor> {
     let (mut icc, mut srgb, mut gamma, mut chromaticities) = (false, false, None, None);
-    let wanted = |kind: &[u8; 4], length: u32| {
-        matches!(kind, b"cICP" | b"sRGB" | b"gAMA" | b"cHRM") && length <= 32
+    // libpng ignores a chunk with a wrong length: a short body reads the CRC as values.
+    let wanted = |kind: &[u8; 4], length: u32| match kind {
+        b"cICP" | b"gAMA" => length == 4,
+        b"sRGB" => length == 1,
+        b"cHRM" => length == 32,
+        _ => false,
     };
     for chunk in png_chunks(path, wanted)? {
         let (kind, body) = chunk?;
@@ -225,6 +229,27 @@ mod tests {
                 chromaticities: None
             })
         );
+    }
+
+    #[test]
+    fn png_gamma_with_a_wrong_length_is_ignored() {
+        let mut data = std::fs::read(fixture("color/p3-chrm.png")).unwrap();
+        let at = data.windows(4).position(|kind| kind == b"gAMA").unwrap();
+        // Length 0: the CRC follows the kind at once.
+        data[at - 4..at].fill(0);
+        data.drain(at + 4..at + 8);
+        let dir = test_dir();
+        let path = dir.path().join("empty-gama.png");
+        std::fs::write(&path, data).unwrap();
+        let Some(SourceColor::PngGamma {
+            gamma,
+            chromaticities,
+        }) = png_color(&path)
+        else {
+            panic!("the cHRM chunk stays");
+        };
+        assert_eq!(gamma, None);
+        assert!(chromaticities.is_some());
     }
 
     #[test]

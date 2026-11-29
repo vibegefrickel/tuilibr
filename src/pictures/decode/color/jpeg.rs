@@ -115,6 +115,52 @@ pub(crate) fn jpeg_multi_scan(data: &[u8]) -> bool {
     true
 }
 
+/// The bytes of the DCT coefficients that libjpeg-turbo holds for a multi-scan JPEG. Each
+/// component has its own sampled size in blocks of 64 coefficients at 2 bytes, padded to whole
+/// MCUs (`jdinput.c` and `jdcoefct.c`). `None` when the walk cannot read a SOF0, SOF1 or SOF2, or
+/// when a sampling factor is outside 1 to 4.
+#[cfg(feature = "turbo")]
+pub(crate) fn jpeg_coefficient_bytes(data: &[u8]) -> Option<u64> {
+    let payload = jpeg_segments(data)
+        .map_while(|segment| segment)
+        .find_map(|(marker, payload)| matches!(marker, 0xC0..=0xC2).then_some(payload))?;
+    // The payload of a SOF: the precision, the height, the width, the component count, then
+    // per component the id, the sampling factors (H in the high nibble, V in the low) and Tq.
+    let [
+        _,
+        height_high,
+        height_low,
+        width_high,
+        width_low,
+        count,
+        components @ ..,
+    ] = payload
+    else {
+        return None;
+    };
+    let height = u64::from(u16::from_be_bytes([*height_high, *height_low]));
+    let width = u64::from(u16::from_be_bytes([*width_high, *width_low]));
+    let factors: Vec<(u64, u64)> = components
+        .as_chunks::<3>()
+        .0
+        .get(..usize::from(*count))?
+        .iter()
+        .map(|&[_, hv, _]| (u64::from(hv >> 4), u64::from(hv & 0x0F)))
+        .collect();
+    let valid = |factor: u64| (1..=4).contains(&factor);
+    if factors.iter().any(|&(h, v)| !valid(h) || !valid(v)) {
+        return None;
+    }
+    let h_max = factors.iter().map(|&(h, _)| h).max()?;
+    let v_max = factors.iter().map(|&(_, v)| v).max()?;
+    let blocks = |(h, v): (u64, u64)| {
+        let wide = (width * h).div_ceil(h_max * 8).next_multiple_of(h);
+        let tall = (height * v).div_ceil(v_max * 8).next_multiple_of(v);
+        wide * tall
+    };
+    Some(factors.into_iter().map(blocks).sum::<u64>() * 128)
+}
+
 /// The `ICC_PROFILE` APP2 segments in sequence order. A profile above 64 KB spans several.
 /// `None` when a segment is missing.
 #[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos"), test))]

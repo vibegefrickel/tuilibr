@@ -1,6 +1,6 @@
 //! The libjpeg-turbo decode with its DCT scaling.
 
-use crate::pictures::decode::color::{jpeg_color, jpeg_multi_scan};
+use crate::pictures::decode::color::{jpeg_coefficient_bytes, jpeg_color, jpeg_multi_scan};
 use crate::pictures::decode::extensions;
 use crate::pictures::decode::raster::turns_quarter;
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES, reserve_pixels};
@@ -150,28 +150,39 @@ const MAX_SCANS: u32 = 500;
 
 /// Refuse a multi-scan JPEG (progressive, or with a first scan that lists fewer components than
 /// the frame) before libjpeg-turbo allocates its DCT coefficients. libjpeg-turbo holds them for
-/// the whole image at full size, at any DCT scale: 2 bytes per sample. The refusal has the kind
-/// `QuotaExceeded`, and the raster route then skips the `image` fallback: that fallback decodes at
-/// full size, without these caps.
+/// the whole image at the sampled size of each component, at any DCT scale. The refusal has the
+/// kind `QuotaExceeded`, and the raster route then skips the `image` fallback: that fallback
+/// decodes at full size, without these caps.
 fn reserve_multi_scan(
     decompressor: &mut turbojpeg::Decompressor,
     header: &turbojpeg::DecompressHeader,
     data: &[u8],
 ) -> io::Result<()> {
-    if !header.is_progressive && !jpeg_multi_scan(data) {
+    let Some(bytes) = multi_scan_bytes(header, data) else {
         return Ok(());
-    }
-    let components: u64 = match header.colorspace {
-        turbojpeg::Colorspace::Gray => 1,
-        turbojpeg::Colorspace::CMYK | turbojpeg::Colorspace::YCCK => 4,
-        _ => 3,
     };
-    let samples = u64::try_from(header.width.saturating_mul(header.height)).unwrap_or(u64::MAX);
-    reserve_pixels(samples.saturating_mul(components).saturating_mul(2))
-        .map_err(|e| io::Error::new(io::ErrorKind::QuotaExceeded, e))?;
+    reserve_pixels(bytes).map_err(|e| io::Error::new(io::ErrorKind::QuotaExceeded, e))?;
     decompressor
         .set_scan_limit(MAX_SCANS)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// The coefficient bytes of a multi-scan JPEG. `None` for one interleaved scan, which needs no
+/// coefficients of the whole image. When the SOF walk fails, the estimate takes 2 bytes per
+/// sample of each component at full size.
+fn multi_scan_bytes(header: &turbojpeg::DecompressHeader, data: &[u8]) -> Option<u64> {
+    if !header.is_progressive && !jpeg_multi_scan(data) {
+        return None;
+    }
+    Some(jpeg_coefficient_bytes(data).unwrap_or_else(|| {
+        let components: u64 = match header.colorspace {
+            turbojpeg::Colorspace::Gray => 1,
+            turbojpeg::Colorspace::CMYK | turbojpeg::Colorspace::YCCK => 4,
+            _ => 3,
+        };
+        let samples = u64::try_from(header.width.saturating_mul(header.height)).unwrap_or(u64::MAX);
+        samples.saturating_mul(components).saturating_mul(2)
+    }))
 }
 
 /// The scan limit refusal has the kind `QuotaExceeded`, as the coefficient refusal has. The other
@@ -229,6 +240,16 @@ mod tests {
 
     /// A JPEG of 16 x 16 pixels whose SOF marker claims `side` x `side`.
     fn jpeg_claiming(side: u16, progressive: bool) -> Vec<u8> {
+        jpeg_claiming_sampled((side, side), turbojpeg::Subsamp::None, progressive)
+    }
+
+    /// A JPEG of 16 x 16 pixels with the chroma sampling `subsamp`, whose SOF marker claims
+    /// `width` x `height`.
+    fn jpeg_claiming_sampled(
+        (width, height): (u16, u16),
+        subsamp: turbojpeg::Subsamp,
+        progressive: bool,
+    ) -> Vec<u8> {
         let pixels = vec![128u8; 16 * 16 * 3];
         let image = turbojpeg::Image {
             pixels: pixels.as_slice(),
@@ -239,7 +260,7 @@ mod tests {
         };
         let mut compressor = turbojpeg::Compressor::new().unwrap();
         compressor.set_progressive(progressive).unwrap();
-        compressor.set_subsamp(turbojpeg::Subsamp::None).unwrap();
+        compressor.set_subsamp(subsamp).unwrap();
         let mut data = compressor.compress_to_vec(image).unwrap();
         // SOF: FF C0 or FF C2, the length (2), the precision (1), the height (2), the width (2).
         let marker = if progressive { 0xC2 } else { 0xC0 };
@@ -247,8 +268,8 @@ mod tests {
             .windows(2)
             .position(|pair| pair == [0xFF, marker])
             .unwrap();
-        let [high, low] = side.to_be_bytes();
-        data[sof + 5..sof + 9].copy_from_slice(&[high, low, high, low]);
+        let ([h_high, h_low], [w_high, w_low]) = (height.to_be_bytes(), width.to_be_bytes());
+        data[sof + 5..sof + 9].copy_from_slice(&[h_high, h_low, w_high, w_low]);
         data
     }
 
@@ -287,6 +308,23 @@ mod tests {
             error.to_string(),
             reserve_pixels(u64::MAX).unwrap_err().to_string()
         );
+    }
+
+    #[test]
+    fn a_subsampled_progressive_jpeg_reserves_its_sampled_coefficients() {
+        // 13000 x 7000 at 4:2:0: luma 1626 x 876 blocks, each chroma 813 x 438 blocks, 128 bytes
+        // per block. The full-size estimate of 546 MB is above the cap.
+        let data = jpeg_claiming_sampled((13_000, 7_000), turbojpeg::Subsamp::Sub2x2, true);
+        let header = turbojpeg::Decompressor::new()
+            .unwrap()
+            .read_header(&data)
+            .unwrap();
+        let bytes = multi_scan_bytes(&header, &data).unwrap();
+        assert_eq!(bytes, (1626 * 876 + 2 * 813 * 438) * 128);
+        reserve_pixels(bytes).unwrap();
+        // 4:4:4 keeps 2 bytes per sample of each component.
+        let data = jpeg_claiming(12_000, true);
+        assert_eq!(jpeg_coefficient_bytes(&data), Some(12_000 * 12_000 * 3 * 2));
     }
 
     #[test]
