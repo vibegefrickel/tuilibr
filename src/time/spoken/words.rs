@@ -1,5 +1,7 @@
 //! The keyword tables and the clock shape of the spoken parser.
 
+use std::ops::RangeInclusive;
+
 use jiff::civil::{Time, Weekday};
 
 use super::Anchor;
@@ -116,12 +118,15 @@ pub(super) fn month_number(word: &str) -> Option<i8> {
     i8::try_from(index + 1).ok()
 }
 
+/// Tells if `part` has only ASCII digits and a length in `sizes`, so that a number fits its type.
+pub(super) fn digits(part: &str, sizes: RangeInclusive<usize>) -> bool {
+    sizes.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// Reads a day of one or two digits with an optional dot, as in `18` or `18.`.
 pub(super) fn short_number(word: &str) -> Option<i8> {
-    let digits = word.strip_suffix('.').unwrap_or(word);
-    ((1..=2).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit()))
-        .then(|| digits.parse().ok())
-        .flatten()
+    let number = word.strip_suffix('.').unwrap_or(word);
+    digits(number, 1..=2).then(|| number.parse().ok()).flatten()
 }
 
 /// Gives the anchor and the number of its words at the start of `words`, or `At` and 0.
@@ -165,9 +170,6 @@ impl Meridiem {
 /// Reads the hours, the minutes and the attached `am` or `pm` of `H`, `HH`, `H:MM` or `HH:MM`.
 /// The values can be out of range.
 pub(super) fn clock_shape(text: &str) -> Option<(u32, u32, Option<Meridiem>)> {
-    let digits = |part: &str, shortest: usize| {
-        (shortest..=2).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
-    };
     let (body, meridiem) = match text
         .len()
         .checked_sub(2)
@@ -179,7 +181,7 @@ pub(super) fn clock_shape(text: &str) -> Option<(u32, u32, Option<Meridiem>)> {
         _ => (text, None),
     };
     let (hours, minutes) = body.split_once(':').unwrap_or((body, "00"));
-    if !digits(hours, 1) || !digits(minutes, 2) {
+    if !digits(hours, 1..=2) || !digits(minutes, 2..=2) {
         return None;
     }
     Some((hours.parse().ok()?, minutes.parse().ok()?, meridiem))

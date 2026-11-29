@@ -3,23 +3,20 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: 232d87e
-- Done: five audits on 2026-11-28 and 2026-11-29. Each finding is fixed and merged through a
-  herdr worker with an auto pre-review, apart from lean 11 and lean 20 (maintainer decisions).
-- Done: the fifth audit, 13 fixes and one follow-up: JPEG coefficients at the sampled size and
-  PNG chunk lengths `a99b9a1`; link target folders, mode bits, panic hook and the calendar
-  "yesterday" with `age_in` `24ec208`; long WebP and APNG lengths, the AVIS alpha merge and loop
-  key v2 `8d4405f` with the timeout fallback `2251a62`; the age-only prune, cache key v24 from
-  explicit bytes and `next_held_release` `ef1c63a`.
-- Done: every app passes `just check` after the fifth audit. glisr wakes its event loop at
-  `next_held_release` (uncommitted in glisr).
+- Commit: ce565b5
+- Done: `tuilibr::time::{Anchor, Spoken}` for glisr (`fe8453c`). `Spoken::parse(line, today)` reads
+  the date words, the weekdays, `18.5.`, the month names, the time and the anchor (at, around,
+  by), with the agendr rules. `Spoken::text(today)` writes the line back.
+- Done: a separate `pm` counts only at the end of the line, as in agendr round 3 (`ce565b5`).
+- Done: one `digits` helper for the three digit checks, and a `shortcut:` comment on `text`
+  (uncommitted).
+- Done: glisr-e3 and agendr-70 have the API. agendr does not switch now: the maintainer decides.
 - Open (agent): none.
-- Open (user): commit the `next_held_release` wake in glisr (1750 tests). Decide if youtr gets
-  it too (optional).
+- Open (user): commit the `digits` cleanup. Decide if agendr switches to `Spoken`. Decide if youtr
+  gets the `next_held_release` wake too (optional, glisr has it since `ebd5eb1`).
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green at `232d87e` (825, 249 and 699 tests). The apps pass:
-  youtr against `232d87e` (295 tests), phewr and agendr against `a5bad41`, glisr against
-  `ef1c63a`, schnattr at its `626f649`. No worker.
+- Health: 2026-11-29: `just check` green (832, 256 and 706 tests). agendr passes against
+  `fe8453c` (1381 tests). `just apps-check` not run in this session. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
@@ -96,7 +93,8 @@ The work that waits, by the decision of the maintainer (2026-11-19):
 - `text_field`: the text input, the readline key map, the wrap and the editor.
 - `terminal`: the session, the panic hook, the synchronized update, the reader thread, the start
   queries and the late answers.
-- `time`: the texts of time on jiff. `cells`: the saturating number conversions.
+- `time`: the texts of time on jiff and `Spoken`, the parser of a spoken date and time in a line
+  (glisr first, agendr later by its own decision). `cells`: the saturating number conversions.
 - `dirs`, `files`, `log_file` and `programs`: the app plumbing on std.
 - `pictures`, behind the default feature `pictures`: the decoders, the Kitty layer and the loops
   of `motion`. `docs/pictures.md` holds its rules.

@@ -8,7 +8,7 @@ mod words;
 use jiff::civil::{Date, Time};
 
 use words::{
-    Meridiem, WEEKDAYS, anchor_lead, clock_shape, clock_time, month_number, relative_days,
+    Meridiem, WEEKDAYS, anchor_lead, clock_shape, clock_time, digits, month_number, relative_days,
     same_word, short_number, weekday_phrase,
 };
 
@@ -81,6 +81,8 @@ impl Spoken {
 
     /// Writes the line that `parse` reads back to this value, as `Bern tomorrow around 11`, so
     /// that an app shows the field after a change of the date. The words are English.
+    // shortcut: a rest that ends in `arrive` or `day after` loses those words in a round trip.
+    // Change the order of the parts if a real place name ends so.
     #[must_use]
     pub fn text(&self, today: Date) -> String {
         let date = self.date.map(|date| date_text(date, today));
@@ -148,9 +150,6 @@ fn date_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, Str
 
 /// Reads `18.5.`, `18.5.2026` or `2026-05-18`. A word of another shape is no date.
 fn numeric_date(word: &str, today: Date) -> Result<Option<Date>, String> {
-    let digits = |part: &str, sizes: std::ops::RangeInclusive<usize>| {
-        sizes.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
-    };
     let dotted: Vec<&str> = word.split('.').collect();
     let dashed: Vec<&str> = word.split('-').collect();
     let (day, month, year) = match (dotted.as_slice(), dashed.as_slice()) {
