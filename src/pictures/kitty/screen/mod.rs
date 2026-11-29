@@ -344,6 +344,12 @@ impl Screen {
         }
     }
 
+    /// The earliest end of a held loss. The app adds it to the wait of its event loop and draws
+    /// at that time, so the release of the loss does not wait for the next draw.
+    pub fn next_held_release(&self) -> Option<Instant> {
+        self.held.values().min().copied()
+    }
+
     /// True when the terminal lost a picture since the last flush. The app then writes a frame
     /// soon, so the lost picture shows again.
     pub const fn has_lost(&self) -> bool {

@@ -130,10 +130,7 @@ fn prune_disk_cache(cache_dir: &Path, max_bytes: u64) {
         return;
     }
 
-    files.sort_by_key(|(path, _, modified)| {
-        let still = path.extension().and_then(|ext| ext.to_str()) == Some(CACHE_EXTENSION);
-        (still, *modified)
-    });
+    files.sort_by_key(|(_, _, modified)| *modified);
     remove_until(files, total_bytes, max_bytes);
 }
 
@@ -262,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn prune_removes_loops_before_stills() {
+    fn prune_removes_least_recently_used_across_kinds() {
         let dir = test_dir();
         let cache = dir.path();
         let base = SystemTime::now() - Duration::from_secs(1000);
@@ -276,15 +273,12 @@ mod tests {
         }
 
         prune_disk_cache(cache, 300);
-        assert!(!cache.join("old.loop").exists());
-        assert!(cache.join("new.loop").exists(), "{names:?}");
+        assert!(!cache.join("old.qoi").exists(), "the oldest still goes");
+        assert!(cache.join("old.loop").exists());
         prune_disk_cache(cache, 200);
-        assert!(
-            !cache.join("new.loop").exists(),
-            "a newer loop goes before an old still"
-        );
-        assert!(cache.join("old.qoi").exists());
+        assert!(!cache.join("old.loop").exists());
         assert!(cache.join("new.qoi").exists());
+        assert!(cache.join("new.loop").exists(), "a new loop stays");
     }
 
     #[test]

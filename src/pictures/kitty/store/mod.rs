@@ -349,6 +349,12 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         self.screen.has_lost()
     }
 
+    /// The earliest end of a held loss. The app adds it to the wait of its event loop and draws
+    /// at that time, so the release of the loss does not wait for the next draw.
+    pub fn next_held_release(&self) -> Option<Instant> {
+        self.screen.next_held_release()
+    }
+
     /// Whether each placement asks the terminal for its errors, for the tests of an app.
     #[cfg(any(test, feature = "test-support"))]
     pub const fn self_checks(&self) -> bool {

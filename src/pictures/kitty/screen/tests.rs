@@ -897,6 +897,11 @@ fn a_held_picture_goes_out_again_after_the_window() {
     let last = lose_to_the_limit(&mut screen, cells, start);
     assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
 
+    assert_eq!(
+        screen.next_held_release(),
+        Some(start + LOSS_WINDOW),
+        "the app can wake at the end of the window"
+    );
     let early = LOSS_WINDOW.checked_sub(Duration::from_millis(1)).unwrap();
     screen.release_held_losses(start + early);
     assert!(!screen.has_lost(), "the window did not end");
@@ -910,6 +915,7 @@ fn a_held_picture_goes_out_again_after_the_window() {
     );
     screen.release_held_losses(start + LOSS_WINDOW * 2);
     assert!(!screen.has_lost(), "one release per held loss");
+    assert_eq!(screen.next_held_release(), None);
 }
 
 #[test]

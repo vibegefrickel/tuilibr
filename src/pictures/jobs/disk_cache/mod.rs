@@ -11,7 +11,7 @@ use std::time::SystemTime;
 /// When the thumbnail output changes, change the number. The app name keeps the keys of two apps
 /// apart.
 fn thumbnail_cache_version() -> String {
-    format!("{}-thumbnail-v23", crate::pictures::names::app_name())
+    format!("{}-thumbnail-v24", crate::pictures::names::app_name())
 }
 
 /// QOI decodes twice as fast as PNG at the same file size.
@@ -22,7 +22,7 @@ const CACHE_EXTENSION: &str = "qoi";
 /// The extension of the older versions. Their keys never hit again, and the prune removes them.
 const OLD_CACHE_EXTENSION: &str = "png";
 
-/// The extension of the loop files of the grid. The prune removes them before the stills.
+/// The extension of the loop files of the grid. The prune counts them like the stills.
 pub const LOOP_EXTENSION: &str = "loop";
 
 /// A file that a hit has not touched for this long gets a new modification time.
@@ -193,7 +193,7 @@ fn cache_entry(
     extension: &str,
 ) -> Option<CacheEntry> {
     use std::fs;
-    use std::hash::{Hash, Hasher};
+    use std::hash::Hasher;
 
     #[cfg(any(test, feature = "test-support"))]
     KEY_COMPUTATIONS.add(path);
@@ -202,20 +202,46 @@ fn cache_entry(
     let canonical_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
 
     let mut hasher = Fnv1a::default();
-    version.hash(&mut hasher);
-    crate::pictures::decode::color::target().hash(&mut hasher);
-    canonical_path.hash(&mut hasher);
-    stamp.len.hash(&mut hasher);
-    mtime.as_secs().hash(&mut hasher);
-    mtime.subsec_nanos().hash(&mut hasher);
-    target.0.hash(&mut hasher);
-    target.1.hash(&mut hasher);
+    write_key_bytes(
+        &mut hasher,
+        version,
+        canonical_path.as_os_str().as_encoded_bytes(),
+        (stamp.len, mtime.as_secs(), mtime.subsec_nanos()),
+        target,
+    );
     let filename = format!("{:016x}.{extension}", hasher.finish());
 
     Some(CacheEntry {
         file: cache_dir.join(filename),
         stamp,
     })
+}
+
+/// The key input as explicit bytes: each variable part has its length or a fixed width, so a Rust
+/// release or a moved path separator cannot change or merge keys.
+fn write_key_bytes(
+    hasher: &mut Fnv1a,
+    version: &str,
+    path: &[u8],
+    (len, secs, nanos): (u64, u64, u32),
+    target: (u32, u32),
+) {
+    use std::hash::Hasher;
+
+    let colour: u8 = match crate::pictures::decode::color::target() {
+        crate::pictures::decode::color::ColorTarget::DisplayP3 => 0,
+        crate::pictures::decode::color::ColorTarget::Srgb => 1,
+    };
+    hasher.write(&(version.len() as u64).to_le_bytes());
+    hasher.write(version.as_bytes());
+    hasher.write(&[colour]);
+    hasher.write(&(path.len() as u64).to_le_bytes());
+    hasher.write(path);
+    hasher.write(&len.to_le_bytes());
+    hasher.write(&secs.to_le_bytes());
+    hasher.write(&nanos.to_le_bytes());
+    hasher.write(&target.0.to_le_bytes());
+    hasher.write(&target.1.to_le_bytes());
 }
 
 /// The cache file for a `version` and an `extension`. A loop cache names its own version.
@@ -306,36 +332,30 @@ mod tests {
         assert_eq!(first.extension().and_then(|ext| ext.to_str()), Some("qoi"));
     }
 
-    /// The key hashes a fixed input in a fixed order, so the cache files of one version stay
-    /// valid.
+    /// The key hashes fixed bytes in a fixed order, so the cache files of one version stay valid
+    /// and a path with moved separators gives another key.
     #[test]
-    fn key_hashes_old_key_input() {
-        use std::hash::{Hash, Hasher};
+    fn key_hashes_fixed_bytes() {
+        use std::hash::Hasher;
 
-        let dir = test_dir();
-        let cache = dir.path().join("cache");
-        let source = dir.path().join("source.png");
-        fs::write(&source, b"synthetic").unwrap();
-        let metadata = fs::metadata(&source).unwrap();
-        let mtime = metadata
-            .modified()
-            .unwrap()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap();
         let mut hasher = super::Fnv1a::default();
-        super::thumbnail_cache_version().hash(&mut hasher);
-        crate::pictures::decode::color::target().hash(&mut hasher);
-        fs::canonicalize(&source).unwrap().hash(&mut hasher);
-        metadata.len().hash(&mut hasher);
-        mtime.as_secs().hash(&mut hasher);
-        mtime.subsec_nanos().hash(&mut hasher);
-        120_u32.hash(&mut hasher);
-        80_u32.hash(&mut hasher);
+        super::write_key_bytes(&mut hasher, "v", b"/a/1/12", (5, 6, 7), (120, 80));
+        let mut expected = super::Fnv1a::default();
+        expected.write(&1_u64.to_le_bytes());
+        expected.write(b"v");
+        expected.write(&[crate::pictures::decode::color::target() as u8]);
+        expected.write(&7_u64.to_le_bytes());
+        expected.write(b"/a/1/12");
+        expected.write(&5_u64.to_le_bytes());
+        expected.write(&6_u64.to_le_bytes());
+        expected.write(&7_u32.to_le_bytes());
+        expected.write(&120_u32.to_le_bytes());
+        expected.write(&80_u32.to_le_bytes());
+        assert_eq!(hasher.finish(), expected.finish());
 
-        assert_eq!(
-            get_cache_file_path(&cache, &source, (120, 80)),
-            Some(cache.join(format!("{:016x}.qoi", hasher.finish())))
-        );
+        let mut moved = super::Fnv1a::default();
+        super::write_key_bytes(&mut moved, "v", b"/a/11/2", (5, 6, 7), (120, 80));
+        assert_ne!(hasher.finish(), moved.finish());
     }
 
     #[test]
