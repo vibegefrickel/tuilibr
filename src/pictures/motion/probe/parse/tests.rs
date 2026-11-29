@@ -37,6 +37,14 @@ fn long_gif() -> String {
     )
 }
 
+/// An APNG of 300 frames of 100 ms without a container length, walked to the end.
+fn long_apng() -> String {
+    let packets = vec![r#"{"stream_index":0,"duration":10}"#; 300].join(",");
+    format!(
+        r#"{{"packets":[{packets}],"streams":[{{"index":0,"width":32,"height":24,"pix_fmt":"rgba","r_frame_rate":"10/1","avg_frame_rate":"10/1","time_base":"1/100","disposition":{{"default":0,"attached_pic":0}}}}],"format":{{}}}}"#
+    )
+}
+
 #[test]
 fn iphone_hlg_is_constant_10_bit() {
     let info = parse(IPHONE_HLG.as_bytes(), None).unwrap();
@@ -210,9 +218,17 @@ const AVIS_ALPHA: &str = r#"{"packets":[{"stream_index":2,"duration":1},{"stream
 fn an_alpha_plane_is_not_the_stream() {
     let avis = parse(AVIS_ALPHA.as_bytes(), Some(34)).unwrap();
     assert_eq!(avis.stream, 2, "{avis:?}");
+    // The alpha of the sequence, not the alpha of the still item.
+    assert_eq!(avis.alpha_stream, Some(3), "{avis:?}");
     // Without a gray stream, streams 2 and 3 tie: the first wins.
     let tie = AVIS_ALPHA.replace("\"gray\"", "\"yuv444p\"");
-    assert_eq!(parse(tie.as_bytes(), Some(34)).unwrap().stream, 2);
+    let tie = parse(tie.as_bytes(), Some(34)).unwrap();
+    assert_eq!((tie.stream, tie.alpha_stream), (2, None));
+    // A video maps no alpha plane.
+    assert_eq!(
+        parse(AVIS_ALPHA.as_bytes(), None).unwrap().alpha_stream,
+        None
+    );
 }
 
 #[test]
@@ -233,6 +249,15 @@ fn animation_timing_from_packets() {
     let long = parse(long_gif().as_bytes(), Some(17)).unwrap();
     assert_eq!(long.fps, 25.0);
     assert!((long.duration - 1.6).abs() < 1e-9, "{long:?}");
+    // A full walk without a container length sums all the packets, not only the first 16.
+    let apng = parse(long_apng().as_bytes(), Some(4096)).unwrap();
+    assert_eq!(apng.fps, 10.0);
+    assert!((apng.duration - 30.0).abs() < 1e-9, "{apng:?}");
+    // A walk cut at the limit gives no length.
+    assert_eq!(
+        parse(long_apng().as_bytes(), Some(300)).unwrap().duration,
+        0.0
+    );
     // Without the animation extension, the packets do not count. The container rates of 6 and
     // 3.85 make a variable rate.
     let plain = parse(GIF.as_bytes(), None).unwrap();
@@ -313,6 +338,7 @@ fn invalid_rates_use_fallback() {
         hardware: true,
         rate: Rate::Constant,
         stream: 0,
+        alpha_stream: None,
     };
     assert_eq!(info.frame_interval(), Duration::from_millis(40));
 }

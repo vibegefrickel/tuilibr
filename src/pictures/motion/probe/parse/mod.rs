@@ -177,6 +177,9 @@ pub(super) fn parse(json: &[u8], packet_limit: Option<usize>) -> io::Result<Vide
             Rate::Constant
         },
         stream: stream.index,
+        alpha_stream: animation
+            .then(|| alpha_stream(&output.streams, stream))
+            .flatten(),
     })
 }
 
@@ -321,36 +324,57 @@ fn choose_stream(streams: &[Stream], animation: bool) -> Option<&Stream> {
     })
 }
 
+/// The gray alpha plane of the colour stream `colour`: the first gray stream after it with the
+/// same size and frame count. An AVIS file with transparency stores its alpha so.
+fn alpha_stream(streams: &[Stream], colour: &Stream) -> Option<usize> {
+    if colour.pix_fmt.starts_with("gray") {
+        return None;
+    }
+    streams
+        .iter()
+        .find(|stream| {
+            stream.index > colour.index
+                && stream.pix_fmt.starts_with("gray")
+                && (stream.width, stream.height) == (colour.width, colour.height)
+                && stream.nb_frames == colour.nb_frames
+        })
+        .map(|stream| stream.index)
+}
+
 /// The rate from the first [`TIMING_PACKETS`] packets, and the length after a walk to the end.
-/// `ffprobe` read at most `limit` packets.
+/// `ffprobe` read at most `limit` packets. Fewer packets than `limit` tell that the walk reached
+/// the end.
 fn animation_timing(packets: &[Packet], stream: &Stream, limit: usize) -> Option<Timing> {
     let durations: Vec<i64> = packets
         .iter()
         .filter(|packet| packet.stream_index == stream.index)
         .map(|packet| packet.duration.max(0))
         .collect();
-    let complete = packets.len() < limit && durations.len() <= TIMING_PACKETS;
-    let walked = &durations[..durations.len().min(TIMING_PACKETS)];
-    timing_of(walked, fraction(&stream.time_base)?, complete)
+    timing_of(
+        &durations,
+        fraction(&stream.time_base)?,
+        packets.len() < limit,
+    )
 }
 
-/// The rate and the length of the frame `durations`, in units of `seconds_per_unit`.
+/// The rate of the first [`TIMING_PACKETS`] frame `durations` and the length of all, in units
+/// of `seconds_per_unit`.
 ///
 /// The rate is the inverse of the delays' greatest common divisor: a GIF with delays of 100
 /// and 500 ms plays at 10 fps. Above [`MAX_ANIMATION_FPS`], the rate is the mean rate. A GIF
 /// of 30 fps alternates delays of 30 and 40 ms (gcd 10 ms), and a cap rounds them to 20 and
-/// 40 ms. If `complete` is true, the length is the sum.
+/// 40 ms. If `complete` is true, the length is the sum of all durations.
 fn timing_of(durations: &[i64], seconds_per_unit: f64, complete: bool) -> Option<Timing> {
-    let step = durations
-        .iter()
-        .fold(0, |step, &duration| gcd(step, duration));
+    let walked = &durations[..durations.len().min(TIMING_PACKETS)];
+    let step = walked.iter().fold(0, |step, &duration| gcd(step, duration));
+    let walked_total: i64 = walked.iter().sum();
     let total: i64 = durations.iter().sum();
     if step <= 0 || seconds_per_unit <= 0.0 {
         return None;
     }
     let step_fps = sanitize_fps(1.0 / (step as f64 * seconds_per_unit));
     let fps = if step_fps > MAX_ANIMATION_FPS {
-        let mean = sanitize_fps(durations.len() as f64 / (total as f64 * seconds_per_unit));
+        let mean = sanitize_fps(walked.len() as f64 / (walked_total as f64 * seconds_per_unit));
         mean.min(MAX_ANIMATION_FPS)
     } else {
         step_fps

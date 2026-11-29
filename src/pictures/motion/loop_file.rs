@@ -11,7 +11,7 @@ use std::time::Duration;
 /// If the loop output changes, raise the number. The app name keeps the keys of two apps apart,
 /// like the thumbnail key.
 fn loop_cache_version() -> String {
-    format!("{}-loop-v1", crate::pictures::names::app_name())
+    format!("{}-loop-v2", crate::pictures::names::app_name())
 }
 
 /// The first bytes of a loop file. The name of the first app stays, so its cache files stay valid.

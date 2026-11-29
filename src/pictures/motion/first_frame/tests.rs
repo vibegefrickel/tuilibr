@@ -289,6 +289,15 @@ fn failed_probe_or_start_fails() {
     decode_first_frame(&*decoder, ffmpeg, path, target, &[], WAIT).unwrap_err();
 }
 
+/// A queued run of more than 64 frames does not block the start of the fake.
+#[test]
+fn fake_start_takes_a_long_queued_run() {
+    let decoder = fake_decoder(animation_info());
+    decoder.queue_run(vec![vec![1]; 100]);
+    let stream = decoder.start(Path::new("/bin/ffmpeg"), &[], 1).unwrap();
+    assert_eq!(std::iter::from_fn(|| stream.try_next().ok()).count(), 100);
+}
+
 #[test]
 fn short_frame_is_invalid() {
     let decoder = fake_decoder(info_of(640, 480, 25.0));
@@ -321,6 +330,77 @@ fn real_first_frame_fits_target() {
     let tiny = decode_first_frame(&decoder, &ffmpeg, &clip, (0, 0), &[], WAIT).unwrap();
     assert_eq!(frame.dimensions(), (32, 24));
     assert_eq!(tiny.dimensions(), (2, 2), "the smallest even frame");
+}
+
+/// An animated AVIF of 3 frames of 16x12 pixels, the left half transparent, from `avifenc`.
+/// `None` with a note without `avifenc` on PATH.
+fn alpha_avif(dir: &Path) -> Option<PathBuf> {
+    let Some(avifenc) =
+        crate::programs::find_on_path("avifenc", std::env::var_os("PATH").as_deref())
+    else {
+        eprintln!("note: skipped, because avifenc is not on PATH");
+        return None;
+    };
+    let frames: Vec<PathBuf> = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
+        .iter()
+        .enumerate()
+        .map(|(index, &[r, g, b])| {
+            let path = dir.join(format!("{index}.png"));
+            image::RgbaImage::from_fn(16, 12, |x, _| {
+                image::Rgba([r, g, b, if x < 8 { 0 } else { 255 }])
+            })
+            .save(&path)
+            .unwrap();
+            path
+        })
+        .collect();
+    let path = dir.join("alpha.avif");
+    let status = Command::new(avifenc)
+        .args(["-q", "90", "--fps", "5"])
+        .args(&frames)
+        .arg(&path)
+        .output()
+        .unwrap()
+        .status;
+    assert!(status.success(), "avifenc failed");
+    Some(path)
+}
+
+/// The alpha plane of an animated AVIF stays in the first frame and in the loop frames.
+#[test]
+#[ignore = "starts the real ffmpeg, ffprobe and avifenc from PATH"]
+fn real_avif_keeps_its_alpha() {
+    let Some((ffmpeg, decoder)) = real_programs() else {
+        return;
+    };
+    let dir = test_dir();
+    let Some(avif) = alpha_avif(dir.path()) else {
+        return;
+    };
+    let info = decoder.probe(&avif).unwrap();
+    assert_eq!((info.stream, info.alpha_stream), (2, Some(3)), "{info:?}");
+    let frame = decode_first_frame(&decoder, &ffmpeg, &avif, (16, 12), &[], WAIT).unwrap();
+    assert_eq!(frame.dimensions(), (16, 12));
+    assert_eq!(frame.get_pixel(0, 6).0[3], 0, "transparent");
+    assert_eq!(frame.get_pixel(15, 6).0[3], 255, "opaque");
+    let sampling = crate::pictures::motion::decoder::LoopSampling::Fps { fps: 5.0, count: 3 };
+    let args = crate::pictures::motion::decoder::loop_args(
+        &avif,
+        &info,
+        (16, 12),
+        None,
+        Pipeline::Software,
+        sampling,
+    );
+    let output = Command::new(&ffmpeg).args(&args).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let (frames, _) = output.stdout.as_chunks::<{ 16 * 12 * 4 }>();
+    assert_eq!(frames.len(), 3);
+    for pixels in frames {
+        let row = 6 * 16 * 4;
+        assert_eq!(pixels[row + 3], 0, "transparent");
+        assert_eq!(pixels[row + 15 * 4 + 3], 255, "opaque");
+    }
 }
 
 /// A VP8 clip is no `VideoToolbox` stream. The first start pays the failed GPU run, the second

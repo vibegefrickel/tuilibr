@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// The raw pixel format of the frames, and its bytes per pixel.
 ///
-/// An animation keeps the alpha channel for its transparent pixels. A video has none, and RGB
+/// An animation keeps the alpha channel for its transparent pixels, also from a separate alpha
+/// stream (`VideoInfo::alpha_stream`). A video has none, and RGB
 /// saves a quarter of the bytes in the pipe and in each temp file.
 pub fn pixel_format(info: &VideoInfo) -> (&'static str, usize) {
     if info.is_animation() {
@@ -90,19 +91,27 @@ fn build(
         ]);
     }
     args.extend([OsString::from("-i"), video.as_os_str().to_owned()]);
-    // The probe read the size of this stream. ffmpeg must not pick another one.
-    let stream = format!("0:{}", info.stream);
-    args.extend(["-map", &stream].map(OsString::from));
-    if info.rate != Rate::Constant {
-        let rate = format!("{:.4}", info.fps);
-        args.extend(["-fps_mode", "cfr", "-r", &rate].map(OsString::from));
-    }
     let graph = filter_graph(info, frame, cube, pipeline);
     let graph = match extras.sample_fps {
         Some(fps) => format!("fps=fps={fps:.6},{graph}"),
         None => graph,
     };
-    args.extend(["-an", "-sn", "-vf", &graph].map(OsString::from));
+    // The probe read the size of this stream. ffmpeg must not pick another one.
+    let stream = format!("0:{}", info.stream);
+    if let Some(alpha) = info.alpha_stream {
+        let merged = format!("[{stream}][0:{alpha}]alphamerge,{graph}[out]");
+        args.extend(["-filter_complex", &merged, "-map", "[out]"].map(OsString::from));
+    } else {
+        args.extend(["-map", &stream].map(OsString::from));
+    }
+    if info.rate != Rate::Constant {
+        let rate = format!("{:.4}", info.fps);
+        args.extend(["-fps_mode", "cfr", "-r", &rate].map(OsString::from));
+    }
+    args.extend(["-an", "-sn"].map(OsString::from));
+    if info.alpha_stream.is_none() {
+        args.extend(["-vf", &graph].map(OsString::from));
+    }
     args.extend(["-f", "rawvideo", "-pix_fmt", extras.pixels].map(OsString::from));
     if extras.passthrough {
         args.extend(["-fps_mode", "passthrough"].map(OsString::from));

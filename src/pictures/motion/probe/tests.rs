@@ -2,8 +2,8 @@ use super::{Chroma, ProbeCache, Rate, Samples, frame_peak_args, packet_limit, pr
 use crate::pictures::decode::hdr::Peak;
 use crate::pictures::motion::tone_map::{Hdr, Primaries};
 use crate::pictures::test_support::fixture;
-use crate::pictures::test_support::video::real_ffprobe;
-use crate::programs::output_within;
+use crate::pictures::test_support::video::{real_ffmpeg, real_ffprobe};
+use crate::programs::{find_on_path, output_within};
 use std::cell::Cell;
 use std::path::Path;
 use std::process::Command;
@@ -52,8 +52,9 @@ fn frame_probe_reads_one_frame() {
 fn avif_reads_packets_for_two_streams() {
     assert_eq!(packet_limit(Path::new("clip.mov")), None);
     assert_eq!(packet_limit(Path::new("still.jpg")), None);
-    for name in ["a.gif", "b.webp", "c.png", "d.APNG"] {
-        assert_eq!(packet_limit(Path::new(name)), Some(17), "{name}");
+    assert_eq!(packet_limit(Path::new("a.gif")), Some(17));
+    for name in ["b.webp", "c.png", "d.APNG"] {
+        assert_eq!(packet_limit(Path::new(name)), Some(4096), "{name}");
     }
     assert_eq!(packet_limit(Path::new("e.avif")), Some(34));
     assert_eq!(packet_limit(Path::new("f.AVIF")), Some(34));
@@ -197,10 +198,7 @@ fn panicked_probe_frees_path() {
 #[test]
 #[ignore = "starts the real ffmpeg or ffprobe from PATH"]
 fn real_clips_detect_variable_rate() {
-    let (Some(program), Some(ffprobe)) = (
-        crate::pictures::test_support::video::real_ffmpeg(),
-        real_ffprobe(),
-    ) else {
+    let (Some(program), Some(ffprobe)) = (real_ffmpeg(), real_ffprobe()) else {
         return;
     };
     let dir = tempfile::tempdir().unwrap();
@@ -255,6 +253,47 @@ fn real_animation_timing() {
     assert!(avis.is_animation(), "{avis:?}");
     assert_eq!((avis.fps, avis.stream), (5.0, 1));
     assert!((avis.duration - 0.6).abs() < 1e-9, "{avis:?}");
+}
+
+/// A WebP and an APNG of 300 frames at 10 fps tell no container length. The walk sums all the
+/// packets, not only the first 16. ffmpeg writes no WebP here, so `magick` converts a GIF.
+#[test]
+#[ignore = "starts the real ffmpeg, ffprobe and magick from PATH"]
+fn real_long_animation_length() {
+    let (Some(ffmpeg), Some(ffprobe)) = (real_ffmpeg(), real_ffprobe()) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut files = Vec::new();
+    for name in ["long.apng", "long.gif"] {
+        let path = dir.path().join(name);
+        let status = Command::new(&ffmpeg)
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi"])
+            .args(["-i", "testsrc=size=32x24:rate=10", "-frames:v", "300"])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "{name}");
+        files.push(path);
+    }
+    let webp = dir.path().join("long.webp");
+    if let Some(magick) = find_on_path("magick", std::env::var_os("PATH").as_deref()) {
+        let status = Command::new(magick)
+            .arg(&files[1])
+            .arg(&webp)
+            .status()
+            .unwrap();
+        assert!(status.success(), "magick");
+        files[1] = webp;
+    } else {
+        eprintln!("note: the WebP case skipped, because magick is not on PATH");
+        files.pop();
+    }
+    for path in files {
+        let info = probe(&ffprobe, &path).unwrap();
+        assert_eq!(info.fps, 10.0, "{path:?}: {info:?}");
+        assert!((info.duration - 30.0).abs() < 1e-6, "{path:?}: {info:?}");
+    }
 }
 
 /// The HDR10 fixtures: the peak comes from the container, or from the SEI of the first frame.

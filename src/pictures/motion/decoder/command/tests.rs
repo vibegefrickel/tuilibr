@@ -1,6 +1,9 @@
 //! Tests of the ffmpeg command lines and the filter graphs.
 
-use super::{Pipeline, Rate, VideoInfo, args, cube_for, download_format, first_frame_args};
+use super::{
+    LoopSampling, Pipeline, Rate, VideoInfo, args, cube_for, download_format, first_frame_args,
+    loop_args,
+};
 use crate::pictures::decode::color::ColorTarget;
 use crate::pictures::motion::probe::{Chroma, Samples};
 use crate::pictures::motion::tone_map::{Hdr, Primaries};
@@ -39,6 +42,7 @@ fn info(rotation: u16, hdr: Option<Hdr>, depth: u8) -> VideoInfo {
         hardware: true,
         rate: Rate::Constant,
         stream: 0,
+        alpha_stream: None,
     }
 }
 
@@ -84,6 +88,52 @@ fn animation_maps_stream_in_software() {
             "pipe:1",
         ]
     );
+}
+
+#[test]
+fn alpha_stream_merges_into_the_colour() {
+    let mut info = info(0, None, 8);
+    info.rate = Rate::Animation;
+    info.stream = 2;
+    info.alpha_stream = Some(3);
+    info.fps = 5.0;
+    let video = Path::new("/v/alpha.avif");
+    let sampling = LoopSampling::Fps { fps: 5.0, count: 3 };
+    let looped = strings(&loop_args(
+        video,
+        &info,
+        (64, 36),
+        None,
+        Pipeline::Software,
+        sampling,
+    ));
+    let start = looped
+        .iter()
+        .position(|arg| arg == "-filter_complex")
+        .unwrap();
+    assert_eq!(
+        looped[start..start + 4],
+        [
+            "-filter_complex",
+            "[0:2][0:3]alphamerge,fps=fps=5.000000,scale=w=64:h=36:flags=bilinear[out]",
+            "-map",
+            "[out]",
+        ]
+    );
+    assert!(!looped.iter().any(|arg| arg == "-vf"), "{looped:?}");
+    assert!(looped.ends_with(&["rgba", "-frames:v", "3", "pipe:1"].map(String::from)));
+    let first = strings(&first_frame_args(
+        video,
+        &info,
+        (64, 36),
+        None,
+        Pipeline::Software,
+    ));
+    assert!(
+        first.contains(&"[0:2][0:3]alphamerge,scale=w=64:h=36:flags=bilinear[out]".to_owned()),
+        "{first:?}"
+    );
+    assert!(first.ends_with(&["rgba", "-frames:v", "1", "pipe:1"].map(String::from)));
 }
 
 #[test]

@@ -8,6 +8,7 @@
 mod parse;
 
 use super::tone_map::{Hdr, Primaries};
+use crate::pictures::decode::extensions::has_extension;
 use crate::pictures::jobs::disk_cache::FileStamp;
 use crate::programs::output_within;
 use lru::LruCache;
@@ -51,6 +52,9 @@ pub struct VideoInfo {
     /// The stream that ffmpeg maps. An AVIS file holds its still item first and its sequence
     /// second.
     pub stream: usize,
+    /// The gray alpha stream of an AVIS sequence with transparency, `None` for another file.
+    /// ffmpeg merges it into `stream` with `alphamerge`.
+    pub alpha_stream: Option<usize>,
 }
 
 /// The sample layout of a stream, from its pixel format.
@@ -119,6 +123,13 @@ const PACKET_LIMIT: usize = TIMING_PACKETS + 1;
 /// still item with its sequence.
 const AVIS_PACKET_LIMIT: usize = 2 * PACKET_LIMIT;
 
+/// ffprobe tells no length for a WebP or an APNG file, so the walk sums all its packets. A walk
+/// of 600 frames in 12 MB takes 20 to 30 ms.
+const FULL_WALK_PACKET_LIMIT: usize = 4096;
+
+/// The animation extensions without a container length.
+const FULL_WALK_EXTENSIONS: &[&str] = &["webp", "png", "apng"];
+
 /// A file on a stalled volume must not hold the UI thread or a thumbnail slot for longer.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -134,11 +145,10 @@ fn packet_limit(path: &Path) -> Option<usize> {
     if !super::animation::has_animation_extension(path) {
         return None;
     }
-    let avif = path
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("avif"));
-    Some(if avif {
+    Some(if has_extension(path, &["avif"]) {
         AVIS_PACKET_LIMIT
+    } else if has_extension(path, FULL_WALK_EXTENSIONS) {
+        FULL_WALK_PACKET_LIMIT
     } else {
         PACKET_LIMIT
     })

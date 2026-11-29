@@ -175,8 +175,11 @@ impl Decoder for FakeDecoder {
         if self.fail_start.get() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
-        let (frame_tx, frame_rx) = mpsc::sync_channel(64);
-        if let Some(frames) = self.runs.borrow_mut().pop_front() {
+        let queued = self.runs.borrow_mut().pop_front();
+        // The queued run fills the channel before the caller reads, so the channel holds it all.
+        let capacity = queued.as_ref().map_or(0, Vec::len).max(64);
+        let (frame_tx, frame_rx) = mpsc::sync_channel(capacity);
+        if let Some(frames) = queued {
             for frame in frames {
                 frame_tx.send(frame).map_err(io::Error::other)?;
             }
@@ -225,6 +228,7 @@ pub const fn info_of(width: u32, height: u32, fps: f64) -> VideoInfo {
         hardware: true,
         rate: Rate::Constant,
         stream: 0,
+        alpha_stream: None,
     }
 }
 
