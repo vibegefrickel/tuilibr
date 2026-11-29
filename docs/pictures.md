@@ -171,8 +171,13 @@ An app passes these inputs:
   `motion::Tools`. The module does no PATH lookup. If one program is missing, the app passes no
   `Tools`, and the cell keeps its still.
 - **The cache folder.** The loop files and the cubes go below the cache root of the app. The
-  module has no default folder. The key of a loop file holds `<app>-loop-v1`. An HDR cube name
+  module has no default folder. The key of a loop file holds `<app>-loop-v2`. An HDR cube name
   holds the stream primaries. An untagged HDR stream counts as BT.2020, as an HDR still.
+- **The length of an animation.** The probe reads the rate from the first 16 packets. WebP, PNG
+  and APNG have no container length, so the probe walks up to 4096 packets and sums them. A file
+  with more frames keeps the length 0, and the loop uses the rate of the file.
+- **Transparent AVIS.** The alpha is a separate gray stream, and `VideoInfo::alpha_stream` names
+  it. The player, the first frame and the loop merge it with `alphamerge` and write RGBA.
 - **The cell box and the colour target.** The box is the size of the grid picture in pixels
   (`thumb_target_px`). The colour target comes from `decode::color::target`.
 - **The cancel flag.** A job polls its `&AtomicBool` every 20 ms. The module starts no thread
