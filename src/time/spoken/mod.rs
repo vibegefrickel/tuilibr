@@ -189,8 +189,8 @@ fn calendar_date(
 }
 
 /// Reads the time phrase at the start of `words`: an optional anchor, the clock word, an
-/// optional `Uhr` and an optional `am` or `pm`. `bare` lets a bare hour be a time. A spoken
-/// `am` counts only at the end of the line, so that `3 am Bahnhof` stays German.
+/// optional `Uhr` and an optional `am` or `pm`. `bare` lets a bare hour be a time. A separate
+/// `am` or `pm` counts only at the end of the line, so that `3 am Bahnhof` stays German.
 fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize)>, String> {
     let (mut anchor, mut taken) = anchor_lead(words);
     let mut lead = taken > 0;
@@ -213,7 +213,7 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
     let spoken = words
         .get(taken)
         .and_then(|word| Meridiem::parse(word))
-        .filter(|meridiem| *meridiem == Meridiem::Pm || taken + 1 == words.len())
+        .filter(|_| taken + 1 == words.len())
         .filter(|_| !hour_word && attached.is_none() && (1..=12).contains(&hours));
     taken += usize::from(spoken.is_some());
     let hours = match attached.or(spoken) {

@@ -111,7 +111,8 @@ fn reads_each_time_shape() {
         ("Bern at 11", Some(at(11, 0))),
         ("Bern 11am", Some(at(11, 0))),
         ("Bern 12am", Some(at(0, 0))),
-        ("1 pm Bern", Some(at(13, 0))),
+        ("1 pm", Some(at(13, 0))),
+        ("1 pm Bern", Some(at(1, 0))),
         ("Bern tomorrow 1 pm", Some(at(13, 0))),
         ("Bern 0:15", Some(at(0, 15))),
     ];
