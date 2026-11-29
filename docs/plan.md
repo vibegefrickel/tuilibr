@@ -3,21 +3,21 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: 40cc68b
-- Done: the lean audit pass (frame `bb82657`, kitty `08a179c`, colour `346a0b6`, decode
-  `2a3d452`), the removal of 8 unused icons and one CICP table (`fb0eaa9`).
-- Done: the third audit, 11 fixes: `14ad223`, `29c686a`, `0f9ec79` (cube version 5 holds the
-  stream primaries). `35df99c` narrowed two feature gates that broke phewr.
-- Done: the fourth audit, 14 fixes: the multi-scan JPEG and HEIF thumbnail caps, the sips wait
-  and the ICC size `3bf7ae3`; the AVIS alpha stream and the Lottie delay `b9d1f98`; dangling
-  symlinks, file modes, held Kitty losses and the place_over delete `1b78f09`. phewr calls
-  `decode::dimensions` first for its status row (uncommitted in phewr).
-- Done (uncommitted): `just lint` builds each decoder feature and `test-support` alone.
+- Commit: a5bad41
+- Done: five audits on 2026-11-28 and 2026-11-29. Each finding is fixed and merged through a
+  herdr worker with an auto pre-review, apart from lean 11 and lean 20 (maintainer decisions).
+- Done: the fifth audit, 13 fixes and one follow-up: JPEG coefficients at the sampled size and
+  PNG chunk lengths `a99b9a1`; link target folders, mode bits, panic hook and the calendar
+  "yesterday" with `age_in` `24ec208`; long WebP and APNG lengths, the AVIS alpha merge and loop
+  key v2 `8d4405f` with the timeout fallback `2251a62`; the age-only prune, cache key v24 from
+  explicit bytes and `next_held_release` `ef1c63a`.
 - Open (agent): none.
-- Open (user): commit the app changes of today in youtr, glisr and phewr.
+- Open (user): commit the app changes. schnattr takes the "yesterday" text and `age_in` through
+  its worker `tuilibr-age`. glisr and youtr can wake at `next_held_release` (optional; glisr asks
+  you first). Run `just check` in youtr: its session is gone.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (817, 247 and 692 tests). All five apps pass `just check`
-  against `88b5591`. Real-file tests of the new caps passed. No worker.
+- Health: 2026-11-29: `just check` green (825, 249 and 699 tests). glisr passes against
+  `ef1c63a`. phewr and agendr checks are asked for. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
