@@ -117,7 +117,10 @@ These rules make the output fast and keep every picture on screen:
    its placeholder text until it arrives.
 4. **Placements.** One placement id per place. Only a new or a moved placement goes out. A
    placement that leaves the screen gets its delete. A z index below the cell grounds puts a
-   picture under the cells.
+   picture under the cells. A place with a crop (`place_crop`) shows a rectangle of the picture
+   (`x=`, `y=`, `w=`, `h=`): the transfer goes out as `a=t`, the placement as `a=p`, and a new
+   crop sends only the `a=p`. The crop is in the pixels of the stored picture. The test matrix
+   does not cover the crop in herdr yet.
 5. **Terminal store.** The layer counts 4 bytes per pixel and stays under a budget of 128 MB. Above
    it, the oldest pictures off screen get `a=d,d=I`. A clear, a focus gain or a lost picture keeps its id
    for a later delete (`maybe_stored`).

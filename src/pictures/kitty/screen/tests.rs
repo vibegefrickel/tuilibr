@@ -4,7 +4,7 @@
 
 use super::{LOSS_WINDOW, MAX_LOSSES, Placements, Screen, Update};
 use crate::pictures::kitty::answers::{Answer, AnswerReader};
-use crate::pictures::kitty::protocol::temp_file_paths;
+use crate::pictures::kitty::protocol::{Crop, temp_file_paths};
 use crate::pictures::kitty::{KittyBackend, Pixels, Transfer};
 use ratatui::layout::Rect;
 use std::io::Write;
@@ -928,4 +928,40 @@ fn a_retired_form_after_a_clear_still_gets_its_delete() {
     frame.place_over(20, 10, cells);
     let bytes = flush(&mut screen, &mut frame, &[], |_| Some(picture(&RGB, false)));
     assert!(bytes.contains("a=d,d=I,i=10"), "{bytes:?}");
+}
+
+#[test]
+fn a_crop_stores_the_pixels_once_and_a_new_crop_only_moves_the_placement() {
+    let mut screen = Screen::default();
+    let cells = Rect::new(0, 1, 6, 3);
+    let crop = |y| Crop {
+        x: 0,
+        y,
+        width: 2,
+        height: 1,
+    };
+    let crop_frame = |screen: &mut Screen, y| {
+        let mut frame = Placements::default();
+        frame.place_crop(7, cells, crop(y));
+        flush(screen, &mut frame, &[], |_| Some(picture(&RGB, false)))
+    };
+    let place = |y| format!("\x1b_Ga=p,q=2,C=1,i=7,p=1,c=6,r=3,x=0,y={y},w=2,h=1\x1b\\");
+    assert_eq!(
+        crop_frame(&mut screen, 0),
+        format!(
+            "{BEGIN}\x1b[2;1H\x1b_Ga=t,q=2,C=1,f=24,s=2,v=2,i=7,p=1,c=6,r=3,m=0;AQIDBAUGBwgJCgsM\x1b\\{}{END}",
+            place(0)
+        ),
+        "the transfer stores the pixels, and the placement carries the crop"
+    );
+    assert_eq!(
+        crop_frame(&mut screen, 0),
+        "",
+        "the same crop writes nothing"
+    );
+    assert_eq!(
+        crop_frame(&mut screen, 1),
+        format!("{BEGIN}\x1b[2;1H{}{END}", place(1)),
+        "a new crop sends no pixels and keeps the placement id"
+    );
 }

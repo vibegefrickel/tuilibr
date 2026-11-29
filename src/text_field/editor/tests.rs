@@ -69,7 +69,7 @@ fn the_editor_gets_the_text_in_an_owner_only_file_that_the_edit_erases_after() {
 }
 
 #[test]
-fn edit_text_with_reports_a_non_zero_exit_and_erases_the_file() {
+fn edit_text_with_reports_a_non_zero_exit_and_erases_the_unchanged_file() {
     let directory = tempfile::tempdir().unwrap();
     let record = directory.path().join("record");
     let script = format!(
@@ -84,6 +84,24 @@ fn edit_text_with_reports_a_non_zero_exit_and_erases_the_file() {
     assert_eq!(status.code(), Some(3));
     let file_path = fs::read_to_string(&record).unwrap();
     assert!(!Path::new(&file_path).exists());
+}
+
+#[test]
+fn edit_text_with_keeps_a_changed_file_after_a_non_zero_exit() {
+    let directory = tempfile::tempdir().unwrap();
+    let command = fake_editor(directory.path(), "printf 'new draft' > \"$1\"\nexit 1\n");
+    let result = edit_text_with(&command, "text", true);
+    let Err(EditorError::Kept(status, path)) = &result else {
+        panic!("expected a kept file, got {result:?}");
+    };
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(fs::read_to_string(path).unwrap(), "new draft");
+    let message = result.as_ref().unwrap_err().to_string();
+    assert!(
+        message.ends_with(&format!("1: your text is in {}", path.display())),
+        "{message}"
+    );
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

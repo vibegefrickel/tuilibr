@@ -422,7 +422,7 @@ mod tests {
             .unwrap();
         protocol::delete_all_to(&mut out).unwrap();
         protocol::clear_placements_to(&mut out).unwrap();
-        protocol::place_as_to(&mut out, 9, 1, (2, 1), false, false).unwrap();
+        protocol::place_as_to(&mut out, (9, 1), (2, 1), None, false, false).unwrap();
 
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains(",i=7,"));

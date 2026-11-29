@@ -2,9 +2,16 @@
 
 use std::time::{Duration, SystemTime};
 
-use jiff::{SignedDuration, Timestamp, ZonedDateTime, civil::date, tz::TimeZone};
+use jiff::{
+    SignedDuration, Timestamp, ZonedDateTime,
+    civil::{self, date},
+    tz::TimeZone,
+};
 
-use super::{AgeStyle, LengthStyle, MinuteClock, age_in, bar_date, bar_time, clock, media_length};
+use super::{
+    AgeStyle, ClockWord, LengthStyle, Meridiem, MinuteClock, age_in, bar_date, bar_time, clock,
+    media_length,
+};
 
 use crate::frame::until_next_minute;
 
@@ -175,4 +182,43 @@ fn the_clock_waits_as_the_frame_does() {
         MinuteClock::drawn_at(drawn() + until_next_minute(drawn()) - Duration::from_secs(1)),
         "two draws in one minute wait for the same minute"
     );
+}
+
+#[test]
+fn a_clock_word_reads_each_shape_and_keeps_out_of_range_values() {
+    let word = |hour, minute, meridiem| {
+        Some(ClockWord {
+            hour,
+            minute,
+            meridiem,
+        })
+    };
+    assert_eq!(ClockWord::parse("9"), word(9, 0, None));
+    assert_eq!(ClockWord::parse("09:30"), word(9, 30, None));
+    assert_eq!(ClockWord::parse("1:30pm"), word(1, 30, Some(Meridiem::Pm)));
+    assert_eq!(ClockWord::parse("12AM"), word(12, 0, Some(Meridiem::Am)));
+    assert_eq!(ClockWord::parse("24:00"), word(24, 0, None));
+    for text in ["Raum", "123", "9:3", "9:300", "am", ":30", ""] {
+        assert_eq!(ClockWord::parse(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_clock_word_gives_its_time_with_the_attached_or_the_spoken_meridiem() {
+    let time = |text: &str, spoken| ClockWord::parse(text).and_then(|word| word.time(spoken));
+    assert_eq!(time("9:30", None), Some(civil::time(9, 30, 0, 0)));
+    assert_eq!(time("1pm", None), Some(civil::time(13, 0, 0, 0)));
+    assert_eq!(time("12am", None), Some(civil::time(0, 0, 0, 0)));
+    assert_eq!(
+        time("1", Meridiem::parse("PM")),
+        Some(civil::time(13, 0, 0, 0))
+    );
+    assert_eq!(
+        time("1am", Some(Meridiem::Pm)),
+        Some(civil::time(1, 0, 0, 0))
+    );
+    for text in ["25:00", "24:00", "9:60", "13pm", "0am"] {
+        assert_eq!(time(text, None), None, "{text}");
+    }
+    assert_eq!(Meridiem::parse("p.m."), None);
 }

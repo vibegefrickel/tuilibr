@@ -8,9 +8,10 @@ mod words;
 use jiff::civil::{Date, Time};
 
 use words::{
-    Meridiem, WEEKDAYS, anchor_lead, clock_shape, clock_time, digits, month_number, relative_days,
-    same_word, short_number, weekday_phrase,
+    WEEKDAYS, anchor_lead, month_number, relative_days, same_word, short_number, weekday_phrase,
 };
+
+use super::clock_word::{ClockWord, Meridiem, digits};
 
 /// How the time binds the trip: at the time, around the time or not later than the time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -199,13 +200,13 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
     if !lead && let Some(after) = clock.strip_prefix('~') {
         (anchor, lead, clock) = (Anchor::Around, true, after);
     }
-    let Some((hours, minutes, attached)) = clock_shape(clock) else {
+    let Some(word) = ClockWord::parse(clock) else {
         return Ok(None);
     };
     taken += 1;
     let hour_word = words.get(taken).is_some_and(|word| same_word(word, "uhr"));
     taken += usize::from(hour_word);
-    let marked = clock.contains(':') || hour_word || attached.is_some();
+    let marked = clock.contains(':') || hour_word || word.meridiem.is_some();
     if !(lead || bare || marked) {
         return Ok(None);
     }
@@ -213,14 +214,9 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
         .get(taken)
         .and_then(|word| Meridiem::parse(word))
         .filter(|_| taken + 1 == words.len())
-        .filter(|_| !hour_word && attached.is_none() && (1..=12).contains(&hours));
+        .filter(|_| !hour_word && word.meridiem.is_none() && (1..=12).contains(&word.hour));
     taken += usize::from(spoken.is_some());
-    let hours = match attached.or(spoken) {
-        Some(meridiem) => meridiem.twenty_four_hours(hours),
-        None => Some(hours),
-    };
-    hours
-        .and_then(|hours| clock_time(hours, minutes))
+    word.time(spoken)
         .map(|time| Some((time, anchor, taken)))
         .ok_or_else(|| format!("“{clock}” is not a valid time"))
 }

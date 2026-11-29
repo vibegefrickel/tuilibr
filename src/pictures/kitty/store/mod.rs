@@ -20,6 +20,7 @@ use ratatui::layout::Rect;
 use super::KittyBackend;
 use super::Pixels;
 use super::answers::Answer;
+use super::protocol::Crop;
 use super::screen::{Placements, Screen};
 use crate::pictures::shape::copies::Bitmap;
 
@@ -239,6 +240,19 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         if let Some(ready) = self.ready.peek_mut(key) {
             ready.placed = self.frame_number;
             self.frame.place(ready.id, cells);
+        }
+    }
+
+    /// Puts the part `crop` of the picture of `key` on these cells. A scroll changes the crop
+    /// and sends no new pixels.
+    pub fn place_crop<Q>(&mut self, key: &Q, cells: Rect, crop: Crop)
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        if let Some(ready) = self.ready.peek_mut(key) {
+            ready.placed = self.frame_number;
+            self.frame.place_crop(ready.id, cells, crop);
         }
     }
 

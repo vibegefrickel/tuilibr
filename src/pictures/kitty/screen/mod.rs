@@ -6,7 +6,9 @@
 //!
 //! Each picture goes to the terminal one time, under its id, and each place gets a direct
 //! placement on its cells (`c=` and `r=`) with its own placement id (`p=`). The engine uses no
-//! Unicode placeholders and no pixel offsets.
+//! Unicode placeholders and no pixel offsets. A place with a crop ([`Placements::place_crop`])
+//! shows a rectangle of the picture (`x=`, `y=`, `w=`, `h=`). Its transfer goes out as `a=t`
+//! and its placement as `a=p`, so a new crop moves the placement and sends no pixels.
 //!
 //! The terminal keeps each sent picture until a delete. Above the budget of the store, the
 //! engine deletes the oldest pictures that the frame does not show. After a clear, a resize or a
@@ -18,7 +20,7 @@
 //! picture again.
 
 use super::answers::Answer;
-use super::protocol;
+use super::protocol::{self, Crop};
 use super::terminal_images::{TERMINAL_IMAGE_BUDGET, TerminalImages};
 use super::{DisplayOptions, EMIT_PASS_BYTES, KittyBackend, Pixels};
 use ratatui::layout::Rect;
@@ -55,6 +57,8 @@ struct Place {
     id: u32,
     cells: Rect,
     layer: Layer,
+    /// The part of the picture that shows, or the whole picture.
+    crop: Option<Crop>,
     /// An older form of the picture (a preview). It keeps the place while `id` waits for its
     /// pass, and it goes when `id` shows.
     earlier: Option<u32>,
@@ -76,14 +80,20 @@ impl Placements {
     /// Puts the picture `id` on `cells` in this frame. A second call for the same picture adds a
     /// second place.
     pub fn place(&mut self, id: u32, cells: Rect) {
-        self.push(id, cells, Layer::AboveText, None);
+        self.push(id, cells, Layer::AboveText, None, None);
+    }
+
+    /// Puts the part `crop` of the picture `id` on `cells`. A new crop of the same picture moves
+    /// its placement and sends no new pixels, so a scroll of a large picture stays cheap.
+    pub fn place_crop(&mut self, id: u32, cells: Rect, crop: Crop) {
+        self.push(id, cells, Layer::AboveText, Some(crop), None);
     }
 
     /// Puts the picture `id` on `cells`, in place of its older form `earlier`. While `id` waits
     /// for its pass, `earlier` keeps its placement, or takes `cells` without one, when the
     /// terminal stores it. When `id` shows, the terminal deletes `earlier`.
     pub fn place_over(&mut self, id: u32, earlier: u32, cells: Rect) {
-        self.push(id, cells, Layer::AboveText, Some(earlier));
+        self.push(id, cells, Layer::AboveText, None, Some(earlier));
     }
 
     /// Keeps the stored picture `id` in the terminal without a place, for a later frame. Its age
@@ -101,12 +111,20 @@ impl Placements {
             .collect()
     }
 
-    fn push(&mut self, id: u32, cells: Rect, layer: Layer, earlier: Option<u32>) {
+    fn push(
+        &mut self,
+        id: u32,
+        cells: Rect,
+        layer: Layer,
+        crop: Option<Crop>,
+        earlier: Option<u32>,
+    ) {
         if !self.hidden && !cells.is_empty() {
             self.places.push(Place {
                 id,
                 cells,
                 layer,
+                crop,
                 earlier,
             });
         }
@@ -116,7 +134,7 @@ impl Placements {
 impl Placements {
     /// Puts the picture `id` on `cells` under the text of the cells, as a ground for text.
     pub fn place_under(&mut self, id: u32, cells: Rect) {
-        self.push(id, cells, Layer::UnderCells, None);
+        self.push(id, cells, Layer::UnderCells, None, None);
     }
 
     /// An overlay covers the screen: this frame shows no picture. The terminal draws a picture
@@ -219,6 +237,7 @@ impl<W: Write + ?Sized> Write for Update<'_, W> {
 struct Shown {
     cells: Rect,
     layer: Layer,
+    crop: Option<Crop>,
 }
 
 /// One place of a flush: the picture that shows there, its placement id and its write.
@@ -429,6 +448,7 @@ impl Screen {
             let shown = Shown {
                 cells: place.cells,
                 layer: place.layer,
+                crop: place.crop,
             };
             let step = |id, send| Step {
                 id,
@@ -563,17 +583,20 @@ impl Screen {
                     placement: Some(placement),
                     cell_box: Some((cells.width, cells.height)),
                     below_backgrounds,
+                    // A crop needs its own `a=p`, so the transfer only stores the pixels.
+                    transmit_only: shown.crop.is_some(),
                     ..DisplayOptions::default()
                 },
             )?;
             update.add_pixel_bytes(data.data.len());
             self.record(id, stored_size(data));
-        } else if write {
+        }
+        if write && (send.is_none() || shown.crop.is_some()) {
             protocol::place_as_to(
                 update,
-                id,
-                placement,
+                (id, placement),
                 (cells.width, cells.height),
+                shown.crop,
                 below_backgrounds,
                 self.self_check,
             )?;

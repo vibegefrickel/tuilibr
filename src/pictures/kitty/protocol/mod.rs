@@ -319,7 +319,22 @@ pub fn delete_placement_to<W: Write + ?Sized>(
     apc(out, format_args!("a=d,d=i,i={id},p={placement},q=2"), b"")
 }
 
-/// Place a stored image at the cursor as the placement `placement`, scaled to `cell_box`.
+/// A rectangle of the source picture in pixels (`x=`, `y=`, `w=`, `h=`). A placement with a
+/// crop shows only this part, so a scroll moves the crop and sends no new pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Crop {
+    /// The left edge in pixels.
+    pub x: u32,
+    /// The top edge in pixels.
+    pub y: u32,
+    /// The width in pixels.
+    pub width: u32,
+    /// The height in pixels.
+    pub height: u32,
+}
+
+/// Place the stored image `ids.0` at the cursor as its placement `ids.1`, scaled to `cell_box`.
+/// With `crop`, only that rectangle of the image shows, scaled to the box.
 ///
 /// A second place with the same ids moves the placement. `C=1` keeps the text cursor fixed.
 /// `below_backgrounds` puts the picture under the cell backgrounds ([`BELOW_BACKGROUNDS`]). With
@@ -327,12 +342,18 @@ pub fn delete_placement_to<W: Write + ?Sized>(
 /// not hold. Else it answers nothing (`q=2`).
 pub fn place_as_to<W: Write + ?Sized>(
     out: &mut W,
-    id: u32,
-    placement: u32,
+    (id, placement): (u32, u32),
     cell_box: (u16, u16),
+    crop: Option<Crop>,
     below_backgrounds: bool,
     errors: bool,
 ) -> io::Result<()> {
+    let crop = crop.map_or_default(|crop| {
+        format!(
+            ",x={},y={},w={},h={}",
+            crop.x, crop.y, crop.width, crop.height
+        )
+    });
     let layer = if below_backgrounds {
         format!(",z={BELOW_BACKGROUNDS}")
     } else {
@@ -342,7 +363,7 @@ pub fn place_as_to<W: Write + ?Sized>(
     apc(
         out,
         format_args!(
-            "a=p,q={quiet},C=1,i={id},p={placement}{}{layer}",
+            "a=p,q={quiet},C=1,i={id},p={placement}{}{crop}{layer}",
             cell_box_keys(Some(cell_box))
         ),
         b"",

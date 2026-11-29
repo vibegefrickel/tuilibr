@@ -6,7 +6,9 @@
 //! `edit_text` does not touch the terminal. The editor needs the terminal for itself, so the
 //! caller runs three steps: `terminal::Session::suspend`, then `edit_text`, then
 //! `terminal::Session::resume`. The text goes through a temporary file with mode 0600, because a
-//! note or a draft can hold private data. Each path out of `edit_text` erases that file.
+//! note or a draft can hold private data. Each path out of `edit_text` erases that file,
+//! apart from a failed exit of the editor after a change: then the file keeps the text, and the
+//! error names its path.
 //!
 //! `edit_field` does these steps for one `TextField`: it gives `edit_text` to
 //! `terminal::Session::lend_keeping`, puts the result into the field and makes the error text for
@@ -48,6 +50,9 @@ pub enum EditorError {
     NoEditor,
     /// The editor ended with a failure, so the text stays as it was.
     Failed(ExitStatus),
+    /// The editor ended with a failure after a change of the text. The field keeps its text, and
+    /// the file at the path keeps the changed text for the user.
+    Kept(ExitStatus, PathBuf),
     /// The editor did not start.
     Start(io::Error),
     /// A write or a read of the temporary file failed.
@@ -62,6 +67,11 @@ impl fmt::Display for EditorError {
                 "no editor found: set $VISUAL or $EDITOR, or install nvim"
             ),
             Self::Failed(status) => write!(f, "the editor exited with {status}"),
+            Self::Kept(status, path) => write!(
+                f,
+                "the editor exited with {status}: your text is in {}",
+                path.display()
+            ),
             Self::Start(error) => write!(f, "the editor could not start: {error}"),
             Self::File(error) => write!(f, "the temporary file of the editor failed: {error}"),
         }
@@ -72,7 +82,7 @@ impl std::error::Error for EditorError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Start(error) | Self::File(error) => Some(error),
-            Self::NoEditor | Self::Failed(_) => None,
+            Self::NoEditor | Self::Failed(_) | Self::Kept(..) => None,
         }
     }
 }
@@ -168,7 +178,13 @@ pub(crate) fn edit_text_with(
         .status()
         .map_err(EditorError::Start)?;
     if !status.success() {
-        return Err(EditorError::Failed(status));
+        // A changed text stays in its file, so that a `:cq` in vim does not lose it.
+        let changed = fs::read(&file.path).is_ok_and(|edited| edited != text.as_bytes());
+        return Err(if changed {
+            EditorError::Kept(status, file.keep())
+        } else {
+            EditorError::Failed(status)
+        });
     }
     let edited = fs::read_to_string(&file.path).map_err(EditorError::File)?;
     Ok(finish_text(&edited, multi_line))
@@ -202,7 +218,8 @@ pub(crate) fn finish_text(edited: &str, multi_line: bool) -> String {
         .join(" ")
 }
 
-/// A file only for the owner. Its drop erases it, so that no path out of an edit leaves it.
+/// A file only for the owner. Its drop erases it, so that no path out of an edit leaves it,
+/// apart from `keep`.
 struct TemporaryFile {
     path: PathBuf,
 }
@@ -219,6 +236,11 @@ impl TemporaryFile {
         file.write_all(text.as_bytes())?;
         file.sync_all()?;
         Ok(temporary)
+    }
+
+    /// Gives the path and keeps the file, so that the user can take the text from it.
+    fn keep(mut self) -> PathBuf {
+        std::mem::take(&mut self.path)
     }
 
     /// Creates the file. A name that exists (a leftover of a killed process with the same id)
@@ -253,7 +275,10 @@ impl Drop for TemporaryFile {
         reason = "a drop cannot return an error, and the edit result matters more to the caller"
     )]
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
+        // `keep` leaves an empty path.
+        if !self.path.as_os_str().is_empty() {
+            let _ = fs::remove_file(&self.path);
+        }
     }
 }
 

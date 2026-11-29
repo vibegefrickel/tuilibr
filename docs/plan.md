@@ -3,20 +3,21 @@
 ## Handoff
 
 - Date: 2026-11-29
-- Commit: ce565b5
-- Done: `tuilibr::time::{Anchor, Spoken}` for glisr (`fe8453c`). `Spoken::parse(line, today)` reads
-  the date words, the weekdays, `18.5.`, the month names, the time and the anchor (at, around,
-  by), with the agendr rules. `Spoken::text(today)` writes the line back.
-- Done: a separate `pm` counts only at the end of the line, as in agendr round 3 (`ce565b5`).
-- Done: one `digits` helper for the three digit checks, and a `shortcut:` comment on `text`
-  (uncommitted).
-- Done: glisr-e3 and agendr-70 have the API. agendr does not switch now: the maintainer decides.
-- Open (agent): none.
-- Open (user): commit the `digits` cleanup. Decide if agendr switches to `Spoken`. Decide if youtr
-  gets the `next_held_release` wake too (optional, glisr has it since `ebd5eb1`).
+- Commit: ce565b5 (plus the uncommitted work below)
+- Done: `tuilibr::time::{Anchor, Spoken}` for glisr (`fe8453c`), with the agendr `pm` rule
+  (`ce565b5`).
+- Done (uncommitted): `time::{ClockWord, Meridiem}` for the agendr insert line. `Spoken` uses them.
+- Done (uncommitted): `EditorError::Kept(status, path)`: a non-zero editor exit after a change
+  keeps the file and names its path.
+- Done (uncommitted): `Crop`, `Placements::place_crop` and `PictureStore::place_crop` for the
+  glisr map: `a=t`, then `a=p` with `x=,y=,w=,h=`. A new crop sends no pixels.
+- Done: youtr wakes at `next_held_release` since `7b700f3`.
+- Open (agent): none. glisr-e3 and agendr-70 have the APIs and wait for the commit.
+- Open (user): commit tuilibr now: agendr `b83295f` and `1d2d2fd` use `Spoken` and `ClockWord`
+  from this working tree. Test the crop scroll of the glisr map in herdr and Ghostty.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (832, 256 and 706 tests). agendr passes against
-  `fe8453c` (1381 tests). `just apps-check` not run in this session. No worker.
+- Health: 2026-11-29: `just check` green (836, 259 and 710 tests). No app calls `place_as_to`
+  or matches each `EditorError` variant. `just apps-check` not run. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

@@ -1,10 +1,9 @@
 //! The keyword tables and the clock shape of the spoken parser.
 
-use std::ops::RangeInclusive;
-
-use jiff::civil::{Time, Weekday};
+use jiff::civil::Weekday;
 
 use super::Anchor;
+use crate::time::clock_word::digits;
 
 /// The one-word dates and their distance from today in days.
 const DAYS: [(&str, i64); 7] = [
@@ -118,11 +117,6 @@ pub(super) fn month_number(word: &str) -> Option<i8> {
     i8::try_from(index + 1).ok()
 }
 
-/// Tells if `part` has only ASCII digits and a length in `sizes`, so that a number fits its type.
-pub(super) fn digits(part: &str, sizes: RangeInclusive<usize>) -> bool {
-    sizes.contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_digit())
-}
-
 /// Reads a day of one or two digits with an optional dot, as in `18` or `18.`.
 pub(super) fn short_number(word: &str) -> Option<i8> {
     let number = word.strip_suffix('.').unwrap_or(word);
@@ -135,62 +129,4 @@ pub(super) fn anchor_lead(words: &[&str]) -> (Anchor, usize) {
         .iter()
         .find(|(phrase, _)| starts_with(words, phrase))
         .map_or((Anchor::At, 0), |(phrase, anchor)| (*anchor, phrase.len()))
-}
-
-/// The half of the day after a 12-hour time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Meridiem {
-    /// `am`: the hours before noon.
-    Am,
-    /// `pm`: the hours from noon.
-    Pm,
-}
-
-impl Meridiem {
-    /// Reads `am` or `pm` without case.
-    pub(super) const fn parse(word: &str) -> Option<Self> {
-        if word.eq_ignore_ascii_case("am") {
-            Some(Self::Am)
-        } else if word.eq_ignore_ascii_case("pm") {
-            Some(Self::Pm)
-        } else {
-            None
-        }
-    }
-
-    /// Gives the 24-hour value of a 12-hour time. `12am` is 0 and `12pm` is 12.
-    pub(super) const fn twenty_four_hours(self, hours: u32) -> Option<u32> {
-        if hours == 0 || hours > 12 {
-            return None;
-        }
-        Some(hours % 12 + if matches!(self, Self::Pm) { 12 } else { 0 })
-    }
-}
-
-/// Reads the hours, the minutes and the attached `am` or `pm` of `H`, `HH`, `H:MM` or `HH:MM`.
-/// The values can be out of range.
-pub(super) fn clock_shape(text: &str) -> Option<(u32, u32, Option<Meridiem>)> {
-    let (body, meridiem) = match text
-        .len()
-        .checked_sub(2)
-        .and_then(|at| text.split_at_checked(at))
-    {
-        Some((body, suffix)) if Meridiem::parse(suffix).is_some() => {
-            (body, Meridiem::parse(suffix))
-        }
-        _ => (text, None),
-    };
-    let (hours, minutes) = body.split_once(':').unwrap_or((body, "00"));
-    if !digits(hours, 1..=2) || !digits(minutes, 2..=2) {
-        return None;
-    }
-    Some((hours.parse().ok()?, minutes.parse().ok()?, meridiem))
-}
-
-/// Gives the time of the hours and the minutes, or `None` out of range, so that `25:00` is no
-/// time.
-pub(super) fn clock_time(hours: u32, minutes: u32) -> Option<Time> {
-    let hours = i8::try_from(hours).ok()?;
-    let minutes = i8::try_from(minutes).ok()?;
-    Time::new(hours, minutes, 0, 0).ok()
 }
