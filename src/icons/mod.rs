@@ -97,6 +97,10 @@ icons! {
     Bicycle => "bicycle", '\u{F109C}';
     PersonSimpleHike => "person-simple-hike", '\u{F0D7F}';
     PersonSimpleRun => "person-simple-run", '\u{F046E}';
+    PersonSimpleWalk => "person-simple-walk", '\u{F0583}';
+    Train => "train", '\u{F052C}';
+    Bus => "bus", '\u{F00E7}';
+    Path => "path", '\u{F0D3D}';
     CoatHanger => "coat-hanger", '\u{F02C8}';
     ListChecks => "list-checks", '\u{F0756}';
     User => "user", '\u{F0004}';

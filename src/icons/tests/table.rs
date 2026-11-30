@@ -7,7 +7,7 @@ use ratatui::style::Color;
 use super::super::{Icon, Look, Weight};
 
 /// The Nerd Font code point of each icon, from the table of `docs/icons.md`.
-const CODE_POINTS: [(Icon, u32); 30] = [
+const CODE_POINTS: [(Icon, u32); 34] = [
     (Icon::FlowerTulip, 0xF09F1),
     (Icon::Sun, 0xF0599),
     (Icon::Leaf, 0xF032A),
@@ -20,6 +20,10 @@ const CODE_POINTS: [(Icon, u32); 30] = [
     (Icon::Bicycle, 0xF109C),
     (Icon::PersonSimpleHike, 0xF0D7F),
     (Icon::PersonSimpleRun, 0xF046E),
+    (Icon::PersonSimpleWalk, 0xF0583),
+    (Icon::Train, 0xF052C),
+    (Icon::Bus, 0xF00E7),
+    (Icon::Path, 0xF0D3D),
     (Icon::CoatHanger, 0xF02C8),
     (Icon::ListChecks, 0xF0756),
     (Icon::User, 0xF0004),

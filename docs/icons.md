@@ -76,6 +76,10 @@ without the Kitty graphics protocol. The `md-` glyphs come from `glyphnames.json
 | `Bicycle` | `bicycle` | glisr, bike | fill | `md-bicycle` | U+F109C |
 | `PersonSimpleHike` | `person-simple-hike` | glisr, hike | fill | `md-hiking` | U+F0D7F |
 | `PersonSimpleRun` | `person-simple-run` | glisr, fastpack | fill | `md-run_fast` | U+F046E |
+| `PersonSimpleWalk` | `person-simple-walk` | glisr, transport | fill | `md-walk` | U+F0583 |
+| `Train` | `train` | glisr, transport | fill | `md-train` | U+F052C |
+| `Bus` | `bus` | glisr, transport | fill | `md-bus` | U+F00E7 |
+| `Path` | `path` | glisr, transport | fill | `md-transit_connection_variant` | U+F0D3D |
 | `CoatHanger` | `coat-hanger` | glisr, the closet | fill | `md-hanger` | U+F02C8 |
 | `ListChecks` | `list-checks` | glisr, the lists table | fill | `md-format_list_checks` | U+F0756 |
 | `User` | `user` | schnattr, direct chat, and youtr, channel | fill | `md-account` | U+F0004 |
