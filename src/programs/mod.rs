@@ -19,6 +19,7 @@ use std::thread;
 
 mod child;
 pub use child::{output_within, reap_on_thread};
+pub mod picker;
 
 #[cfg(test)]
 mod tests;
