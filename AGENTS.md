@@ -83,7 +83,7 @@ src/dirs/         the XDG folders of an app (config, cache, state, data), the on
 src/files/        the atomic write and the sweep of the stale temp files
 src/log_file/     the log file with a cap, safe for several processes
 src/programs/     the PATH lookup, open, copy to the clipboard, the detached launch, the run with
-                  a time limit and the reap of a child
+                  a time limit, the reap of a child and the external file picker (picker/)
 src/time/         the relative age, the bar date and time, the media length, the minute clock,
                   the spoken date and time of a line (spoken/), the clock word (clock_word)
 src/pictures/     the picture module: decode, resize, shape, jobs, kitty, motion, names,
