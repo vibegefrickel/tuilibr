@@ -1,7 +1,8 @@
 //! The tests use shell scripts in a temp folder. No test starts yazi.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
@@ -35,9 +36,18 @@ fn fill_replaces_both_placeholders_or_none() {
 
 #[test]
 fn chosen_skips_blank_lines_and_trims() {
-    let paths = chosen("/a b\n\n  \n  /c  \r\n/d");
+    let paths = chosen(b"/a b\n\n  \n  /c  \r\n/d");
     assert_eq!(paths, [PathBuf::from("/a b"), "/c".into(), "/d".into()]);
-    assert!(chosen("").is_empty());
+    assert!(chosen(b"").is_empty());
+}
+
+#[test]
+fn chosen_keeps_a_file_name_that_is_not_utf8() {
+    let paths = chosen(b"/x\xff\n/b");
+    assert_eq!(
+        paths,
+        [PathBuf::from(OsStr::from_bytes(b"/x\xff")), "/b".into()]
+    );
 }
 
 #[test]

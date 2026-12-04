@@ -2,24 +2,23 @@
 
 ## Handoff
 
-- Date: 2026-11-29
-- Commit: 3e19b24
-- Done: `time::{Anchor, Spoken}` for glisr (`fe8453c`, `ce565b5`), with the agendr `pm` rule.
-- Done: `time::{ClockWord, Meridiem}` (`c374ae0`). agendr uses `Spoken` for the date jump
-  (`b83295f`) and `ClockWord` for the insert line (`1d2d2fd`).
-- Done: `EditorError::Kept(status, path)`: a non-zero editor exit after a change keeps the file
-  and names its path (`c374ae0`).
-- Done: `Crop`, `Placements::place_crop` and `PictureStore::place_crop` for the glisr map
-  (`c374ae0`): `a=t`, then `a=p` with `x=,y=,w=,h=`. A new crop sends no pixels.
-- Done: `Spoken::parse` takes `o'clock`, `o’clock` and `oclock` as `Uhr`.
-- Done: `Icon::PersonSimpleRun` (`md-run_fast` U+F046E) for the glisr fastpack.
-- Done: youtr wakes at `next_held_release` since `7b700f3`.
+- Date: 2026-12-04
+- Commit: 089969b
+- Done: `programs::picker` (`8b711fd`) for glisr `i` and schnattr `a`: `yazi_command`,
+  `split_command`, `fill`, `chosen`, `pick` and `PickError`. The `PickError` texts are public
+  interface. `PickError` has no `source`, because its text holds the io error.
+- Done (uncommitted): `chosen` takes `&[u8]`, so a file name that is not UTF-8 stays a path.
+- Done: the transport icons `PersonSimpleWalk`, `Train`, `Bus` and `Path` for glisr
+  (`732206b`). Their code points match `glyphnames.json` of Nerd Fonts.
+- Done: a `cargo update` of `Cargo.lock` (`2d76662`), with `windows-sys` 0.101 as a new entry.
+- Done before 2026-11-29: `time::{Anchor, Spoken, ClockWord}`, `EditorError::Kept`, the
+  `place_crop` of the glisr map and `Icon::PersonSimpleRun`. The git history holds the details.
 - Open (agent): none.
 - Open (user): test the crop scroll of the glisr map in herdr and
   Ghostty: no real terminal showed a crop yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-11-29: `just check` green (837, 260 and 711 tests). The review of `c374ae0`
-  found nothing. `just apps-check` not run. No worker.
+- Health: 2026-12-04: `just check` green (837, 260 and 711 tests), `cargo deny` ok. The review
+  of `732206b` found nothing. `just apps-check` not run. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

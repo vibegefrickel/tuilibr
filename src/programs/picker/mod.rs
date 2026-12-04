@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 use std::fmt;
 use std::fs;
 use std::io;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus};
 
@@ -96,12 +97,14 @@ pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
 }
 
 /// The paths of a chooser file, one for each line that is not empty, in the order of the file.
-pub fn chosen(contents: &str) -> Vec<PathBuf> {
+///
+/// The lines are bytes, because a unix file name does not have to be UTF-8.
+pub fn chosen(contents: &[u8]) -> Vec<PathBuf> {
     contents
-        .lines()
-        .map(str::trim)
+        .split(|&byte| byte == b'\n')
+        .map(<[u8]>::trim_ascii)
         .filter(|line| !line.is_empty())
-        .map(PathBuf::from)
+        .map(|line| PathBuf::from(OsStr::from_bytes(line)))
         .collect()
 }
 
@@ -127,8 +130,7 @@ pub fn pick(command: &[String], out: &Path, dir: &Path) -> Result<Vec<PathBuf>, 
             status,
         });
     }
-    // shortcut: read_to_string fails on a file name that is not UTF-8; read bytes when an app needs it.
-    let contents = match fs::read_to_string(out) {
+    let contents = match fs::read(out) {
         Ok(contents) => contents,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
