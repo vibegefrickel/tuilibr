@@ -35,9 +35,9 @@ fn fill_replaces_both_placeholders_or_none() {
 }
 
 #[test]
-fn chosen_skips_blank_lines_and_trims() {
-    let paths = chosen(b"/a b\n\n  \n  /c  \r\n/d");
-    assert_eq!(paths, [PathBuf::from("/a b"), "/c".into(), "/d".into()]);
+fn chosen_skips_empty_lines_and_keeps_end_spaces() {
+    let paths = chosen(b"/a b\n\n/c  \r\n/d\r\n");
+    assert_eq!(paths, [PathBuf::from("/a b"), "/c  ".into(), "/d".into()]);
     assert!(chosen(b"").is_empty());
 }
 

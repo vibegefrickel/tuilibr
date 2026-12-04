@@ -102,7 +102,8 @@ pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
 pub fn chosen(contents: &[u8]) -> Vec<PathBuf> {
     contents
         .split(|&byte| byte == b'\n')
-        .map(<[u8]>::trim_ascii)
+        // Only a CR goes: a file name can end with a space.
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line))
         .filter(|line| !line.is_empty())
         .map(|line| PathBuf::from(OsStr::from_bytes(line)))
         .collect()

@@ -3,11 +3,13 @@
 ## Handoff
 
 - Date: 2026-12-04
-- Commit: 089969b
+- Commit: 85e5d73
 - Done: `programs::picker` (`8b711fd`) for glisr `i` and schnattr `a`: `yazi_command`,
   `split_command`, `fill`, `chosen`, `pick` and `PickError`. The `PickError` texts are public
   interface. `PickError` has no `source`, because its text holds the io error.
-- Done (uncommitted): `chosen` takes `&[u8]`, so a file name that is not UTF-8 stays a path.
+- Done: `chosen` takes `&[u8]`, so a file name that is not UTF-8 stays a path (`85e5d73`).
+- Done (uncommitted): `chosen` removes only a CR at the end of a line, so a file name keeps
+  its end spaces.
 - Done: the transport icons `PersonSimpleWalk`, `Train`, `Bus` and `Path` for glisr
   (`732206b`). Their code points match `glyphnames.json` of Nerd Fonts.
 - Done: a `cargo update` of `Cargo.lock` (`2d76662`), with `windows-sys` 0.101 as a new entry.
@@ -17,8 +19,9 @@
 - Open (user): test the crop scroll of the glisr map in herdr and
   Ghostty: no real terminal showed a crop yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-12-04: `just check` green (837, 260 and 711 tests), `cargo deny` ok. The review
-  of `732206b` found nothing. `just apps-check` not run. No worker.
+- Health: 2026-12-04: `just check` green (848, 271 and 722 tests), `cargo deny` ok. The review
+  of `85e5d73` found the trim of the end spaces, fixed uncommitted. `just apps-check` not run.
+  No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
