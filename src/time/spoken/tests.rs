@@ -76,6 +76,11 @@ fn reads_each_date_word() {
         ("Übermorgen", date(2026, 12, 1)),
         ("yesterday", date(2026, 11, 28)),
         ("gestern", date(2026, 11, 28)),
+        ("in 1 day", date(2026, 11, 30)),
+        ("In 2 Days", date(2026, 12, 1)),
+        ("in 30 days", date(2026, 12, 29)),
+        ("in 3 Tagen", date(2026, 12, 2)),
+        ("in 1 Tag", date(2026, 11, 30)),
         ("sunday", date(2026, 11, 29)),
         ("monday", date(2026, 11, 30)),
         ("next mon", date(2026, 11, 30)),
@@ -264,4 +269,22 @@ fn takes_o_clock_after_an_hour_as_uhr() {
             Anchor::Around
         )
     );
+}
+
+#[test]
+fn in_days_counts_from_1_to_30_and_keeps_other_counts_as_text() {
+    assert_eq!(
+        parse("Bern in 2 days at 9"),
+        spoken("Bern", Some(date(2026, 12, 1)), Some(at(9, 0)), Anchor::At)
+    );
+    for line in [
+        "in 0 days",
+        "in 31 days",
+        "in 045 days",
+        "in +5 days",
+        "in two days",
+    ] {
+        assert_eq!(parse(line).date, None, "{line}");
+    }
+    assert_eq!(parse("in 3 days").text(today()), "on wednesday");
 }

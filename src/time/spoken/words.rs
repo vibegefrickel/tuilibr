@@ -94,10 +94,22 @@ fn starts_with(words: &[&str], phrase: &[&str]) -> bool {
             .all(|(keyword, word)| same_word(word, keyword))
 }
 
-/// Gives the distance in days and the number of words of a relative date word.
+/// The day words after `in` and a count, as in `in 3 days` or `in 3 Tagen`.
+const DAY_UNITS: [&str; 4] = ["day", "days", "tag", "tagen"];
+
+/// Gives the distance in days and the number of words of a relative date word. `in N days`
+/// counts from 1 to 30 days, so that `in 45 days` stays text.
 pub(super) fn relative_days(words: &[&str]) -> Option<(i64, usize)> {
     if starts_with(words, &["day", "after", "tomorrow"]) {
         return Some((2, 3));
+    }
+    if let [lead, count, unit, ..] = words
+        && same_word(lead, "in")
+        && is_word_of(unit, &DAY_UNITS)
+        && digits(count, 1..=2)
+        && let Ok(days @ 1..=30) = count.parse::<i64>()
+    {
+        return Some((days, 3));
     }
     let first = words.first()?;
     DAYS.iter()
