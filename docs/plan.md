@@ -91,8 +91,8 @@ The work that waits, by the decision of the maintainer (2026-11-19):
 14. **One keymap in three layers.** The maintainer accepted this rule for glisr on 2026-12-05. The
     other apps follow it when they change their keys.
     - A single key is a frequent action on the focused item. One letter has one verb in every app:
-      `a` adds, `x` removes, `e` edits, `J` and `K` move an entry, `r` loads again. `i` and `e`
-      enter a focused box, and `Esc` leaves it.
+      `a` adds, `x` removes, `e` edits, `J` and `K` move an entry, `r` loads again. `i` enters a
+      focused box, and `Esc` leaves it. `e` never enters a box (2026-12-05).
     - A prefix key has one meaning. `g` goes: `gg` to the top, and other keys to a tab or an item.
       `o` opens a thing outside the app, in the browser or in an external app. `z` switches a view:
       a layer, an overlay or a legend.
@@ -102,8 +102,14 @@ The work that waits, by the decision of the maintainer (2026-11-19):
       skips the question. phewr has no command line.
     - `frame::CommandSpec` holds one row of the command table. `frame::parse_command`,
       `frame::complete_command` and `frame::command_candidates` (the live hint while the user
-      types) read the table, and `:help` lists its `about` texts. The app keeps
-      the command type, the text field, the omnibox line and the actions.
+      types) read the table, and `:help` lists its `about` texts. The app keeps the command type,
+      the text field, the omnibox line and the actions.
+    - The pending prefix ends at the next key, at a mouse press and at a scroll. The hint shows in
+      normal mode only, never over a question. A prefix start or end draws no picture again.
+    - The exceptions that the maintainer chose:
+      - schnattr: `r` replies and does not load again. `+` reacts.
+      - agendr: there is no `gg`, because the date grid has no top. `gt`, `gd` and `gc` go to
+        today, to the date line and to the Calendar Manager.
     - `B` stays the layout key in every app (decision 6).
     - After a prefix key, the bar shows the next keys with their names. `frame::prefix_hint` makes
       this middle text from a table of `PrefixKey` rows. The key handler of the app reads the same

@@ -36,9 +36,9 @@ Plain cargo works too. Homebrew's rustup is keg-only, so run
   `image`, `fast_image_resize`, `moxcms`, `kamadak-exif`, `base64`, `rayon`, `lru`, `rustix`,
   `serde`, `serde_json` and `resvg`. `resvg` renders the icons of `icons`, without its default
   features. Its decoders sit behind the features `turbo`, `heic`, `jxl` and `sips`, and the TGS
-  stickers behind `lottie`. The table of `icons` imports `ratatui` and `std` only. An app that uses the frame only sets
-  `default-features = false`. A feature gates a native library, a git source or a measured build
-  cost, nothing else. `test-support` is the one exception: it builds the test helpers for the
+  stickers behind `lottie`. The table of `icons` imports `ratatui` and `std` only. An app that
+  uses the frame only sets `default-features = false`. A feature gates a native library, a git
+  source or a measured build cost, nothing else. `test-support` is the one exception: it builds the test helpers for the
   tests of an app.
 - **The plumbing modules `dirs`, `files`, `log_file` and `programs` import `std` only.** They
   build without a feature, so agendr gets them with `default-features = false`. They take each
