@@ -44,6 +44,39 @@ pub struct BarText {
     pub keep_end: bool,
 }
 
+/// One key that follows a prefix key, with the name of its action, so that the which-key hint and
+/// the key handler of an app read one table.
+#[derive(Debug, Clone, Copy)]
+pub struct PrefixKey<'a> {
+    /// The prefix key, for example `g` (go), `o` (open outside) or `z` (view toggles).
+    pub prefix: &'a str,
+    /// The key after the prefix.
+    pub key: &'a str,
+    /// The name of the action, one or two words.
+    pub label: &'a str,
+}
+
+/// The which-key hint after the prefix key `prefix`, as one middle text of the bar.
+///
+/// The text reads `g:  g top  p list`. The rows of `prefix` come in the order of the table. If the
+/// hint does not fit, the last keys drop first. Returns `None` if no row of the table has this
+/// prefix.
+pub fn prefix_hint(table: &[PrefixKey<'_>], prefix: &str, style: Style) -> Option<BarText> {
+    let keys = table.iter().filter(|row| row.prefix == prefix);
+    let parts: Vec<String> = keys
+        .map(|row| format!("{} {}", row.key, row.label))
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    let parts = std::iter::once(format!("{prefix}:")).chain(parts).collect();
+    Some(BarText {
+        parts,
+        style,
+        keep_end: false,
+    })
+}
+
 /// What the bar shows, filled by the caller.
 #[derive(Debug)]
 pub struct BarView {

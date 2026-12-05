@@ -7,8 +7,8 @@ use ratatui::{
 };
 
 use super::super::{
-    BarText, BarView, CellSize, EntryView, ModeView, Pictures, Shade, draw_bar, draw_entry,
-    draw_header, square_columns,
+    BarText, BarView, CellSize, EntryView, ModeView, Pictures, PrefixKey, Shade, draw_bar,
+    draw_entry, draw_header, prefix_hint, square_columns,
 };
 use super::{FakePictures, drawn, row};
 
@@ -446,4 +446,31 @@ fn a_bar_text_that_keeps_its_end_shows_the_end_of_a_long_query() {
     let text = row(&buffer, 0);
     assert!(text.contains("…long query that grows at its end"), "{text}");
     assert!(!text.contains("search:"), "{text}");
+}
+
+#[test]
+fn the_prefix_hint_names_the_keys_of_its_prefix_in_table_order() {
+    let table = [
+        PrefixKey {
+            prefix: "g",
+            key: "g",
+            label: "top",
+        },
+        PrefixKey {
+            prefix: "z",
+            key: "l",
+            label: "legend",
+        },
+        PrefixKey {
+            prefix: "g",
+            key: "w",
+            label: "weather",
+        },
+    ];
+    let style = Style::new().fg(Color::Yellow);
+    let hint = prefix_hint(&table, "g", style).expect("a hint for g");
+    assert_eq!(hint.parts, ["g:", "g top", "w weather"]);
+    assert_eq!(hint.style, style);
+    assert!(!hint.keep_end);
+    assert!(prefix_hint(&table, "o", style).is_none());
 }

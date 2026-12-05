@@ -9,6 +9,7 @@ mod bar;
 pub mod buffer;
 mod click;
 mod clock;
+mod command;
 mod entry;
 mod header;
 pub mod help;
@@ -26,9 +27,12 @@ mod text_input;
 #[cfg(test)]
 mod tests;
 
-pub use bar::{BarText, BarView, ModeView, SEPARATOR, draw_bar};
+pub use bar::{BarText, BarView, ModeView, PrefixKey, SEPARATOR, draw_bar, prefix_hint};
 pub use click::{DOUBLE_CLICK, DoubleClick};
 pub use clock::until_next_minute;
+pub use command::{
+    CommandError, CommandSpec, ParsedCommand, command_candidates, complete_command, parse_command,
+};
 pub use entry::{ENTRY_ROWS, EntryView, draw_entry, square_columns};
 pub use header::{HEADER_ROWS, HeaderAreas, draw_header};
 pub use help::{

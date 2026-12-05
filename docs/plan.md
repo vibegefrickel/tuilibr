@@ -67,8 +67,8 @@ The work that waits, by the decision of the maintainer (2026-11-19):
    - A key that moves the focus to the left pane (`h`, `Esc`, `Tab`, `/`, a click) shows it again.
    - The state lasts one run. It has no config key. agendr has no `Ctrl-B`.
    - `Ctrl-B` works in normal mode. In schnattr it also works in the composer.
-   - phewr draws no box without the info pane. So `Ctrl-B` there is a second `Tab`, and phewr
-     keeps its own fields. `PgUp` and `Ctrl-F` page the grid.
+   - phewr draws no box without the info pane and has no `Ctrl-B`. `zi` and `Tab` show or hide
+     the info pane. `PgUp` and `Ctrl-F` page the grid.
 7. **The bar and the dialogs.** The bar shows five parts from left to right: the mode block, the
    left group, the middle text, the right groups and the icons. The time is the last right group.
    The mode names are upper case words (`NORMAL`, `INSERT`), one letter below `NARROW_BELOW`. A
@@ -88,6 +88,26 @@ The work that waits, by the decision of the maintainer (2026-11-19):
 12. **One lint table.** Every app takes the lint table of the crate. `lints-allow.toml` names the
     one difference: `unsafe_code` of schnattr.
 13. **The toolchain.** Every repository names the current stable in `rust-version`.
+14. **One keymap in three layers.** The maintainer accepted this rule for glisr on 2026-12-05. The
+    other apps follow it when they change their keys.
+    - A single key is a frequent action on the focused item. One letter has one verb in every app:
+      `a` adds, `x` removes, `e` edits, `J` and `K` move an entry, `r` loads again. `i` and `e`
+      enter a focused box, and `Esc` leaves it.
+    - A prefix key has one meaning. `g` goes: `gg` to the top, and other keys to a tab or an item.
+      `o` opens a thing outside the app, in the browser or in an external app. `z` switches a view:
+      a layer, an overlay or a legend.
+    - A command (`:name`) is for a rare, destructive or parameterized action: import, merge,
+      split, delete, rename. The command line has completion and `:help`. Each app with a list
+      has `:delete` for the selected item. `:delete` asks in the question row, and `:delete!`
+      skips the question. phewr has no command line.
+    - `frame::CommandSpec` holds one row of the command table. `frame::parse_command`,
+      `frame::complete_command` and `frame::command_candidates` (the live hint while the user
+      types) read the table, and `:help` lists its `about` texts. The app keeps
+      the command type, the text field, the omnibox line and the actions.
+    - `B` stays the layout key in every app (decision 6).
+    - After a prefix key, the bar shows the next keys with their names. `frame::prefix_hint` makes
+      this middle text from a table of `PrefixKey` rows. The key handler of the app reads the same
+      table.
 
 ## What exists
 

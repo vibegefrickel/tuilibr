@@ -3,6 +3,7 @@
 mod buffer;
 mod click;
 mod clock;
+mod command;
 mod glyph;
 mod help;
 mod layout;
