@@ -71,9 +71,10 @@ Plain cargo works too. Homebrew's rustup is keg-only, so run
 ```
 src/lib.rs        the crate doc and the module list
 src/cells.rs      the saturating conversions of usize, u16 and f64
-src/frame/        the screen frame: split, lines, style, entry, header, bar, help, question,
-                  omnibox, layout, text, text_input, clock, click, scroll, buffer (the text of a
-                  drawn buffer for tests), pictures (the Pictures trait), tests/
+src/frame/        the screen frame: split, lines, style, entry, header, bar (with the which-key
+                  hint), help, question, omnibox, command (the `:` command line), layout, text,
+                  text_input, clock, click, scroll, buffer (the text of a drawn buffer for tests),
+                  pictures (the Pictures trait), tests/
 src/icons/        the Phosphor icons: the table with the glyphs, the looks, the render, the
                   adapter of the frame (IconPicture), tests/
 src/text_field/   the text input with a character cursor, the readline key map, the wrap, the editor
