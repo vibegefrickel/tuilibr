@@ -14,6 +14,7 @@ fn view() -> HelpView<'static> {
         columns: [LEFT, RIGHT],
         key_width: 6,
         text_width: 18,
+        hint: None,
     }
 }
 
@@ -258,4 +259,20 @@ fn the_box_fits_a_screen_with_room_for_its_margin() {
         !view().fits(Rect::new(0, 0, TWO_COLUMNS, 6)),
         "the rows do not fit"
     );
+}
+
+#[test]
+fn the_hint_of_the_view_replaces_the_default_footer() {
+    let footer = |view: &HelpView<'_>| {
+        let buffer = drawn(60, 12, |frame| draw_help(frame, frame.area(), view));
+        (0..12).map(|y| row(&buffer, y)).collect::<String>()
+    };
+    assert!(footer(&view()).contains("any key closes"));
+    let paged = HelpView {
+        hint: Some("? sources"),
+        ..view()
+    };
+    let text = footer(&paged);
+    assert!(text.contains("? sources"));
+    assert!(!text.contains("any key closes"));
 }

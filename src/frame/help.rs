@@ -41,6 +41,9 @@ pub struct HelpView<'a> {
     pub key_width: u16,
     /// The cells of the description column.
     pub text_width: u16,
+    /// The text in the bottom border, for example the key of a second help page. `None` shows
+    /// "any key closes".
+    pub hint: Option<&'a str>,
 }
 
 impl<'a> HelpView<'a> {
@@ -164,7 +167,13 @@ pub fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) {
     let column = view.key_width + view.text_width;
     let size = help_size(area, view);
     if size.0 == column + DIALOG_FRAME_COLUMNS {
-        let inner = dialog_box(frame, area, view.title, size, Some(HINT));
+        let inner = dialog_box(
+            frame,
+            area,
+            view.title,
+            size,
+            Some(view.hint.unwrap_or(HINT)),
+        );
         let sections = view.columns.concat();
         frame.render_widget(
             Paragraph::new(section_lines(&sections, view.key_width)),
@@ -172,7 +181,13 @@ pub fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) {
         );
         return;
     }
-    let inner = dialog_box(frame, area, view.title, size, Some(HINT));
+    let inner = dialog_box(
+        frame,
+        area,
+        view.title,
+        size,
+        Some(view.hint.unwrap_or(HINT)),
+    );
     let [left, _, right] = Layout::horizontal([
         Constraint::Length(column),
         Constraint::Length(COLUMN_GAP),
