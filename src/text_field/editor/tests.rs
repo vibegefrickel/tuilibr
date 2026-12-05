@@ -39,6 +39,14 @@ fn edit_text_with_returns_the_text_that_the_editor_writes() {
 }
 
 #[test]
+fn edit_text_with_keeps_a_text_that_is_not_utf8() {
+    let directory = tempfile::tempdir().unwrap();
+    let command = fake_editor(directory.path(), "printf 'Gr\\374\\337e\\n' > \"$1\"\n");
+    let edited = edit_text_with(&command, "old", true).unwrap();
+    assert_eq!(edited, "Gr\u{fffd}\u{fffd}e");
+}
+
+#[test]
 fn edit_text_with_joins_the_lines_for_a_one_line_field() {
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(
@@ -162,6 +170,13 @@ fn finish_text_keeps_inner_lines_and_removes_the_final_line_break() {
 fn a_vim_opens_at_the_end_in_insert_mode_and_another_editor_gets_only_the_file() {
     for vim in ["vim", "nvim", "/opt/homebrew/bin/nvim", "vi"] {
         assert_eq!(insert_mode_arguments(vim), &["+", "+startinsert!"], "{vim}");
+    }
+    for gui in ["gvim", "/Applications/MacVim.app/Contents/bin/mvim"] {
+        assert_eq!(
+            insert_mode_arguments(gui),
+            &["-f", "+", "+startinsert!"],
+            "{gui}"
+        );
     }
     for other in ["code", "nano", "sh", "/usr/bin/emacs"] {
         assert!(insert_mode_arguments(other).is_empty(), "{other}");

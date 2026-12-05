@@ -190,10 +190,12 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
         self.push(key, picture.into(), true)
     }
 
-    /// Store a preview. A later `insert` replaces it.
+    /// Store a preview. A later `insert` replaces it. A cell that holds a picture already keeps
+    /// it, so that no Kitty id goes without its delete.
     pub fn insert_preview(&mut self, key: K, picture: impl Into<GridPicture>) {
-        // A cell never has two previews. There is no id to delete.
-        self.push(key, picture.into(), false);
+        if !self.cache.contains(&key) {
+            self.push(key, picture.into(), false);
+        }
     }
 
     fn push(&mut self, key: K, picture: GridPicture, sharp: bool) -> Option<u32> {
@@ -470,11 +472,15 @@ mod tests {
         );
 
         assert_eq!(
-            cache.insert(1, img),
+            cache.insert(1, img.clone()),
             None,
             "a first sharp image replaces nothing"
         );
         assert!(cache.is_sharp(&1));
+
+        cache.insert_preview(0, img);
+        assert!(cache.is_sharp(&0), "a late preview keeps the sharp image");
+        assert_eq!(cache.peek(&0).unwrap().1, sharp_id);
     }
     #[test]
     fn parked_pictures_return_and_go_first() {

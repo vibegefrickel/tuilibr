@@ -106,6 +106,33 @@ fn stalled_full_walk_and_retry_stay_in_one_budget() {
     );
 }
 
+/// A PQ clip without HDR10 metadata starts a frame probe. It gets only the rest of the budget.
+#[cfg(unix)]
+#[test]
+fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
+    use std::os::unix::fs::PermissionsExt;
+    let json = r#"{"streams":[{"index":0,"width":32,"height":24,"pix_fmt":"yuv420p10le","color_transfer":"smpte2084","r_frame_rate":"25/1","avg_frame_rate":"25/1","time_base":"1/25","disposition":{"default":1,"attached_pic":0}}],"format":{"duration":"4.0"}}"#;
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("ffprobe");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in\n  *'%+#1 '*) exec sleep 30 ;;\nesac\ncat <<'EOF'\n{json}\nEOF\n"
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let clip = dir.path().join("pq.mov");
+    std::fs::write(&clip, "mov").unwrap();
+
+    let start = std::time::Instant::now();
+    let info = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap();
+    assert_eq!(info.hdr, Some(Hdr::Pq), "{info:?}");
+    assert_eq!(info.hdr_peak, None);
+    assert!(
+        start.elapsed() < Duration::from_millis(1400),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
 #[test]
 fn cache_probes_until_file_changes() {
     let cache = ProbeCache::new(8);
@@ -224,6 +251,37 @@ fn second_caller_waits_for_running_probe() {
         0,
         "one ffprobe per path"
     );
+}
+
+/// A waiter for a probe that fails starts no second ffprobe of its own.
+#[test]
+fn waiter_of_a_failed_probe_fails_too() {
+    let cache = ProbeCache::new(8);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let second_runs = AtomicUsize::new(0);
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (cache, path) = (&cache, file.path());
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            cache.get_or_probe(path, || {
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+            })
+        });
+        started_rx.recv().unwrap();
+        let second = scope.spawn(|| {
+            cache.get_or_probe(path, || {
+                second_runs.fetch_add(1, Ordering::SeqCst);
+                Ok(crate::pictures::test_support::video::clip_info())
+            })
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        release_tx.send(()).unwrap();
+        second.join().unwrap().unwrap_err();
+    });
+    assert_eq!(second_runs.load(Ordering::SeqCst), 0);
 }
 
 #[test]

@@ -7,7 +7,7 @@
 
 use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
 use crate::pictures::decode::extensions;
-use crate::pictures::decode::raster::{add_file_color, decode_upright};
+use crate::pictures::decode::raster::{add_file_color, decode_oriented};
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES};
 use crate::pictures::names::app_name;
 use crate::pictures::resize::{scaled_down_size, scaled_up_to};
@@ -15,15 +15,20 @@ use crate::programs::output_within;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, GrayImage, ImageFormat, ImageReader, Luma, Rgba};
 use std::ffi::OsStr;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::Once;
 use std::time::Duration;
+use std::{fs, io};
 
 const SIPS: &str = "/usr/bin/sips";
 
 /// A sips run that takes longer hangs, and the decode kills it.
 const SIPS_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A temp TIFF of a run that ended during a decode is older than this. The age is far above
+/// `SIPS_TIMEOUT`, so the TIFF of a decode in another process stays.
+const STALE_TIFF_AGE: Duration = Duration::from_secs(600);
 
 /// sips draws the vector formats sharp at each size.
 const VECTOR_EXTENSIONS: &[&str] = &["pdf", "svg"];
@@ -179,10 +184,13 @@ fn is_all_black(image: &DynamicImage) -> bool {
 /// `target` is the grid or fullscreen box, and sips writes a copy that covers it. The zoom has
 /// no target and gets the full image.
 pub fn decode(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
+    static SWEEP: Once = Once::new();
     let path = &argument_path(path);
     let max_side = requested_side(path, target)?.map(|side| side.to_string());
+    let prefix = format!("{}-sips-", app_name());
+    SWEEP.call_once(|| remove_stale_tiffs(&std::env::temp_dir(), &prefix, STALE_TIFF_AGE));
     let tiff = tempfile::Builder::new()
-        .prefix(&format!("{}-sips-", app_name()))
+        .prefix(&prefix)
         .suffix(".tiff")
         .tempfile()?;
     let mut args = vec![OsStr::new("-s"), OsStr::new("format"), OsStr::new("tiff")];
@@ -196,13 +204,43 @@ pub fn decode(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     ]);
     run(&args)?;
     let reader = ImageReader::open(tiff.path())?.with_guessed_format()?;
-    let mut decoded =
-        decode_upright(reader).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut decoded = decode_oriented(reader, None, None)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     add_file_color(&mut decoded, tiff.path(), Some(ImageFormat::Tiff));
     if extensions::has_extension(path, &["pdf"]) {
         decoded.image = on_white(&decoded.image);
     }
     Ok(decoded)
+}
+
+/// Removes the temp TIFFs with `prefix` in `dir` that are older than `max_age`. A quit or a crash
+/// during a decode skips the drop of the temp file, and the sips process still writes it.
+fn remove_stale_tiffs(dir: &Path, prefix: &str, max_age: Duration) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|name| name.starts_with(prefix))
+            && Path::new(&entry.file_name())
+                .extension()
+                .is_some_and(|extension| extension == "tiff");
+        let stale = || {
+            entry
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > max_age))
+        };
+        if ours && stale() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a file that stays goes at the first decode of the next run"
+            )]
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// sips reads an argument that starts with `-` as a function name (`sips -s format tiff -x.cr2`).

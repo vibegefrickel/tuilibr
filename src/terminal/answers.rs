@@ -1,14 +1,12 @@
 //! The answers of the terminal that come after the start queries. crossterm reads a late answer
 //! as key presses, so the reader of the keys drops it here, before the keys act.
 //!
-//! `AnswerKeys` removes each whole Kitty answer `ESC _ G ... ESC \` first, and it pays for one owed
-//! Kitty answer. So an Alt+`_` that reaches this filter is a user key. A late OSC 10 answer
-//! `ESC ] 10;rgb:... BEL` arrives as Alt+`]`, `1`, `0`, ... and Ctrl+`g` (or Alt+`\` for an ST
-//! end). A late OSC 4 answer of the palette `ESC ] 4;n;rgb:... BEL` arrives as Alt+`]`, `4`, ... in
-//! the same way. The owed OSC answer covers the OSC 4 answers too, but only the OSC 10 answer pays
-//! for it. The owed Kitty answers and the owed OSC answer count apart: a Kitty answer pays for no
-//! OSC answer. A terminal that answers DA1 but never OSC 10 keeps one owed
-//! OSC 10 answer for the whole run. Then a real Alt+`]` and the printable keys after it go, until
+//! `AnswerKeys` removes each whole Kitty answer `ESC _ G ... ESC \` first, early or late. So an
+//! Alt+`_` that reaches this filter is a user key. A late OSC 10 answer `ESC ] 10;rgb:... BEL`
+//! arrives as Alt+`]`, `1`, `0`, ... and Ctrl+`g` (or Alt+`\` for an ST end). A late OSC 4 answer
+//! of the palette `ESC ] 4;n;rgb:... BEL` arrives as Alt+`]`, `4`, ... in the same way. The owed
+//! OSC answer covers the OSC 4 answers too, but only the OSC 10 answer pays for it. A terminal
+//! that answers DA1 but never OSC 10 keeps one owed OSC 10 answer for the whole run. Then a real Alt+`]` and the printable keys after it go, until
 //! Alt+`\`, Ctrl+`g` or a key that fits no answer ends the swallow.
 
 use std::time::{Duration, Instant};
@@ -80,12 +78,10 @@ impl LateAnswerFilter {
         }
     }
 
-    /// Reads one event at `now`. Each whole Kitty answer that the read ended pays for one owed
-    /// Kitty answer, never for the OSC 10 answer.
+    /// Reads one event at `now`. A whole Kitty answer never pays for the OSC 10 answer.
     pub fn read(&mut self, event: Event, now: Instant) -> Filtered {
         self.expire(now);
         let read = self.keys.read(event, now);
-        self.owed.kitty = self.owed.kitty.saturating_sub(read.ends);
         Filtered {
             events: self.pass(read.events),
             answers: read.answers,

@@ -269,8 +269,34 @@ fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
     // The app reuses each file that exists, so the write syncs: a power loss leaves no cut cube.
     if !file.is_file() {
         crate::files::write_atomic(&file, cube.text().as_bytes(), None).ok()?;
+        remove_old_cubes(dir);
     }
     Some(file)
+}
+
+/// Removes the cubes of an older `CUBE_VERSION` in `dir`. A new version writes new files, and no
+/// app reads the old files again. Another `.cube` file in `dir` stays.
+fn remove_old_cubes(dir: &Path) {
+    let current = format!("-v{CUBE_VERSION}.cube");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let old = entry.file_name().to_str().is_some_and(|name| {
+            (name.starts_with("color-") || name.starts_with("tonemap-"))
+                && Path::new(name)
+                    .extension()
+                    .is_some_and(|extension| extension == "cube")
+                && !name.ends_with(&current)
+        });
+        if old {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "an old cube that stays is only disk space, the next new cube tries again"
+            )]
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[cfg(test)]

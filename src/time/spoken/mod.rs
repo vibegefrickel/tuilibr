@@ -41,8 +41,9 @@ pub struct Spoken {
 impl Spoken {
     /// Reads the date, the time and the anchor from `line`, so that the other words stay as the
     /// rest. A date without a year that is before `today` goes to the next year. A bare hour is
-    /// a time only at the start of the line or after a date, so that `Raum 3` stays text. A
-    /// date or a time that does not exist, or a second date or time, is an error with its text.
+    /// a time only at the start of the line or after a date, so that `Raum 3` stays text. A bare
+    /// number that is no hour stays text too, as in `42 Wall Street`. A date or a time that does
+    /// not exist, or a second date or time, is an error with its text.
     ///
     /// # Errors
     ///
@@ -216,9 +217,12 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
         .filter(|_| taken + 1 == words.len())
         .filter(|_| !hour_word && word.meridiem.is_none() && (1..=12).contains(&word.hour));
     taken += usize::from(spoken.is_some());
-    word.time(spoken)
-        .map(|time| Some((time, anchor, taken)))
-        .ok_or_else(|| format!("“{clock}” is not a valid time"))
+    match word.time(spoken) {
+        Some(time) => Ok(Some((time, anchor, taken))),
+        // A bare number that is no hour stays text, as in `42 Wall Street`.
+        None if !(lead || marked) => Ok(None),
+        None => Err(format!("“{clock}” is not a valid time")),
+    }
 }
 
 /// Writes a date as `parse` reads it back: `today`, `tomorrow`, `on monday` within the week,

@@ -20,7 +20,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The header facts of a video. The size is the size on the screen, after the rotation.
 #[derive(Debug, Clone, PartialEq)]
@@ -196,11 +196,14 @@ fn frame_peak_args(video: &Path, stream: usize) -> Vec<OsString> {
     args
 }
 
-/// A failed frame probe leaves the default peak.
-fn frame_peak(program: &Path, path: &Path, stream: usize) -> Option<f64> {
+/// A failed frame probe leaves the default peak. The probe gets at most `timeout`.
+fn frame_peak(program: &Path, path: &Path, stream: usize, timeout: Duration) -> Option<f64> {
+    if timeout.is_zero() {
+        return None;
+    }
     let mut command = Command::new(program);
     command.args(frame_peak_args(path, stream));
-    let output = output_within(command, PROBE_TIMEOUT).ok()?;
+    let output = output_within(command, timeout).ok()?;
     if !output.status.success() {
         return None;
     }
@@ -231,6 +234,7 @@ fn run_probe(
 /// probe runs once more with [`PACKET_LIMIT`] in the last quarter. That walk reads at most
 /// [`TIMING_PACKETS`] packets, so it stays short on the UI thread. The length stays unknown, and the animation plays as a loop.
 fn probe_within(program: &Path, path: &Path, timeout: Duration) -> io::Result<VideoInfo> {
+    let deadline = Instant::now() + timeout;
     let mut packet_limit = packet_limit(path);
     // One budget: the retry takes a quarter of `timeout`, so both runs together stay in it.
     let (walk_time, retry_time) = if packet_limit == Some(FULL_WALK_PACKET_LIMIT) {
@@ -255,7 +259,8 @@ fn probe_within(program: &Path, path: &Path, timeout: Duration) -> io::Result<Vi
     }
     let mut info = parse(&output.stdout, packet_limit)?;
     if info.hdr == Some(Hdr::Pq) && info.hdr_peak.is_none() {
-        info.hdr_peak = frame_peak(program, path, info.stream);
+        let left = deadline.saturating_duration_since(Instant::now());
+        info.hdr_peak = frame_peak(program, path, info.stream, left);
     }
     // ffprobe reports no profile for an animated WebP or APNG. The file can carry one.
     if info.is_animation()
@@ -326,7 +331,9 @@ impl ProbeCache {
     }
 
     /// Only a success goes into the cache. A second caller for the same path waits for the
-    /// running probe, and the lock stays free while ffprobe runs.
+    /// running probe, and the lock stays free while ffprobe runs. When that probe fails, the
+    /// waiter fails too and starts no second ffprobe, so that a stalled file holds the UI thread
+    /// for one time limit only.
     fn get_or_probe(
         &self,
         path: &Path,
@@ -334,6 +341,7 @@ impl ProbeCache {
     ) -> io::Result<VideoInfo> {
         let stamp = FileStamp::read(path)?;
         let mut state = self.lock();
+        let mut waited = false;
         loop {
             let cached = state
                 .entries
@@ -343,12 +351,16 @@ impl ProbeCache {
                 return Ok(info.clone());
             }
             if !state.probing.contains(path) {
+                if waited {
+                    return Err(io::Error::other("the running probe of the file failed"));
+                }
                 break;
             }
             state = self
                 .probed
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
+            waited = true;
         }
         state.probing.insert(path.to_path_buf());
         drop(state);

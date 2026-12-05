@@ -360,6 +360,26 @@ fn pq_cube_reads_its_primaries() {
 }
 
 #[test]
+fn a_new_cube_removes_the_cubes_of_an_older_version() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "tonemap-pq1000-bt2020-p3-v4.cube",
+        "color-bt709-srgb-v1.cube",
+        "my-look.cube",
+    ] {
+        std::fs::write(dir.path().join(name), "old").unwrap();
+    }
+    let cube = hdr_cube(Hdr::Pq, ColorTarget::DisplayP3);
+    cube_file(&[dir.path()], cube).unwrap();
+    let mut left: Vec<String> = std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["my-look.cube", "tonemap-pq1000-bt2020-p3-v5.cube"]);
+}
+
+#[test]
 fn cube_file_written_once() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");

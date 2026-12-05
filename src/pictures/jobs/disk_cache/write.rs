@@ -11,7 +11,7 @@ use std::time::Duration;
 ///
 /// `write` fills the temp file. The first write of the session prunes the cache, and each 64th
 /// write too.
-pub fn write_cache_file(
+pub(crate) fn write_cache_file(
     cache_path: &Path,
     write: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -77,8 +77,8 @@ const fn prunes_after_write(sequence: u64) -> bool {
 /// write.
 const STALE_TEMP_AGE: Duration = Duration::from_secs(3600);
 
-/// Remove cache files until the cache takes at most `max_bytes`: the loop files first, then the
-/// stills, each oldest first. A loop takes 3 to 12 times the bytes of its still.
+/// Remove cache files until the cache takes at most `max_bytes`, the oldest first, loops and
+/// stills alike. A loop takes 3 to 12 times the bytes of its still.
 ///
 /// A folder with a subfolder is the cache root of an app, not a thumbnail folder.
 /// The prune then deletes nothing.

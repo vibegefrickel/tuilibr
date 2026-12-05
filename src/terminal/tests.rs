@@ -99,9 +99,9 @@ fn modes_that_are_off_write_nothing_of_their_own() {
     assert_eq!(release, "\x1b[?2026l\x1b[?25h\x1b[?1049l");
 }
 
-/// Holds the test that sets `PANIC_RELEASED` apart from the tests that suspend a session: under
-/// plain `cargo test` the tests of one process run in parallel, and the flag makes `suspend` a
-/// no-op.
+/// Holds the test that sets `HELD` apart from the tests that suspend a session: under plain
+/// `cargo test` the tests of one process run in parallel, and the flag decides what `suspend`
+/// writes.
 fn session_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock()
@@ -280,9 +280,9 @@ mod late_answers {
         Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
     }
 
-    /// A filter that owes `kitty` Kitty answers and, with `foreground`, the OSC 10 answer.
-    fn owing(kitty: usize, foreground: bool) -> LateAnswerFilter {
-        LateAnswerFilter::new(LateAnswers { kitty, foreground })
+    /// A filter that owes the OSC 10 answer with `foreground`.
+    fn owing(foreground: bool) -> LateAnswerFilter {
+        LateAnswerFilter::new(LateAnswers { foreground })
     }
 
     /// The events that `filter` passes for `events`, read one by one at `now`, plus the held
@@ -299,10 +299,7 @@ mod late_answers {
     #[test]
     fn an_answer_that_never_comes_is_owed_no_more_after_owed_for() {
         let start = Instant::now();
-        let owed = LateAnswers {
-            kitty: 0,
-            foreground: true,
-        };
+        let owed = LateAnswers { foreground: true };
         let mut filter = LateAnswerFilter::owed_from(owed, start);
         // Inside the window, Alt+] and the keys after it count as the OSC 10 answer.
         let early = passed(
@@ -322,7 +319,7 @@ mod late_answers {
     #[test]
     fn keys_of_the_user_pass_when_nothing_is_owed() {
         let now = Instant::now();
-        let mut filter = owing(0, false);
+        let mut filter = owing(false);
         assert_eq!(filter.read(alt(']'), now).events, vec![alt(']')]);
         let underscore = plain(KeyCode::Char('_'));
         assert_eq!(
@@ -338,7 +335,7 @@ mod late_answers {
     #[test]
     fn a_held_alt_underscore_comes_back_after_the_answer_wait() {
         let now = Instant::now();
-        let mut filter = owing(0, false);
+        let mut filter = owing(false);
         assert!(
             filter.read(alt('_'), now).events.is_empty(),
             "it can start an answer"
@@ -365,7 +362,7 @@ mod late_answers {
     #[test]
     fn a_key_that_fits_no_answer_ends_the_swallow() {
         let now = Instant::now();
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         assert!(filter.read(alt(']'), now).events.is_empty());
         let enter = plain(KeyCode::Enter);
         assert_eq!(filter.read(enter.clone(), now).events, vec![enter]);
@@ -380,33 +377,27 @@ mod late_answers {
     #[test]
     fn an_answer_that_came_is_owed_no_more() {
         let now = Instant::now();
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         assert!(passed(&mut filter, answer_keys(OSC_BEL), now).is_empty());
         assert_eq!(filter.read(alt(']'), now).events, vec![alt(']')]);
 
         // A Kitty answer pays for no OSC 10 answer.
-        let mut filter = owing(1, true);
+        let mut filter = owing(true);
         assert!(passed(&mut filter, answer_keys(KITTY), now).is_empty());
         assert!(
             filter.read(alt(']'), now).events.is_empty(),
             "the OSC 10 answer is still owed"
         );
-        assert_eq!(
-            filter.owed(),
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            }
-        );
+        assert_eq!(filter.owed(), LateAnswers { foreground: true });
     }
 
     // `AnswerKeys` reads a whole Kitty answer first, so the filter sees only the OSC answers and
     // the cut Kitty answers.
 
     #[test]
-    fn a_late_kitty_answer_pays_for_one_owed_answer() {
+    fn a_late_kitty_answer_goes() {
         let now = Instant::now();
-        let mut filter = owing(1, false);
+        let mut filter = owing(false);
         let j = plain(KeyCode::Char('j'));
         assert_eq!(
             filter.read(j.clone(), now).events,
@@ -423,12 +414,9 @@ mod late_answers {
     }
 
     #[test]
-    fn alt_underscore_and_the_keys_after_it_pass_while_a_kitty_answer_is_owed() {
+    fn alt_underscore_and_the_keys_after_it_pass() {
         let start = Instant::now();
-        let owed = LateAnswers {
-            kitty: 1,
-            foreground: false,
-        };
+        let owed = LateAnswers { foreground: false };
         let mut filter = LateAnswerFilter::owed_from(owed, start);
         let keys = vec![
             alt('_'),
@@ -439,9 +427,9 @@ mod late_answers {
     }
 
     #[test]
-    fn two_owed_kitty_answers_both_go() {
+    fn two_late_kitty_answers_both_go() {
         let now = Instant::now();
-        let mut filter = owing(2, false);
+        let mut filter = owing(false);
         let both = format!("{KITTY}\x1b_Gi=32;OK\x1b\\");
         assert!(passed(&mut filter, answer_keys(&both), now).is_empty());
         assert_eq!(filter.owed(), LateAnswers::default());
@@ -450,7 +438,7 @@ mod late_answers {
     #[test]
     fn a_late_foreground_answer_goes_with_either_end() {
         let now = Instant::now();
-        let mut filter = owing(1, true);
+        let mut filter = owing(true);
         let mut keys = answer_keys(OSC_BEL);
         keys.extend(answer_keys(KITTY));
         assert!(passed(&mut filter, keys, now).is_empty());
@@ -461,7 +449,7 @@ mod late_answers {
             "both answers came"
         );
 
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         assert!(passed(&mut filter, answer_keys(OSC_ST), now).is_empty());
         let bel = Event::Key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL));
         assert_eq!(
@@ -474,7 +462,7 @@ mod late_answers {
     #[test]
     fn a_late_error_answer_goes_too() {
         let now = Instant::now();
-        let mut filter = owing(1, false);
+        let mut filter = owing(false);
         let error = "\x1b_Gi=31;EBADF:could not open file\x1b\\";
         assert!(passed(&mut filter, answer_keys(error), now).is_empty());
     }
@@ -482,7 +470,7 @@ mod late_answers {
     #[test]
     fn a_foreign_key_ends_the_swallow_of_an_osc_answer() {
         let now = Instant::now();
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         assert!(filter.read(alt(']'), now).events.is_empty());
         let enter = plain(KeyCode::Enter);
         assert_eq!(
@@ -506,24 +494,18 @@ mod late_answers {
         let mut filter = LateAnswerFilter::default();
         let keys = answer_keys(OSC_BEL);
         assert_eq!(passed(&mut filter, keys.clone(), now), keys);
-        let mut filter = owing(0, false);
+        let mut filter = owing(false);
         assert_eq!(filter.read(alt(']'), now).events, vec![alt(']')]);
     }
 
     #[test]
     fn kitty_answers_leave_the_foreground_owed() {
         let now = Instant::now();
-        let mut filter = owing(1, true);
-        // Three self check answers come through `AnswerKeys`: they pay for the Kitty answers only.
+        let mut filter = owing(true);
+        // Three self check answers come through `AnswerKeys`: they pay for no OSC 10 answer.
         let three = format!("{KITTY}{KITTY}{KITTY}");
         assert!(passed(&mut filter, answer_keys(&three), now).is_empty());
-        assert_eq!(
-            filter.owed(),
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            }
-        );
+        assert_eq!(filter.owed(), LateAnswers { foreground: true });
         assert!(passed(&mut filter, answer_keys(OSC_ST), now).is_empty());
         let zero = plain(KeyCode::Char('0'));
         assert_eq!(
@@ -536,7 +518,7 @@ mod late_answers {
     #[test]
     fn late_osc_4_answers_go_and_leave_the_osc_10_answer_owed() {
         let now = Instant::now();
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         let palette = "\x1b]4;0;rgb:0000/0000/0000\x07\x1b]4;1;rgb:cdcd/0000/0000\x1b\\";
         assert!(passed(&mut filter, answer_keys(palette), now).is_empty());
         assert!(
@@ -556,7 +538,7 @@ mod late_answers {
     #[test]
     fn the_filter_swallows_only_the_owed_kind() {
         let now = Instant::now();
-        let mut filter = owing(1, false);
+        let mut filter = owing(false);
         assert_eq!(
             filter.read(alt(']'), now).events,
             vec![alt(']')],
@@ -570,7 +552,7 @@ mod late_answers {
     #[test]
     fn a_resize_a_focus_report_and_a_release_pass_and_keep_the_swallow() {
         let now = Instant::now();
-        let mut filter = owing(0, true);
+        let mut filter = owing(true);
         assert!(filter.read(alt(']'), now).events.is_empty());
         let resize = Event::Resize(80, 24);
         assert_eq!(filter.read(resize.clone(), now).events, vec![resize]);
@@ -594,7 +576,7 @@ mod late_answers {
     #[test]
     fn the_self_check_answers_come_out_for_the_screen() {
         let now = Instant::now();
-        let mut filter = owing(0, false);
+        let mut filter = owing(false);
         let missing = "\x1b_Gi=7;ENOENT:image not found\x1b\\";
         let mut answers = Vec::new();
         for event in answer_keys(missing) {
@@ -632,10 +614,7 @@ mod start {
             StartAnswers {
                 cell_px: Some((10, 20)),
                 probe: Some(b"\x1b]10;rgb:ffff/ffff/ffff\x07\x1b_Gi=30;OK\x1b\\".to_vec()),
-                late_answers: LateAnswers {
-                    kitty: 0,
-                    foreground: false,
-                },
+                late_answers: LateAnswers { foreground: false },
                 foreground: Some([0xff, 0xff, 0xff]),
             }
         });
@@ -662,10 +641,7 @@ mod start {
         let start = query_with(options, |_, _| StartAnswers {
             cell_px: None,
             probe: Some(b"\x1b_Gi=30;EINVAL: bad key\x1b\\".to_vec()),
-            late_answers: LateAnswers {
-                kitty: 0,
-                foreground: true,
-            },
+            late_answers: LateAnswers { foreground: true },
             foreground: None,
         });
         assert!(!start.shows_pictures());
@@ -675,25 +651,16 @@ mod start {
         );
         assert!(start.cell.width >= 1 && start.cell.height >= 1);
         assert_eq!(start.backend.transfer(), Transfer::Png);
-        assert_eq!(
-            start.owed,
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            }
-        );
+        assert_eq!(start.owed, LateAnswers { foreground: true });
 
         let silent = query_with(options, |_, _| StartAnswers {
             cell_px: Some((9, 18)),
             probe: None,
-            late_answers: LateAnswers {
-                kitty: 1,
-                foreground: true,
-            },
+            late_answers: LateAnswers { foreground: true },
             foreground: None,
         });
         assert!(!silent.kitty);
-        assert_eq!(silent.owed.kitty, 1);
+        assert!(silent.owed.foreground);
     }
 
     #[test]
@@ -773,43 +740,19 @@ fn a_detached_session_reports_its_active_state() {
 }
 
 #[test]
-fn a_session_gives_nothing_back_after_the_panic_hook_released_the_terminal() {
+fn the_panic_hook_releases_a_held_terminal_once() {
     let _lock = session_lock();
     // The hook acts on the thread that installs it, so the whole run happens in one thread.
     let ui = std::thread::spawn(|| {
         install_panic_hook(Modes::default());
-        let mut session = Session::detached(Modes::default());
-        // A detached session holds no terminal: the flag stands for a held one.
         super::HELD.store(true, std::sync::atomic::Ordering::SeqCst);
         let panicked = std::panic::catch_unwind(|| panic!("a panic of the UI thread"));
         assert!(panicked.is_err());
-        // The unwind of a real panic drops the session: `restore` is the same call.
-        session.restore().unwrap();
-        session.is_active()
+        // The cleared flag keeps the drop of the session from a second release.
+        super::HELD.load(std::sync::atomic::Ordering::SeqCst)
     });
-    let still_active = ui.join();
-    // Reset before the assert, so a failure leaves no hook and no flag for the other tests.
+    let held = ui.join();
+    // Reset before the assert, so a failure leaves no hook for the other tests.
     drop(std::panic::take_hook());
-    super::PANIC_RELEASED.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(still_active.ok(), Some(true), "restore ran after the hook");
-}
-
-#[test]
-fn the_panic_hook_leaves_the_screen_alone_when_the_session_holds_no_terminal() {
-    let _lock = session_lock();
-    let ui = std::thread::spawn(|| {
-        install_panic_hook(Modes::default());
-        super::HELD.store(false, std::sync::atomic::Ordering::SeqCst);
-        let panicked = std::panic::catch_unwind(|| panic!("a panic while lent"));
-        assert!(panicked.is_err());
-        super::PANIC_RELEASED.load(std::sync::atomic::Ordering::SeqCst)
-    });
-    let released = ui.join();
-    drop(std::panic::take_hook());
-    super::PANIC_RELEASED.store(false, std::sync::atomic::Ordering::SeqCst);
-    assert_eq!(
-        released.ok(),
-        Some(false),
-        "the hook released a free terminal"
-    );
+    assert_eq!(held.ok(), Some(false), "the hook released the terminal");
 }

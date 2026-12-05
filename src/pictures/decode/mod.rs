@@ -134,7 +134,7 @@ impl Decoded {
     pub fn into_display(self) -> DynamicImage {
         let target = color::target();
         let this = self.tone_mapped(None, target);
-        let peak = this.peak_bucket();
+        let peak = hdr::Peak::bucket(this.peak);
         if !color::converts(&this.color, target) {
             return this.image;
         }
@@ -146,18 +146,13 @@ impl Decoded {
         ))
     }
 
-    /// The roll-off bucket of the peak, for each route that maps after the resize.
-    fn peak_bucket(&self) -> hdr::Peak {
-        hdr::Peak::bucket(self.peak)
-    }
-
     /// A deep HDR image resized in 16 bit and tone-mapped into `target`. Each other image comes
     /// back unchanged. `color::convert` maps an 8-bit HDR image with the peak that `Decoded` keeps.
     fn tone_mapped(self, box_px: Option<(u32, u32)>, target: ColorTarget) -> Self {
         let Some(map) = hdr::ToneMap::of_source(&self.color, target) else {
             return self;
         };
-        let map = map.with_peak(self.peak_bucket());
+        let map = map.with_peak(hdr::Peak::bucket(self.peak));
         let deep = match self.image {
             DynamicImage::ImageRgb8(_)
             | DynamicImage::ImageRgba8(_)
@@ -182,7 +177,7 @@ impl Decoded {
     pub fn fit_within(self, max_w: u32, max_h: u32) -> RgbaImage {
         let target = color::target();
         let this = self.tone_mapped(Some((max_w, max_h)), target);
-        let peak = this.peak_bucket();
+        let peak = hdr::Peak::bucket(this.peak);
         let size = (this.image.width(), this.image.height());
         let rgb_is_fastest = rgb_resize_is_fastest(size, scaled_down_size(size, (max_w, max_h)));
         let opaque = this.opaque || !this.image.color().has_alpha();
@@ -200,7 +195,7 @@ impl Decoded {
     pub fn fit_for_screen(self, max_w: u32, max_h: u32) -> ScreenImage {
         let target = color::target();
         let this = self.tone_mapped(Some((max_w, max_h)), target);
-        let peak = this.peak_bucket();
+        let peak = hdr::Peak::bucket(this.peak);
         ScreenImage::of_decode(this.image, this.opaque)
             .fit_within(max_w, max_h)
             .convert(&this.color, target, peak)
@@ -211,7 +206,7 @@ impl Decoded {
     pub fn into_screen(self) -> ScreenImage {
         let target = color::target();
         let this = self.tone_mapped(None, target);
-        let peak = this.peak_bucket();
+        let peak = hdr::Peak::bucket(this.peak);
         ScreenImage::of_decode(this.image, this.opaque)
             .convert(&this.color, target, peak)
             .for_crops()

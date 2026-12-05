@@ -7,15 +7,12 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{Moved, OtherVolume, move_once, move_once_with, part_path, same_entry};
+use super::{Moved, move_once, move_once_with, part_path, same_entry};
 
 /// A rename that fails as between two volumes.
 fn two_volumes(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::CrossesDevices.into())
 }
-
-/// The copy with the removal of the old entry.
-const COPY: OtherVolume = OtherVolume::Copy { remove_old: true };
 
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -52,7 +49,7 @@ fn old_and_new() -> (tempfile::TempDir, PathBuf, PathBuf) {
 fn nothing_at_the_old_place_moves_nothing() {
     let root = tempfile::tempdir().unwrap();
     let new = root.path().join("xdg/app");
-    let moved = move_once(&root.path().join("old"), &new, COPY).unwrap();
+    let moved = move_once(&root.path().join("old"), &new).unwrap();
     assert!(matches!(moved, Moved::NoOld), "{moved:?}");
     assert!(!present(&new));
     assert!(
@@ -65,7 +62,7 @@ fn nothing_at_the_old_place_moves_nothing() {
 fn an_existing_new_folder_wins_and_the_old_folder_stays() {
     let (_root, old, new) = old_and_new();
     write(&new.join("b.txt"), "b");
-    let moved = move_once(&old, &new, COPY).unwrap();
+    let moved = move_once(&old, &new).unwrap();
     assert!(matches!(moved, Moved::NewExists), "{moved:?}");
     assert_eq!(read(&old.join("a.txt")), "a");
     assert!(!present(&new.join("a.txt")));
@@ -76,7 +73,7 @@ fn a_link_that_points_nowhere_at_the_new_place_blocks_the_move() {
     let (root, old, new) = old_and_new();
     fs::create_dir_all(new.parent().unwrap()).unwrap();
     symlink(root.path().join("nowhere"), &new).unwrap();
-    let moved = move_once_with(&old, &new, COPY, two_volumes).unwrap();
+    let moved = move_once_with(&old, &new, two_volumes).unwrap();
     assert!(matches!(moved, Moved::NewExists), "{moved:?}");
     assert_eq!(read(&old.join("a.txt")), "a");
     assert!(!present(&root.path().join("nowhere")));
@@ -85,7 +82,7 @@ fn a_link_that_points_nowhere_at_the_new_place_blocks_the_move() {
 #[test]
 fn on_one_volume_one_rename_moves_the_folder_and_makes_the_parent() {
     let (_root, old, new) = old_and_new();
-    let moved = move_once(&old, &new, COPY).unwrap();
+    let moved = move_once(&old, &new).unwrap();
     assert!(matches!(moved, Moved::Renamed), "{moved:?}");
     assert_eq!(read(&new.join("a.txt")), "a");
     assert!(!present(&old));
@@ -95,20 +92,11 @@ fn on_one_volume_one_rename_moves_the_folder_and_makes_the_parent() {
 fn on_one_volume_one_rename_moves_a_file() {
     let (_root, old, new) = old_and_new();
     let (old_file, new_file) = (old.join("a.txt"), new.join("a.txt"));
-    let moved = move_once(&old_file, &new_file, OtherVolume::Leave).unwrap();
+    let moved = move_once(&old_file, &new_file).unwrap();
     assert!(matches!(moved, Moved::Renamed), "{moved:?}");
     assert_eq!(read(&new_file), "a");
     assert!(!present(&old_file));
     assert!(present(&old), "the old folder is the app's business");
-}
-
-#[test]
-fn leave_keeps_the_old_folder_on_the_other_volume() {
-    let (_root, old, new) = old_and_new();
-    let moved = move_once_with(&old, &new, OtherVolume::Leave, two_volumes).unwrap();
-    assert!(matches!(moved, Moved::LeftOnOtherVolume), "{moved:?}");
-    assert_eq!(read(&old.join("a.txt")), "a");
-    assert!(!present(&new));
 }
 
 #[test]
@@ -129,7 +117,7 @@ fn across_volumes_the_copy_keeps_modes_links_and_times_and_then_the_old_folder_g
     // The socket of a daemon that ended: nothing listens on it.
     drop(std::os::unix::net::UnixListener::bind(old.join("sock")).unwrap());
 
-    let moved = move_once_with(&old, &new, COPY, two_volumes).unwrap();
+    let moved = move_once_with(&old, &new, two_volumes).unwrap();
 
     assert!(matches!(moved, Moved::Copied), "{moved:?}");
     let copied = new.join("accounts/signal/key");
@@ -148,21 +136,11 @@ fn across_volumes_the_copy_keeps_modes_links_and_times_and_then_the_old_folder_g
 }
 
 #[test]
-fn without_remove_old_the_copy_leaves_the_old_folder() {
-    let (_root, old, new) = old_and_new();
-    let keep = OtherVolume::Copy { remove_old: false };
-    let moved = move_once_with(&old, &new, keep, two_volumes).unwrap();
-    assert!(matches!(moved, Moved::Copied), "{moved:?}");
-    assert_eq!(read(&new.join("a.txt")), "a");
-    assert_eq!(read(&old.join("a.txt")), "a");
-}
-
-#[test]
 fn across_volumes_a_file_moves_with_its_mode() {
     let (_root, old, new) = old_and_new();
     let (old_file, new_file) = (old.join("a.txt"), new.join("a.txt"));
     set_mode(&old_file, 0o640);
-    let moved = move_once_with(&old_file, &new_file, COPY, two_volumes).unwrap();
+    let moved = move_once_with(&old_file, &new_file, two_volumes).unwrap();
     assert!(matches!(moved, Moved::Copied), "{moved:?}");
     assert_eq!(read(&new_file), "a");
     assert_eq!(mode(&new_file), 0o640);
@@ -177,7 +155,7 @@ fn a_failed_copy_removes_the_part_copy_and_leaves_the_old_folder_whole() {
     write(&locked, "locked");
     set_mode(&locked, 0o000);
 
-    let moved = move_once_with(&old, &new, COPY, two_volumes);
+    let moved = move_once_with(&old, &new, two_volumes);
 
     set_mode(&locked, 0o600);
     let error = moved.unwrap_err();
@@ -194,7 +172,7 @@ fn the_part_copy_of_an_earlier_run_goes_first() {
     let (_root, old, new) = old_and_new();
     let part = part_path(&new).unwrap();
     write(&part.join("half.txt"), "half");
-    let moved = move_once_with(&old, &new, COPY, two_volumes).unwrap();
+    let moved = move_once_with(&old, &new, two_volumes).unwrap();
     assert!(matches!(moved, Moved::Copied), "{moved:?}");
     assert_eq!(read(&new.join("a.txt")), "a");
     assert!(!present(&new.join("half.txt")));
@@ -204,7 +182,7 @@ fn the_part_copy_of_an_earlier_run_goes_first() {
 #[test]
 fn a_rename_error_of_another_kind_copies_nothing_and_names_both_paths() {
     let (_root, old, new) = old_and_new();
-    let error = move_once_with(&old, &new, COPY, |_, _| {
+    let error = move_once_with(&old, &new, |_, _| {
         Err(io::ErrorKind::PermissionDenied.into())
     })
     .unwrap_err();
@@ -229,7 +207,7 @@ fn an_old_entry_that_cannot_go_gives_the_copy_and_the_error() {
     let new_file = new.join("a.txt");
     set_mode(&old, 0o500);
 
-    let moved = move_once_with(&old_file, &new_file, COPY, two_volumes);
+    let moved = move_once_with(&old_file, &new_file, two_volumes);
 
     set_mode(&old, 0o700);
     let moved = moved.unwrap();
@@ -247,7 +225,7 @@ fn a_socket_at_the_old_place_cannot_cross_volumes() {
     let old = root.path().join("sock");
     drop(std::os::unix::net::UnixListener::bind(&old).unwrap());
     let new = root.path().join("new/sock");
-    let error = move_once_with(&old, &new, COPY, two_volumes).unwrap_err();
+    let error = move_once_with(&old, &new, two_volumes).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert!(present(&old));
     assert!(!present(&new));
@@ -256,7 +234,7 @@ fn a_socket_at_the_old_place_cannot_cross_volumes() {
 #[test]
 fn a_new_place_without_a_file_name_cannot_take_a_copy() {
     let (_root, old, _) = old_and_new();
-    let error = move_once_with(&old, Path::new(""), COPY, two_volumes).unwrap_err();
+    let error = move_once_with(&old, Path::new(""), two_volumes).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert!(error.to_string().ends_with("has no file name"), "{error}");
     assert_eq!(read(&old.join("a.txt")), "a");

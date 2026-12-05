@@ -15,6 +15,12 @@
 - Done: a `cargo update` of `Cargo.lock` (`2d76662`), with `windows-sys` 0.101 as a new entry.
 - Done before 2026-11-29: `time::{Anchor, Spoken, ClockWord}`, `EditorError::Kept`, the
   `place_crop` of the glisr map and `Icon::PersonSimpleRun`. The git history holds the details.
+- Done (uncommitted, 2026-12-05): the fixes of the ponytail audit. An editor save that is not
+  UTF-8 keeps the text. A picture of zero width is an error. A bare number that is no hour
+  stays text in `Spoken`. Other fixes: the sweep of old sips TIFFs and of old cubes, one probe
+  budget, the fsync of the cross-volume move, and the cell size capped at u16. Removed:
+  `OtherVolume`, `LateAnswers::kitty` and `PANIC_RELEASED` (agendr, schnattr and phewr changed
+  their call sites).
 - Open (agent): none.
 - Open (user): test the crop scroll of the glisr map in herdr and
   Ghostty: no real terminal showed a crop yet.

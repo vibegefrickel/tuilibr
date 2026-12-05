@@ -2,8 +2,8 @@
 //!
 //! A video loop shows 12 frames spread over the clip, each for [`VIDEO_FRAME_INTERVAL`]. One
 //! ffmpeg run decodes only the keyframes. A short clip with fewer keyframes decodes at a
-//! constant rate, and a clip longer than [`LONG_CLIP_SECONDS`] seeks to 12 points. An
-//! animation keeps its frames and delays, within [`MAX_ANIMATION_FRAMES`] and [`MAX_LOOP_FPS`].
+//! constant rate. A clip longer than [`LONG_CLIP_SECONDS`] or with more than
+//! [`DENSE_BYTES_PER_SECOND`] seeks to 12 points. An animation keeps its frames and delays, within [`MAX_ANIMATION_FRAMES`] and [`MAX_LOOP_FPS`].
 //! The frames take the first-frame chain at half the grid picture size.
 
 use super::Tools;
@@ -16,6 +16,7 @@ use super::probe::VideoInfo;
 use crate::pictures::decode::color;
 use image::RgbaImage;
 use std::cell::Cell;
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -72,6 +73,13 @@ const LONG_CLIP_SECONDS: f64 = 60.0;
 
 /// Up to this length, a clip with few keyframes decodes at a constant rate (10 s of 4K: 1 s).
 const SHORT_CLIP_SECONDS: f64 = 20.0;
+
+/// Above this byte rate, a video loop seeks to its 12 frames at any length. In `ProRes`, `MJPEG`
+/// or `DNxHD` each frame is a keyframe, and a keyframe run reads and decodes the whole file. The
+/// video of a phone stays below 16 MB/s.
+// shortcut: the byte rate stands in for an intra-only codec. Upgrade to the `codec_name` of the
+// probe when a low-rate intra-only clip reads too much.
+const DENSE_BYTES_PER_SECOND: f64 = 16e6;
 
 /// The most frames of an animation loop.
 pub(super) const MAX_ANIMATION_FRAMES: usize = 48;
@@ -169,10 +177,11 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// The keyframes, a constant-rate run for a short clip, or 12 seeks for a long clip.
+    /// The keyframes, a constant-rate run for a short clip, or 12 seeks for a long clip or a
+    /// clip with a high byte rate.
     fn video_frames(&self) -> io::Result<Vec<RgbaImage>> {
         let duration = self.info.duration;
-        if duration > LONG_CLIP_SECONDS {
+        if duration > LONG_CLIP_SECONDS || is_dense(self.path, duration) {
             return self.seek_frames(duration);
         }
         // A clip with no length can run for hours: cap its frames.
@@ -318,6 +327,18 @@ fn seek_points(duration: f64) -> Vec<f64> {
             index * step
         })
         .collect()
+}
+
+/// Whether the clip at `path` has more than [`DENSE_BYTES_PER_SECOND`]. A clip without a length
+/// is never dense: its keyframe run has a cap.
+fn is_dense(path: &Path, duration: f64) -> bool {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a file length far above 2^53 bytes does not exist"
+    )]
+    let rate = |length: u64| length as f64 / duration;
+    duration > 0.0
+        && fs::metadata(path).is_ok_and(|metadata| rate(metadata.len()) > DENSE_BYTES_PER_SECOND)
 }
 
 /// `want` items, evenly spread from the first one.
@@ -571,6 +592,39 @@ mod tests {
         assert!(starts[1].contains("-frames:v 12"), "{}", starts[1]);
         assert!(!starts[1].contains("-skip_frame"), "{}", starts[1]);
         assert_eq!(frames.frames.len(), 12);
+    }
+
+    /// A short `ProRes` clip: 30 s at 20 MB/s, as a sparse file.
+    #[test]
+    fn dense_clip_seeks_per_point() {
+        let info = clip(30.0);
+        let decoder = fake_decoder(info.clone());
+        for index in 0..VIDEO_LOOP_FRAMES {
+            let mut run = frames_for(&info, VIDEO_LOOP_FRAMES);
+            decoder.queue_run(vec![run.swap_remove(index)]);
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mov");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(600_000_000)
+            .unwrap();
+        let frames = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            &path,
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(decoder.starts().len(), VIDEO_LOOP_FRAMES);
+        assert!(
+            decoder.starts()[1].contains("-ss 2.500"),
+            "{}",
+            decoder.starts()[1]
+        );
+        assert_eq!(frames.frames.len(), VIDEO_LOOP_FRAMES);
     }
 
     #[test]

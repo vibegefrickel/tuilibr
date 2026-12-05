@@ -145,6 +145,14 @@ fn keeps_words_that_only_look_like_a_time() {
     );
     assert_eq!(parse("Frankfurt an der Oder").rest, "Frankfurt an der Oder");
     assert_eq!(
+        parse("42 Wall Street"),
+        spoken("42 Wall Street", None, None, Anchor::At)
+    );
+    assert_eq!(
+        parse("tomorrow 30 min"),
+        spoken("30 min", Some(date(2026, 11, 30)), None, Anchor::At)
+    );
+    assert_eq!(
         parse("Bern tomorrow 11"),
         spoken(
             "Bern",

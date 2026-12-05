@@ -6,8 +6,9 @@ use crate::pictures::decode;
 use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::{self, SourceColor};
 use exif::{In, Tag};
+use image::error::{LimitError, LimitErrorKind};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 use std::io;
 use std::path::Path;
 
@@ -120,7 +121,7 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let format = reader.format();
 
-    match decode_upright(reader) {
+    match decode_oriented(reader, None, None) {
         Ok(mut decoded) => {
             add_file_color(&mut decoded, path, format);
             Ok(decoded)
@@ -140,23 +141,23 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
     }
 }
 
-/// Decode with `image` and apply the EXIF orientation that its decoder reads. A float image
-/// (EXR, HDR) maps to 8 bit.
-pub fn decode_upright<R: io::BufRead + io::Seek>(
-    reader: ImageReader<R>,
-) -> image::ImageResult<Decoded> {
-    decode_oriented(reader, None, None)
-}
-
-/// The one decode path of `image`. `orientation` wins over the EXIF of the decoder. `jpeg` holds
-/// the color of a JPEG, read from its tags, else the decoder gives it. The allocation limit of
-/// `ImageReader::decode` applies in each case.
-fn decode_oriented<R: io::BufRead + io::Seek>(
+/// The one decode path of `image`. `orientation` wins over the EXIF of the decoder, else the
+/// decode applies that EXIF orientation. `color` holds the color of a JPEG, read from its tags,
+/// else the decoder gives it. A float image (EXR, HDR) maps to 8 bit. The allocation limit of
+/// `ImageReader::decode` applies in each case. An image without pixels is an error, because the
+/// color conversion and the Kitty layer need a width and a height.
+pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     reader: ImageReader<R>,
     orientation: Option<Orientation>,
     color: Option<SourceColor>,
 ) -> image::ImageResult<Decoded> {
     let mut decoder = reader.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 {
+        return Err(ImageError::Limits(LimitError::from_kind(
+            LimitErrorKind::DimensionError,
+        )));
+    }
     // A broken EXIF block must not stop the decode of the pixels.
     let orientation =
         orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
@@ -233,7 +234,7 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JPEG_HEAD_BYTES, add_file_color, decode_raster, decode_upright, jpeg_head_size};
+    use super::{JPEG_HEAD_BYTES, add_file_color, decode_oriented, decode_raster, jpeg_head_size};
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
     use image::{ImageFormat, ImageReader};
@@ -278,6 +279,21 @@ mod tests {
         }
     }
 
+    /// A GIF with a logical screen of 0 x 16 pixels and one frame of 1 x 1 pixel.
+    const EMPTY_GIF: [u8; 35] = [
+        b'G', b'I', b'F', b'8', b'9', b'a', 0, 0, 16, 0, 0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2C,
+        0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3B,
+    ];
+
+    #[test]
+    fn an_image_without_pixels_is_an_error() {
+        let dir = test_dir();
+        let path = dir.path().join("empty.gif");
+        std::fs::write(&path, EMPTY_GIF).unwrap();
+        let error = decode_raster(&path, None).unwrap_err();
+        assert!(error.to_string().contains("limit"), "{error}");
+    }
+
     #[test]
     fn png_orientation_6_decodes_upright() {
         let decoded = decode_raster(&fixture("png/orientation-6.png"), None)
@@ -293,7 +309,7 @@ mod tests {
     fn file_color_reads_tiff_and_jpeg_tags() {
         let open = |path: &Path| {
             let reader = ImageReader::open(path).unwrap().with_guessed_format();
-            decode_upright(reader.unwrap()).unwrap()
+            decode_oriented(reader.unwrap(), None, None).unwrap()
         };
         let dir = test_dir();
         let jpeg = dir.path().join("adobe.jpg");

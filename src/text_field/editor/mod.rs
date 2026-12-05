@@ -160,9 +160,9 @@ pub(crate) fn editor_command(variable: impl Fn(&str) -> Option<OsString>) -> Opt
 /// Opens `text` with the editor `command` and returns the edited text.
 ///
 /// The command splits on whitespace: the first word is the program, the rest are arguments before
-/// the file path (`code --wait`). A vim gets two more arguments, so the cursor sits at the end of
-/// the text in insert mode. An empty command gives `EditorError::NoEditor`. The caller gives the
-/// command, so that a test can use a fake editor.
+/// the file path (`code --wait`). A vim gets the `insert_mode_arguments`, so the cursor sits at
+/// the end of the text in insert mode. An empty command gives `EditorError::NoEditor`. The caller
+/// gives the command, so that a test can use a fake editor.
 pub(crate) fn edit_text_with(
     command: &str,
     text: &str,
@@ -186,21 +186,23 @@ pub(crate) fn edit_text_with(
             EditorError::Failed(status)
         });
     }
-    let edited = fs::read_to_string(&file.path).map_err(EditorError::File)?;
-    Ok(finish_text(&edited, multi_line))
+    // A byte that is not UTF-8 becomes U+FFFD, so that a Latin-1 save keeps the rest of the text.
+    let edited = fs::read(&file.path).map_err(EditorError::File)?;
+    Ok(finish_text(&String::from_utf8_lossy(&edited), multi_line))
 }
 
 /// The arguments that put a vim at the end of the text in insert mode: the last line, then
-/// `startinsert!`, which appends after the last character. Another editor gets none.
+/// `startinsert!`, which appends after the last character. A GUI vim also gets `-f`, so that it
+/// stays in the foreground until the user closes the file. Another editor gets none.
 pub(crate) fn insert_mode_arguments(program: &str) -> &'static [&'static str] {
     let name = Path::new(program)
         .file_name()
         .and_then(OsStr::to_str)
         .unwrap_or(program);
-    if matches!(name, "vim" | "nvim" | "vi" | "gvim" | "mvim") {
-        &["+", "+startinsert!"]
-    } else {
-        &[]
+    match name {
+        "vim" | "nvim" | "vi" => &["+", "+startinsert!"],
+        "gvim" | "mvim" => &["-f", "+", "+startinsert!"],
+        _ => &[],
     }
 }
 

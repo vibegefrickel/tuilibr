@@ -332,10 +332,7 @@ mod tests {
             assert_eq!(poll_timeout(&mut idle), POLL, "no held key");
 
             // A key that can start an answer waits for the rest of the answer.
-            let mut holding = LateAnswerFilter::new(LateAnswers {
-                kitty: 1,
-                foreground: false,
-            });
+            let mut holding = LateAnswerFilter::new(LateAnswers { foreground: false });
             let read = Instant::now()
                 .checked_sub(ANSWER_WAIT.saturating_sub(Duration::from_millis(10)))
                 .unwrap();

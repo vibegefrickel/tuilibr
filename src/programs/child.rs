@@ -53,6 +53,8 @@ pub fn output_within(mut command: Command, timeout: Duration) -> io::Result<Outp
         }
         thread::sleep(OUTPUT_POLL);
     };
+    // shortcut: the joins wait with no limit, so a grandchild that keeps a pipe open holds them.
+    // Upgrade to a join with the rest of the deadline when a caller runs a program that forks.
     Ok(Output {
         status,
         stdout: stdout.join().unwrap_or_default(),

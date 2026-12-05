@@ -2,7 +2,7 @@
 
 mod write;
 
-pub use self::write::write_cache_file;
+pub(crate) use self::write::write_cache_file;
 use image::RgbaImage;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ fn thumbnail_cache_version() -> String {
 }
 
 /// QOI decodes twice as fast as PNG at the same file size.
-pub const CACHE_FORMAT: image::ImageFormat = image::ImageFormat::Qoi;
+pub(crate) const CACHE_FORMAT: image::ImageFormat = image::ImageFormat::Qoi;
 
 const CACHE_EXTENSION: &str = "qoi";
 
@@ -23,7 +23,7 @@ const CACHE_EXTENSION: &str = "qoi";
 const OLD_CACHE_EXTENSION: &str = "png";
 
 /// The extension of the loop files of the grid. The prune counts them like the stills.
-pub const LOOP_EXTENSION: &str = "loop";
+pub(crate) const LOOP_EXTENSION: &str = "loop";
 
 /// A file that a hit has not touched for this long gets a new modification time.
 const TOUCH_AGE: std::time::Duration = std::time::Duration::from_hours(24);
@@ -130,7 +130,11 @@ impl CacheEntry {
 }
 
 /// The cache entry of `path` at `target` with the current version. `None` without a stamp.
-pub fn thumbnail_entry(cache_dir: &Path, path: &Path, target: (u32, u32)) -> Option<CacheEntry> {
+pub(crate) fn thumbnail_entry(
+    cache_dir: &Path,
+    path: &Path,
+    target: (u32, u32),
+) -> Option<CacheEntry> {
     cache_entry(
         cache_dir,
         path,
@@ -245,7 +249,7 @@ fn write_key_bytes(
 }
 
 /// The cache file for a `version` and an `extension`. A loop cache names its own version.
-pub fn cache_file_path(
+pub(crate) fn cache_file_path(
     cache_dir: &Path,
     path: &Path,
     target: (u32, u32),
@@ -303,7 +307,7 @@ impl PathCounter {
 pub static KEY_COMPUTATIONS: PathCounter = PathCounter::new();
 
 /// The file is gone, or its time does not read.
-pub fn no_cache_key() -> io::Error {
+pub(crate) fn no_cache_key() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "the file has no cache key")
 }
 

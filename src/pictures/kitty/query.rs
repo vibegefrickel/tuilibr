@@ -35,8 +35,6 @@ pub struct StartAnswers {
 /// The start answers that did not come in time and can still come late, as key presses.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct LateAnswers {
-    /// The owed Kitty answers. After a device attributes answer, no Kitty answer is owed.
-    pub kitty: usize,
     /// An OSC answer is owed: the OSC 10 answer did not come. The OSC 4 answers of the palette
     /// can come late before it. It stays owed after DA1. Only the OSC 10 answer pays for it, else
     /// `OWED_FOR` of the filter ends it.
@@ -85,14 +83,14 @@ pub fn query_cell_size_palette_and_probe(
             Instant::now() + PROBE_TIMEOUT,
         );
     }
-    start_and_palette(&answer, answers)
+    start_and_palette(&answer)
 }
 
 /// The start answers and the palette of the bytes `answer`. A missing palette answer adds no owed
 /// OSC answer: the terminal answers OSC 4 before OSC 10, so a palette answer can come late only
 /// with a missing OSC 10 answer, and that answer is owed already.
-fn start_and_palette(answer: &[u8], answers: usize) -> (StartAnswers, PaletteAnswers) {
-    (start_answers(answer, answers), parse_palette(answer))
+fn start_and_palette(answer: &[u8]) -> (StartAnswers, PaletteAnswers) {
+    (start_answers(answer), parse_palette(answer))
 }
 
 /// Read the start answers until `deadline`. A separate function, so that a test can drive the
@@ -177,22 +175,14 @@ fn foreground_end(answer: &[u8]) -> Option<usize> {
     Some(start + bell.into_iter().chain(terminator).min()?)
 }
 
-fn start_answers(answer: &[u8], answers: usize) -> StartAnswers {
-    let received = string_terminator_ends(answer).count();
+fn start_answers(answer: &[u8]) -> StartAnswers {
     let last_end = string_terminator_ends(answer).last();
-    let attributes = device_attributes_end(answer).is_some();
-    let probe_complete = string_terminators_end(answer, answers).is_some() || attributes;
     let foreground = parse_foreground(answer);
     StartAnswers {
         cell_px: parse_cell_size_report(answer),
         foreground,
         probe: last_end.map(|end| answer[..end].to_vec()),
         late_answers: LateAnswers {
-            kitty: if probe_complete {
-                0
-            } else {
-                answers.saturating_sub(received)
-            },
             // A missing OSC 10 answer can come late in any order: before the Kitty answers,
             // and after DA1 in Ghostty 1.4.
             foreground: foreground.is_none(),
@@ -355,14 +345,15 @@ fn cell_size_report_end(answer: &[u8]) -> Option<usize> {
     Some(start + length + 1)
 }
 
-/// The cell size in `CSI 6 ; height ; width t`. `None` for any other answer or a zero size.
+/// The cell size in `CSI 6 ; height ; width t`. `None` for any other answer or a zero size. A
+/// side above `u16::MAX` is `None` too, so that the pixel box of a page of cells fits a `u32`.
 fn parse_cell_size_report(answer: &[u8]) -> Option<(u32, u32)> {
     let text = std::str::from_utf8(answer).ok()?;
     let (_, report) = text.split_once("\x1b[6;")?;
     let (fields, _) = report.split_once('t')?;
     let (height, width) = fields.split_once(';')?;
-    let (width, height) = (width.parse::<u32>().ok()?, height.parse::<u32>().ok()?);
-    (width > 0 && height > 0).then_some((width, height))
+    let (width, height) = (width.parse::<u16>().ok()?, height.parse::<u16>().ok()?);
+    (width > 0 && height > 0).then_some((u32::from(width), u32::from(height)))
 }
 
 fn cell_pixel_size(ws: &crossterm::terminal::WindowSize) -> (u32, u32) {
@@ -432,7 +423,7 @@ mod tests {
         let attributes = b"\x1b[?62;22;52c".as_slice();
         let palette = palette_answers();
         let whole = [cell, palette.as_slice(), FOREGROUND, attributes].concat();
-        let (answers, colors) = start_and_palette(&whole, 0);
+        let (answers, colors) = start_and_palette(&whole);
         assert!(colors.iter().all(Option::is_some));
         assert_eq!(answers.late_answers, LateAnswers::default());
         assert!(
@@ -441,7 +432,7 @@ mod tests {
         );
 
         let without = [cell, FOREGROUND, attributes].concat();
-        let (answers, colors) = start_and_palette(&without, 0);
+        let (answers, colors) = start_and_palette(&without);
         assert!(colors.iter().all(Option::is_none));
         assert_eq!(
             answers.late_answers,
@@ -450,14 +441,11 @@ mod tests {
         );
 
         let neither = [cell, attributes].concat();
-        let (answers, colors) = start_and_palette(&neither, 0);
+        let (answers, colors) = start_and_palette(&neither);
         assert!(colors.iter().all(Option::is_none));
         assert_eq!(
             answers.late_answers,
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            },
+            LateAnswers { foreground: true },
             "the palette answers and the OSC 10 answer can still come"
         );
     }
@@ -479,6 +467,7 @@ mod tests {
         assert_eq!(parse_cell_size_report(b""), None);
         assert_eq!(parse_cell_size_report(b"\x1b[0n"), None);
         assert_eq!(parse_cell_size_report(b"\x1b[6;0;18t"), None);
+        assert_eq!(parse_cell_size_report(b"\x1b[6;3000000000;18t"), None);
         assert_eq!(parse_cell_size_report(b"\x1b[6;43t"), None);
         assert_eq!(parse_cell_size_report(b"\x1b[6;x;18t"), None);
     }
@@ -500,7 +489,7 @@ mod tests {
             [probe, cell, FOREGROUND].concat(),
         ] {
             assert_eq!(start_answers_end(&answer, 1), Some(answer.len()));
-            let answers = start_answers(&answer, 1);
+            let answers = start_answers(&answer);
             assert_eq!(answers.cell_px, Some((18, 43)));
             assert_eq!(answers.late_answers, LateAnswers::default());
             let probe_answer = answers.probe.unwrap();
@@ -532,17 +521,13 @@ mod tests {
         let animation = b"\x1b_Gi=32;OK\x1b\\".as_slice();
         let answer = [transfer, cell, FOREGROUND, animation].concat();
         assert_eq!(start_answers_end(&answer, 2), Some(answer.len()));
-        let answers = start_answers(&answer, 2);
+        let answers = start_answers(&answer);
         assert_eq!(answers.late_answers, LateAnswers::default());
         assert_eq!(answers.probe.as_deref(), Some(answer.as_slice()));
 
         let first_only = [cell, transfer].concat();
         assert_eq!(start_answers_end(&first_only, 2), None);
-        let answers = start_answers(&first_only, 2);
-        assert_eq!(
-            answers.late_answers.kitty, 1,
-            "the second answer can still come"
-        );
+        let answers = start_answers(&first_only);
         assert_eq!(answers.probe.as_deref(), Some(first_only.as_slice()));
         let no_kitty = [cell, FOREGROUND].concat();
         assert_eq!(
@@ -561,14 +546,11 @@ mod tests {
         let answer = [cell, transfer, attributes].concat();
         assert_eq!(start_answers_end(&answer, 2), Some(answer.len()));
         assert_eq!(all_answers_end(&answer, 2), None, "the grace read follows");
-        let answers = start_answers(&answer, 2);
+        let answers = start_answers(&answer);
         assert_eq!(answers.cell_px, Some((18, 43)));
         assert_eq!(
             answers.late_answers,
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            },
+            LateAnswers { foreground: true },
             "no Kitty answer can come late, but the missing OSC 10 answer can"
         );
         assert_eq!(
@@ -609,7 +591,7 @@ mod tests {
         assert_eq!(all_answers_end(&answer, 1), Some(answer.len()));
         let typed = [answer.as_slice(), b"j"].concat();
         assert_eq!(all_answers_end(&typed, 1), Some(answer.len()));
-        let answers = start_answers(&answer, 1);
+        let answers = start_answers(&answer);
         assert_eq!(answers.cell_px, Some((18, 43)));
         assert!(answers.foreground.is_some());
         assert_eq!(answers.probe.as_deref(), Some(answer.as_slice()));
@@ -636,18 +618,15 @@ mod tests {
         assert_eq!(start_answers_end(attributes, 1), Some(attributes.len()));
         assert_eq!(all_answers_end(attributes, 1), None);
         assert_eq!(all_answers_end(attributes, 0), None, "OSC 10 is missing");
-        let answers = start_answers(attributes, 1);
+        let answers = start_answers(attributes);
         assert_eq!((answers.cell_px, answers.probe), (None, None));
         assert_eq!(
             answers.late_answers,
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            },
+            LateAnswers { foreground: true },
             "after DA1, only the OSC 10 answer is owed"
         );
         let color = b"\x1b]10;rgb:ff/ff/ff\x07".as_slice();
-        let answers = start_answers(&[attributes, color].concat(), 1);
+        let answers = start_answers(&[attributes, color].concat());
         assert_eq!(
             answers.late_answers,
             LateAnswers::default(),
@@ -676,7 +655,7 @@ mod tests {
         ] {
             let answer = [cell, color, probe].concat();
             assert_eq!(start_answers_end(&answer, 1), Some(answer.len()));
-            let answers = start_answers(&answer, 1);
+            let answers = start_answers(&answer);
             let foreground = answers.foreground.unwrap();
             assert_eq!(foreground[0], 255);
             assert!((128..=137).contains(&foreground[1]), "{foreground:?}");
@@ -695,47 +674,30 @@ mod tests {
 
     #[test]
     fn timeout_keeps_early_answer() {
-        let only_cell = start_answers(b"\x1b[6;43;18t", 1);
+        let only_cell = start_answers(b"\x1b[6;43;18t");
         assert_eq!(only_cell.cell_px, Some((18, 43)));
         assert_eq!(only_cell.probe, None);
-        assert_eq!(
-            only_cell.late_answers,
-            LateAnswers {
-                kitty: 1,
-                foreground: true
-            }
-        );
-        let only_probe = start_answers(b"\x1b_Gi=31;OK\x1b\\", 1);
+        assert_eq!(only_cell.late_answers, LateAnswers { foreground: true });
+        let only_probe = start_answers(b"\x1b_Gi=31;OK\x1b\\");
         assert_eq!(only_probe.cell_px, None);
         assert_eq!(
             only_probe.probe.as_deref(),
             Some(b"\x1b_Gi=31;OK\x1b\\".as_slice())
         );
-        let other_apc = start_answers(b"\x1b_Xother\x1b\\", 1);
+        let other_apc = start_answers(b"\x1b_Xother\x1b\\");
         assert_eq!(
             other_apc.probe, None,
             "only an APC with G is a Kitty answer"
         );
-        assert_eq!(other_apc.late_answers.kitty, 1);
-        let nothing = start_answers(b"", 1);
+        let nothing = start_answers(b"");
         assert_eq!((nothing.cell_px, nothing.probe), (None, None));
         assert_eq!(
             nothing.late_answers,
-            LateAnswers {
-                kitty: 1,
-                foreground: true
-            },
-            "the OSC 10 and the Kitty answer"
+            LateAnswers { foreground: true },
+            "the OSC 10 answer"
         );
-        let with_color = start_answers(b"\x1b]10;rgb:ff/ff/ff\x07", 1);
-        assert_eq!(
-            with_color.late_answers,
-            LateAnswers {
-                kitty: 1,
-                foreground: false
-            },
-            "only the Kitty answer"
-        );
+        let with_color = start_answers(b"\x1b]10;rgb:ff/ff/ff\x07");
+        assert_eq!(with_color.late_answers, LateAnswers::default());
     }
 
     fn window(columns: u16, rows: u16, width: u16, height: u16) -> WindowSize {
@@ -840,7 +802,7 @@ mod tests {
         read_start_answers(&mut tty, &mut answer, 1, deadline);
         drop(writer.join().unwrap());
         assert_eq!(answer, [early, late.as_slice()].concat());
-        let answers = start_answers(&answer, 1);
+        let answers = start_answers(&answer);
         assert!(answers.foreground.is_some());
         assert!(answers.probe.unwrap().ends_with(b"\x1b_Gi=31;OK\x1b\\"));
     }
@@ -910,7 +872,7 @@ mod tests {
         );
         drop(writer.join().unwrap());
         assert_eq!(answer, [early, attributes, FOREGROUND].concat());
-        let answers = start_answers(&answer, 1);
+        let answers = start_answers(&answer);
         assert!(answers.foreground.is_some());
         assert_eq!(answers.late_answers, LateAnswers::default());
     }
@@ -931,14 +893,8 @@ mod tests {
             waited + Duration::from_millis(50) < PROBE_TIMEOUT,
             "{waited:?}"
         );
-        let answers = start_answers(&read, 1);
+        let answers = start_answers(&read);
         assert_eq!(answers.foreground, None);
-        assert_eq!(
-            answers.late_answers,
-            LateAnswers {
-                kitty: 0,
-                foreground: true
-            }
-        );
+        assert_eq!(answers.late_answers, LateAnswers { foreground: true });
     }
 }

@@ -1,9 +1,9 @@
 //! The one-time move of a folder or a file to a new place, for an app that changes where it keeps
 //! its files.
 //!
-//! On one volume, one rename moves the entry. Across two volumes, the caller selects the action:
-//! leave the old entry, or copy it, compare the copy and then remove the old entry. The function
-//! returns what it did, and the app logs it.
+//! On one volume, one rename moves the entry. Across two volumes, the move copies the entry,
+//! writes the copy to the disk, compares it and then removes the old entry. The function returns
+//! what it did, and the app logs it.
 
 use std::fs::{self, FileType};
 use std::io::{self, Read as _};
@@ -14,19 +14,6 @@ mod tests;
 
 /// The end of the name of the part copy beside the new place.
 const PART_SUFFIX: &str = ".part";
-
-/// The action of `move_once` when the old and the new place are on two volumes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OtherVolume {
-    /// Leave the old entry and move nothing, for a cache that the app can fill again.
-    Leave,
-    /// Copy the old entry, compare the copy and put it at the new place. With `remove_old`, the
-    /// old entry goes after the copy, else it stays for the app.
-    Copy {
-        /// Whether the old entry goes after a copy that the compare found equal.
-        remove_old: bool,
-    },
-}
 
 /// What `move_once` found and did, so that the app can log the step.
 #[derive(Debug)]
@@ -39,40 +26,37 @@ pub enum Moved {
     /// One rename moved the old entry to the new place.
     Renamed,
     /// The old entry is on another volume. The new place holds a copy that the compare found
-    /// equal. The old entry went. If the caller set `remove_old` to false, the old entry stays.
+    /// equal. The old entry went.
     Copied,
     /// The new place holds a copy that the compare found equal, but the removal of the old entry
     /// failed with this error. The app tells the user to remove the old entry.
     CopiedOldStays(io::Error),
-    /// The old entry is on another volume and stays, because the caller selected
-    /// `OtherVolume::Leave`. Nothing moved.
-    LeftOnOtherVolume,
 }
 
 /// Moves the folder or the file `old` to `new` one time, so that an app can change where it keeps
 /// its files.
 ///
 /// Nothing at `old` gives `NoOld`. An entry at `new` gives `NewExists`, also a link that points
-/// nowhere, and `old` stays. Else the parent of `new` comes first, then one rename. A rename
-/// across two volumes follows `other_volume`. A copy goes to `.<name>.part` beside `new` and keeps
-/// the modes, the file times and the links. A socket or a FIFO in a folder stays behind. After the
-/// compare, the part copy becomes `new`, and only then does `old` go. A failed copy removes the
-/// part copy and leaves `old` as it was. A part copy of an earlier run that stopped goes first.
+/// nowhere, and `old` stays. Else the parent of `new` comes first, then one rename. Across two
+/// volumes, a copy goes to `.<name>.part` beside `new` and keeps the modes, the file times and the
+/// links. A socket or a FIFO in a folder stays behind. Each copied file goes to the disk before
+/// the compare. After the compare, the part copy becomes `new`, and only then does `old` go. A
+/// failed copy removes the part copy and leaves `old` as it was. A part copy of an earlier run
+/// that stopped goes first.
 ///
 /// Only one process at a time must move to `new`. If the app needs a lock for that, the app holds
 /// it.
-pub fn move_once(old: &Path, new: &Path, other_volume: OtherVolume) -> io::Result<Moved> {
-    move_once_with(old, new, other_volume, |from, to| fs::rename(from, to))
+pub fn move_once(old: &Path, new: &Path) -> io::Result<Moved> {
+    move_once_with(old, new, |from, to| fs::rename(from, to))
 }
 
 /// `move_once` with the rename of the caller, so that a test can act as two volumes.
 ///
-/// A rename that fails with `ErrorKind::CrossesDevices` makes the copy of `other_volume`. The copy
-/// and the rename of the part copy use `std::fs`.
+/// A rename that fails with `ErrorKind::CrossesDevices` makes the copy. The copy and the rename of
+/// the part copy use `std::fs`.
 pub fn move_once_with(
     old: &Path,
     new: &Path,
-    other_volume: OtherVolume,
     rename: impl Fn(&Path, &Path) -> io::Result<()>,
 ) -> io::Result<Moved> {
     if !is_present(old)? {
@@ -95,13 +79,7 @@ pub fn move_once_with(
             ));
         }
     }
-    let OtherVolume::Copy { remove_old } = other_volume else {
-        return Ok(Moved::LeftOnOtherVolume);
-    };
     copy_into_place(old, new)?;
-    if !remove_old {
-        return Ok(Moved::Copied);
-    }
     Ok(match remove_entry(old) {
         Ok(()) => Moved::Copied,
         Err(error) => Moved::CopiedOldStays(error),
@@ -119,7 +97,8 @@ fn is_present(path: &Path) -> io::Result<bool> {
 }
 
 /// Copies `old` to the part copy beside `new`, compares the two and renames the part copy to
-/// `new`. A failed step removes the part copy, never `old`.
+/// `new`. The folder of `new` goes to the disk after the rename, so that a crash after the removal
+/// of `old` finds `new`. A failed step removes the part copy, never `old`.
 fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
     let part = part_path(new)?;
     remove_entry(&part)
@@ -130,7 +109,8 @@ fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
                 &error,
                 &format!("cannot rename {} to {}", part.display(), new.display()),
             )
-        })
+        })?;
+        sync_folder_of(new)
     });
     if copied.is_err() {
         #[expect(
@@ -140,6 +120,15 @@ fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
         let _ = remove_entry(&part);
     }
     copied
+}
+
+/// Writes the folder that holds `path` to the disk, so that a new name in it stays after a crash.
+fn sync_folder_of(path: &Path) -> io::Result<()> {
+    let folder = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::File::open(folder)?.sync_all()
 }
 
 /// The part copy of a move to `new`: `.<name>.part` in the same folder.
@@ -194,14 +183,17 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::set_permissions(to, fs::symlink_metadata(from)?.permissions())
 }
 
-/// Copies one file with its mode and its times. A cache trim of an app reads the times.
+/// Copies one file with its mode and its times, and writes it to the disk. A cache trim of an app
+/// reads the times. The compare then reads the bytes on the disk, and the old file can go.
 fn copy_file(from: &Path, to: &Path) -> io::Result<()> {
     fs::copy(from, to)?;
     let metadata = fs::metadata(from)?;
     let times = fs::FileTimes::new()
         .set_accessed(metadata.accessed()?)
         .set_modified(metadata.modified()?);
-    fs::File::open(to)?.set_times(times)
+    let file = fs::File::open(to)?;
+    file.set_times(times)?;
+    file.sync_all()
 }
 
 /// Whether the copy `to` of the entry `from` has the same kind, the same mode, the same bytes and
