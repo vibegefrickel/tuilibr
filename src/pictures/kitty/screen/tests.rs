@@ -965,3 +965,46 @@ fn a_crop_stores_the_pixels_once_and_a_new_crop_only_moves_the_placement() {
         "a new crop sends no pixels and keeps the placement id"
     );
 }
+
+#[test]
+fn a_crop_under_the_cells_places_with_the_z_index_and_a_layer_change_places_again() {
+    let mut screen = Screen::default();
+    let cells = Rect::new(0, 1, 6, 3);
+    let crop = Crop {
+        x: 0,
+        y: 0,
+        width: 2,
+        height: 1,
+    };
+    let mut crop_frame = |under: bool| {
+        let mut frame = Placements::default();
+        if under {
+            frame.place_crop_under(7, cells, crop);
+        } else {
+            frame.place_crop(7, cells, crop);
+        }
+        flush(&mut screen, &mut frame, &[], |_| Some(picture(&RGB, false)))
+    };
+    let place = "\x1b_Ga=p,q=2,C=1,i=7,p=1,c=6,r=3,x=0,y=0,w=2,h=1";
+    let under = format!("{place},z={}\x1b\\", super::super::BELOW_BACKGROUNDS);
+    let first = crop_frame(true);
+    assert!(
+        first.contains("a=t,") && first.ends_with(&format!("{under}{END}")),
+        "the transfer stores the pixels, and the placement carries the crop and the z index: {first:?}"
+    );
+    assert_eq!(
+        crop_frame(true),
+        "",
+        "the same crop under the cells writes nothing"
+    );
+    assert_eq!(
+        crop_frame(false),
+        format!("{BEGIN}\x1b[2;1H{place}\x1b\\{END}"),
+        "above the text, the same placement id moves without a z index"
+    );
+    assert_eq!(
+        crop_frame(true),
+        format!("{BEGIN}\x1b[2;1H{under}{END}"),
+        "back under the cells, the placement takes the z index again"
+    );
+}

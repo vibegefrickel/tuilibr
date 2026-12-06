@@ -252,3 +252,25 @@ fn a_flush_releases_the_held_losses_of_the_screen() {
     store.flush_at(&mut out, later).expect("flush");
     assert!(String::from_utf8_lossy(&out).contains("a=T"), "released");
 }
+
+#[test]
+fn a_crop_under_the_cells_goes_out_with_the_crop_and_the_z_index() {
+    let mut store = PictureStore::new(DIRECT, false);
+    store.insert("map".to_owned(), bitmap(1));
+    let crop = crate::pictures::kitty::protocol::Crop {
+        x: 0,
+        y: 1,
+        width: 2,
+        height: 1,
+    };
+    store.place_crop_under("map", Rect::new(0, 0, 4, 2), crop);
+    store.place_crop_under("missing", Rect::new(0, 3, 4, 2), crop);
+    let placed: Vec<String> = store.placed().into_iter().map(|(key, _)| key).collect();
+    assert_eq!(placed, ["map"]);
+    let bytes = flushed(&mut store);
+    let place = format!(
+        "a=p,q=2,C=1,i=1,p=1,c=4,r=2,x=0,y=1,w=2,h=1,z={}",
+        crate::pictures::kitty::BELOW_BACKGROUNDS
+    );
+    assert!(bytes.contains(&place), "{bytes:?}");
+}

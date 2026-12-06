@@ -137,6 +137,12 @@ impl Placements {
         self.push(id, cells, Layer::UnderCells, None, None);
     }
 
+    /// Puts the part `crop` of the picture `id` on `cells` under the text of the cells, so a
+    /// popup with a colored ground draws over it.
+    pub fn place_crop_under(&mut self, id: u32, cells: Rect, crop: Crop) {
+        self.push(id, cells, Layer::UnderCells, Some(crop), None);
+    }
+
     /// An overlay covers the screen: this frame shows no picture. The terminal draws a picture
     /// above the text, so a `Clear` of the cells does not remove it.
     pub fn hide(&mut self) {

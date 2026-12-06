@@ -256,6 +256,19 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         }
     }
 
+    /// Puts the part `crop` of the picture of `key` on these cells under the text of the cells,
+    /// so a popup with a colored ground draws over it.
+    pub fn place_crop_under<Q>(&mut self, key: &Q, cells: Rect, crop: Crop)
+    where
+        K: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        if let Some(ready) = self.ready.peek_mut(key) {
+            ready.placed = self.frame_number;
+            self.frame.place_crop_under(ready.id, cells, crop);
+        }
+    }
+
     /// The pictures and their cells in the frame that the app draws now, top to bottom, for the
     /// draw tests of an app.
     #[cfg(any(test, feature = "test-support"))]
