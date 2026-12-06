@@ -124,3 +124,91 @@ fn centered_image(rect: Rect, cell_px: (u32, u32), size: (u32, u32)) -> Rect {
     let rows = u16::try_from(size.1.div_ceil(cell_px.1)).unwrap_or(u16::MAX);
     centered(rect, cols, rows)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Placement, box_px, centered, filled_placement, native_placement, within_payload_cap,
+    };
+    use crate::pictures::decode::ScreenImage;
+    use image::{Rgb, RgbImage, Rgba, RgbaImage};
+    use ratatui::layout::Rect;
+    use std::borrow::Cow;
+
+    const CELL: (u32, u32) = (8, 16);
+
+    #[test]
+    fn box_px_multiplies_the_cells() {
+        assert_eq!(box_px(Rect::new(3, 4, 10, 5), CELL), (80, 80));
+    }
+
+    #[test]
+    fn centered_box_sits_in_the_middle_and_keeps_its_size() {
+        assert_eq!(
+            centered(Rect::new(2, 1, 10, 6), 4, 2),
+            Rect::new(5, 3, 4, 2)
+        );
+        assert_eq!(
+            centered(Rect::new(2, 1, 4, 4), 10, 10),
+            Rect::new(2, 1, 10, 10)
+        );
+    }
+
+    #[test]
+    fn landscape_image_fills_the_width() {
+        let placement = filled_placement(Rect::new(0, 0, 20, 10), CELL, (400, 200));
+        let expected = Placement {
+            cells: Rect::new(0, 2, 20, 5),
+            columns: Some(20),
+            rows: None,
+        };
+        assert_eq!(placement, expected);
+    }
+
+    #[test]
+    fn portrait_image_fills_the_height() {
+        let placement = filled_placement(Rect::new(0, 0, 20, 10), CELL, (200, 400));
+        let expected = Placement {
+            cells: Rect::new(5, 0, 10, 10),
+            columns: None,
+            rows: Some(10),
+        };
+        assert_eq!(placement, expected);
+    }
+
+    #[test]
+    fn empty_image_or_box_gives_no_scale() {
+        for (rect, size) in [
+            (Rect::new(0, 0, 20, 10), (0, 200)),
+            (Rect::new(0, 0, 0, 10), (400, 200)),
+        ] {
+            let placement = filled_placement(rect, CELL, size);
+            assert_eq!(
+                (placement.columns, placement.rows),
+                (None, None),
+                "{size:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn native_image_scales_only_after_the_cap_shrank_it() {
+        let rect = Rect::new(0, 0, 20, 10);
+        let img = ScreenImage::Rgb(RgbImage::from_pixel(64, 32, Rgb([9, 9, 9])));
+        let shrunk = ScreenImage::Rgb(RgbImage::from_pixel(32, 16, Rgb([9, 9, 9])));
+
+        let same = native_placement(rect, CELL, &img, &img);
+        assert_eq!(same.cells, Rect::new(6, 4, 8, 2));
+        assert_eq!((same.columns, same.rows), (None, None));
+
+        let scaled = native_placement(rect, CELL, &img, &shrunk);
+        assert_eq!(scaled.cells, Rect::new(6, 4, 8, 2));
+        assert_eq!((scaled.columns, scaled.rows), (Some(8), None));
+    }
+
+    #[test]
+    fn small_image_goes_out_unchanged() {
+        let img = ScreenImage::Rgba(RgbaImage::from_pixel(64, 32, Rgba([9, 9, 9, 0])));
+        assert!(matches!(within_payload_cap(&img), Cow::Borrowed(_)));
+    }
+}

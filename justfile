@@ -45,6 +45,11 @@ test-lean *ARGS:
     if command -v cargo-nextest >/dev/null; then CARGO_BUILD_WARNINGS=deny cargo nextest run --no-default-features {{ ARGS }}; else CARGO_BUILD_WARNINGS=deny cargo test --no-default-features {{ ARGS }}; fi
     if command -v cargo-nextest >/dev/null; then CARGO_BUILD_WARNINGS=deny cargo nextest run --no-default-features --features pictures {{ ARGS }}; else CARGO_BUILD_WARNINGS=deny cargo test --no-default-features --features pictures {{ ARGS }}; fi
 
+# Line coverage per file, with the ignored tests: they need ffmpeg, ffprobe, avifenc and magick
+# on PATH. A test that needs a real file in an environment variable passes without it.
+cov:
+    cargo llvm-cov nextest --all-features --summary-only --run-ignored all
+
 # rustdoc over the crate, warnings fatal (broken links, bad code blocks).
 doc:
     RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features --document-private-items

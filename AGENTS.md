@@ -18,6 +18,7 @@ session orchestrates the plan.
 just            # = just check: fmt --check, clippy, nextest, test-lean, rustdoc, cargo deny, audit
 just fix        # clippy --fix + cargo fmt
 just test       # cargo nextest
+just cov        # line coverage per file, with the ignored tests (needs cargo-llvm-cov, ffmpeg)
 just apps-check # `just check` in each sibling app that names the crate
 ```
 
