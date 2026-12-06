@@ -365,6 +365,7 @@ fn a_new_cube_removes_the_cubes_of_an_older_version() {
     for name in [
         "tonemap-pq1000-bt2020-p3-v4.cube",
         "color-bt709-srgb-v1.cube",
+        "color-bt709-srgb-v99.cube",
         "my-look.cube",
     ] {
         std::fs::write(dir.path().join(name), "old").unwrap();
@@ -376,7 +377,14 @@ fn a_new_cube_removes_the_cubes_of_an_older_version() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     left.sort();
-    assert_eq!(left, ["my-look.cube", "tonemap-pq1000-bt2020-p3-v5.cube"]);
+    assert_eq!(
+        left,
+        [
+            "color-bt709-srgb-v99.cube",
+            "my-look.cube",
+            "tonemap-pq1000-bt2020-p3-v5.cube"
+        ]
+    );
 }
 
 #[test]

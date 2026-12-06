@@ -275,20 +275,18 @@ fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
 }
 
 /// Removes the cubes of an older `CUBE_VERSION` in `dir`. A new version writes new files, and no
-/// app reads the old files again. Another `.cube` file in `dir` stays.
+/// app reads the old files again. A newer version stays for an app process of a later build, and
+/// another `.cube` file in `dir` stays too.
 fn remove_old_cubes(dir: &Path) {
-    let current = format!("-v{CUBE_VERSION}.cube");
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
-        let old = entry.file_name().to_str().is_some_and(|name| {
-            (name.starts_with("color-") || name.starts_with("tonemap-"))
-                && Path::new(name)
-                    .extension()
-                    .is_some_and(|extension| extension == "cube")
-                && !name.ends_with(&current)
-        });
+        let old = entry
+            .file_name()
+            .to_str()
+            .and_then(cube_version)
+            .is_some_and(|version| version < CUBE_VERSION);
         if old {
             #[expect(
                 clippy::let_underscore_must_use,
@@ -297,6 +295,15 @@ fn remove_old_cubes(dir: &Path) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
+}
+
+/// The version of a cube file name of this module, as `5` in `color-bt709-p3-v5.cube`.
+fn cube_version(name: &str) -> Option<u32> {
+    if !(name.starts_with("color-") || name.starts_with("tonemap-")) {
+        return None;
+    }
+    let (_, version) = name.strip_suffix(".cube")?.rsplit_once("-v")?;
+    version.parse().ok()
 }
 
 #[cfg(test)]

@@ -65,6 +65,7 @@ pub fn move_once_with(
     if is_present(new)? {
         return Ok(Moved::NewExists);
     }
+    let present = present_folder_above(new);
     if let Some(parent) = new.parent().filter(|parent| !parent.as_os_str().is_empty()) {
         fs::create_dir_all(parent)
             .map_err(|error| context(&error, &format!("cannot create {}", parent.display())))?;
@@ -79,7 +80,7 @@ pub fn move_once_with(
             ));
         }
     }
-    copy_into_place(old, new)?;
+    copy_into_place(old, new, &present)?;
     Ok(match remove_entry(old) {
         Ok(()) => Moved::Copied,
         Err(error) => Moved::CopiedOldStays(error),
@@ -97,9 +98,10 @@ fn is_present(path: &Path) -> io::Result<bool> {
 }
 
 /// Copies `old` to the part copy beside `new`, compares the two and renames the part copy to
-/// `new`. The folder of `new` goes to the disk after the rename, so that a crash after the removal
-/// of `old` finds `new`. A failed step removes the part copy, never `old`.
-fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
+/// `new`. After the rename, the folders of `folders_to_sync` go to the disk where the volume can
+/// do that, so that a crash after the removal of `old` finds `new`. A failed copy, compare or rename
+/// removes the part copy, never `old`.
+fn copy_into_place(old: &Path, new: &Path, present: &Path) -> io::Result<()> {
     let part = part_path(new)?;
     remove_entry(&part)
         .map_err(|error| context(&error, &format!("cannot remove {}", part.display())))?;
@@ -110,7 +112,16 @@ fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
                 &format!("cannot rename {} to {}", part.display(), new.display()),
             )
         })?;
-        sync_folder_of(new)
+        // Each file is on the disk already. A volume without a folder sync (SMB, exFAT) must not
+        // fail a move that is complete.
+        for folder in folders_to_sync(new, present) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the copy is complete at `new`, and the folder sync only narrows a crash window"
+            )]
+            let _ = fs::File::open(folder).and_then(|folder| folder.sync_all());
+        }
+        Ok(())
     });
     if copied.is_err() {
         #[expect(
@@ -122,13 +133,37 @@ fn copy_into_place(old: &Path, new: &Path) -> io::Result<()> {
     copied
 }
 
-/// Writes the folder that holds `path` to the disk, so that a new name in it stays after a crash.
-fn sync_folder_of(path: &Path) -> io::Result<()> {
-    let folder = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::File::open(folder)?.sync_all()
+/// The first folder above `new` that is there, before the move makes the folders between.
+fn present_folder_above(new: &Path) -> PathBuf {
+    new.ancestors()
+        .skip(1)
+        .map(dot_if_empty)
+        .find(|folder| folder.exists())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf()
+}
+
+/// The folders that get a new name from the move, so that each name stays after a crash: the
+/// folder of `new`, each folder that the move made above it, and `present`, the first folder
+/// above `new` that was there before.
+fn folders_to_sync<'a>(new: &'a Path, present: &'a Path) -> Vec<&'a Path> {
+    let mut folders: Vec<&Path> = new
+        .ancestors()
+        .skip(1)
+        .map(dot_if_empty)
+        .take_while(|folder| *folder != present)
+        .collect();
+    folders.push(present);
+    folders
+}
+
+/// `.` for the empty parent of a relative path.
+fn dot_if_empty(path: &Path) -> &Path {
+    if path.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        path
+    }
 }
 
 /// The part copy of a move to `new`: `.<name>.part` in the same folder.

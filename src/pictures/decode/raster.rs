@@ -6,7 +6,7 @@ use crate::pictures::decode;
 use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::{self, SourceColor};
 use exif::{In, Tag};
-use image::error::{LimitError, LimitErrorKind};
+use image::error::{ParameterError, ParameterErrorKind};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 use std::io;
@@ -154,8 +154,8 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let mut decoder = reader.into_decoder()?;
     let (width, height) = decoder.dimensions();
     if width == 0 || height == 0 {
-        return Err(ImageError::Limits(LimitError::from_kind(
-            LimitErrorKind::DimensionError,
+        return Err(ImageError::Parameter(ParameterError::from_kind(
+            ParameterErrorKind::Generic("the image has no pixels".to_owned()),
         )));
     }
     // A broken EXIF block must not stop the decode of the pixels.
@@ -291,7 +291,7 @@ mod tests {
         let path = dir.path().join("empty.gif");
         std::fs::write(&path, EMPTY_GIF).unwrap();
         let error = decode_raster(&path, None).unwrap_err();
-        assert!(error.to_string().contains("limit"), "{error}");
+        assert!(error.to_string().contains("no pixels"), "{error}");
     }
 
     #[test]

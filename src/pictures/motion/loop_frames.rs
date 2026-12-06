@@ -2,8 +2,8 @@
 //!
 //! A video loop shows 12 frames spread over the clip, each for [`VIDEO_FRAME_INTERVAL`]. One
 //! ffmpeg run decodes only the keyframes. A short clip with fewer keyframes decodes at a
-//! constant rate. A clip longer than [`LONG_CLIP_SECONDS`] or with more than
-//! [`DENSE_BYTES_PER_SECOND`] seeks to 12 points. An animation keeps its frames and delays, within [`MAX_ANIMATION_FRAMES`] and [`MAX_LOOP_FPS`].
+//! constant rate. A clip longer than [`LONG_CLIP_SECONDS`], or longer than
+//! [`SHORT_CLIP_SECONDS`] with more than [`DENSE_BYTES_PER_SECOND`], seeks to 12 points. An animation keeps its frames and delays, within [`MAX_ANIMATION_FRAMES`] and [`MAX_LOOP_FPS`].
 //! The frames take the first-frame chain at half the grid picture size.
 
 use super::Tools;
@@ -74,9 +74,11 @@ const LONG_CLIP_SECONDS: f64 = 60.0;
 /// Up to this length, a clip with few keyframes decodes at a constant rate (10 s of 4K: 1 s).
 const SHORT_CLIP_SECONDS: f64 = 20.0;
 
-/// Above this byte rate, a video loop seeks to its 12 frames at any length. In `ProRes`, `MJPEG`
-/// or `DNxHD` each frame is a keyframe, and a keyframe run reads and decodes the whole file. The
-/// video of a phone stays below 16 MB/s.
+/// Above this byte rate, a video loop longer than [`SHORT_CLIP_SECONDS`] seeks to its 12 frames.
+/// In `ProRes`, `MJPEG` or `DNxHD` each frame is a keyframe, and a keyframe run reads and decodes
+/// the whole file. The video of a phone stays below 16 MB/s. A shorter clip keeps the keyframe
+/// run and its constant-rate run, because 12 seeks into a camera clip with few keyframes give
+/// the same frame more than once.
 // shortcut: the byte rate stands in for an intra-only codec. Upgrade to the `codec_name` of the
 // probe when a low-rate intra-only clip reads too much.
 const DENSE_BYTES_PER_SECOND: f64 = 16e6;
@@ -178,10 +180,11 @@ struct Run<'a> {
 
 impl Run<'_> {
     /// The keyframes, a constant-rate run for a short clip, or 12 seeks for a long clip or a
-    /// clip with a high byte rate.
+    /// clip above the short length with a high byte rate.
     fn video_frames(&self) -> io::Result<Vec<RgbaImage>> {
         let duration = self.info.duration;
-        if duration > LONG_CLIP_SECONDS || is_dense(self.path, duration) {
+        let dense = duration > SHORT_CLIP_SECONDS && is_dense(self.path, duration);
+        if duration > LONG_CLIP_SECONDS || dense {
             return self.seek_frames(duration);
         }
         // A clip with no length can run for hours: cap its frames.
@@ -594,7 +597,39 @@ mod tests {
         assert_eq!(frames.frames.len(), 12);
     }
 
-    /// A short `ProRes` clip: 30 s at 20 MB/s, as a sparse file.
+    /// A camera clip of 4 s at 25 MB/s, as a sparse file, keeps its keyframe and constant-rate
+    /// runs.
+    #[test]
+    fn short_dense_clip_keeps_the_constant_rate() {
+        let info = clip(4.0);
+        let decoder = fake_decoder(info.clone());
+        decoder.queue_run(frames_for(&info, 4));
+        decoder.queue_run(frames_for(&info, 12));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip.mov");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(100_000_000)
+            .unwrap();
+        let frames = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            &path,
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(decoder.starts().len(), 2);
+        assert!(
+            !decoder.starts()[0].contains("-ss "),
+            "{}",
+            decoder.starts()[0]
+        );
+        assert_eq!(frames.frames.len(), 12);
+    }
+
+    /// A `ProRes` clip of 30 s at 20 MB/s, as a sparse file.
     #[test]
     fn dense_clip_seeks_per_point() {
         let info = clip(30.0);

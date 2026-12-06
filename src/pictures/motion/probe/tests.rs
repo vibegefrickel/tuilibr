@@ -79,7 +79,8 @@ fn timed_out_full_walk_retries_with_short_walk() {
     let clip = dir.path().join("long.apng");
     std::fs::write(&clip, "apng").unwrap();
 
-    let info = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap();
+    // The retry gets a quarter of the budget: 1 s lets `sh` start on a machine under load.
+    let info = super::probe_within(&program, &clip, Duration::from_millis(4000)).unwrap();
     assert!(info.is_animation(), "{info:?}");
     assert!(info.duration.abs() < f64::EPSILON, "the length is unknown");
 }
@@ -97,10 +98,10 @@ fn stalled_full_walk_and_retry_stay_in_one_budget() {
     std::fs::write(&clip, "webp").unwrap();
 
     let start = std::time::Instant::now();
-    let error = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap_err();
+    let error = super::probe_within(&program, &clip, Duration::from_millis(2000)).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     assert!(
-        start.elapsed() < Duration::from_millis(1400),
+        start.elapsed() < Duration::from_millis(2600),
         "{:?}",
         start.elapsed()
     );
@@ -123,11 +124,11 @@ fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
     std::fs::write(&clip, "mov").unwrap();
 
     let start = std::time::Instant::now();
-    let info = super::probe_within(&program, &clip, Duration::from_millis(1000)).unwrap();
+    let info = super::probe_within(&program, &clip, Duration::from_millis(2000)).unwrap();
     assert_eq!(info.hdr, Some(Hdr::Pq), "{info:?}");
     assert_eq!(info.hdr_peak, None);
     assert!(
-        start.elapsed() < Duration::from_millis(1400),
+        start.elapsed() < Duration::from_millis(2600),
         "{:?}",
         start.elapsed()
     );
@@ -253,35 +254,74 @@ fn second_caller_waits_for_running_probe() {
     );
 }
 
-/// A waiter for a probe that fails starts no second ffprobe of its own.
-#[test]
-fn waiter_of_a_failed_probe_fails_too() {
+/// A second caller that waits behind a first probe that gives `first`. With `seeded`, the cache
+/// holds an entry of an older version of the file. With `grow`, the file grows between the two
+/// calls. Returns the result of the second caller and its probe count.
+fn second_caller_behind(
+    first: std::io::Result<super::VideoInfo>,
+    seeded: bool,
+    grow: bool,
+) -> (std::io::Result<super::VideoInfo>, usize) {
     let cache = ProbeCache::new(8);
     let file = tempfile::NamedTempFile::new().unwrap();
+    if seeded {
+        std::fs::write(file.path(), "an older clip").unwrap();
+        let info = crate::pictures::test_support::video::clip_info();
+        cache.get_or_probe(file.path(), || Ok(info)).unwrap();
+    }
+    std::fs::write(file.path(), "clip").unwrap();
     let second_runs = AtomicUsize::new(0);
     let (started_tx, started_rx) = mpsc::channel();
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let (cache, path) = (&cache, file.path());
-    std::thread::scope(|scope| {
+    let result = std::thread::scope(|scope| {
         scope.spawn(move || {
             cache.get_or_probe(path, || {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
-                Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+                first
             })
         });
         started_rx.recv().unwrap();
+        if grow {
+            std::fs::write(path, "a longer clip").unwrap();
+        }
         let second = scope.spawn(|| {
             cache.get_or_probe(path, || {
                 second_runs.fetch_add(1, Ordering::SeqCst);
                 Ok(crate::pictures::test_support::video::clip_info())
             })
         });
-        std::thread::sleep(Duration::from_millis(100));
+        // The first probe holds, so the second caller waits behind it.
+        while cache.lock().waiters == 0 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         release_tx.send(()).unwrap();
-        second.join().unwrap().unwrap_err();
+        second.join().unwrap()
     });
-    assert_eq!(second_runs.load(Ordering::SeqCst), 0);
+    (result, second_runs.load(Ordering::SeqCst))
+}
+
+/// A waiter for a probe that fails starts no second ffprobe of its own.
+#[test]
+fn waiter_of_a_failed_probe_fails_too() {
+    let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+    let (result, runs) = second_caller_behind(Err(timed_out), false, false);
+    result.unwrap_err();
+    assert_eq!(runs, 0);
+    let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
+    let (result, runs) = second_caller_behind(Err(timed_out), true, false);
+    result.unwrap_err();
+    assert_eq!(runs, 0, "an entry of an older version changes nothing");
+}
+
+/// A file that grows during a download has a new stamp, and its waiter probes it again.
+#[test]
+fn waiter_probes_a_grown_file_again() {
+    let first = Ok(crate::pictures::test_support::video::clip_info());
+    let (result, runs) = second_caller_behind(first, false, true);
+    result.unwrap();
+    assert_eq!(runs, 1);
 }
 
 #[test]

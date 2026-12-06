@@ -7,7 +7,9 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{Moved, move_once, move_once_with, part_path, same_entry};
+use super::{
+    Moved, folders_to_sync, move_once, move_once_with, part_path, present_folder_above, same_entry,
+};
 
 /// A rename that fails as between two volumes.
 fn two_volumes(_: &Path, _: &Path) -> io::Result<()> {
@@ -268,4 +270,40 @@ fn the_compare_finds_other_bytes_another_mode_and_another_link_target() {
     symlink("b", to.join("link")).unwrap();
     let error = same_entry(&from, &to, kind).unwrap_err();
     assert!(error.to_string().ends_with("the link target"), "{error}");
+}
+
+#[test]
+fn the_sync_takes_each_made_folder_and_the_first_present_one() {
+    let new = Path::new("/data/app/new/inner/entry");
+    assert_eq!(
+        folders_to_sync(new, Path::new("/data/app")),
+        [
+            Path::new("/data/app/new/inner"),
+            Path::new("/data/app/new"),
+            Path::new("/data/app")
+        ]
+    );
+    let beside = Path::new("/data/app/entry");
+    assert_eq!(
+        folders_to_sync(beside, Path::new("/data/app")),
+        [Path::new("/data/app")]
+    );
+    assert_eq!(
+        folders_to_sync(Path::new("made/entry"), Path::new(".")),
+        [Path::new("made"), Path::new(".")]
+    );
+}
+
+#[test]
+fn the_first_present_folder_is_the_deepest_one_that_is_there() {
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path();
+    assert_eq!(present_folder_above(&base.join("a/b/entry")), base);
+    assert_eq!(present_folder_above(&base.join("entry")), base);
+    fs::create_dir(base.join("a")).unwrap();
+    assert_eq!(
+        present_folder_above(&base.join("a/b/entry")),
+        base.join("a")
+    );
+    assert_eq!(present_folder_above(Path::new("/entry")), Path::new("/"));
 }

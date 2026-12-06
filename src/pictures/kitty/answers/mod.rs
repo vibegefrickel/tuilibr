@@ -43,8 +43,6 @@ impl Answer {
 pub struct AnswerReader {
     /// The start of an answer that waits for its end.
     tail: Vec<u8>,
-    /// The count of whole Kitty answers, `OK` included.
-    ends: usize,
 }
 
 /// What the bytes at an `ESC` are.
@@ -71,7 +69,6 @@ impl AnswerReader {
             rest = &rest[start..];
             match scan(rest) {
                 Scan::Whole(length, answer) => {
-                    self.ends += 1;
                     answers.extend(answer);
                     rest = &rest[length..];
                 }
@@ -92,11 +89,6 @@ impl AnswerReader {
     /// The bytes that wait for the end of an answer.
     pub const fn pending(&self) -> usize {
         self.tail.len()
-    }
-
-    /// The count of whole Kitty answers that the reader found, `OK` included.
-    pub const fn ends(&self) -> usize {
-        self.ends
     }
 
     /// Gives the waiting bytes back as keys, for example when the input stops.
@@ -197,10 +189,8 @@ pub const ANSWER_WAIT: Duration = Duration::from_millis(50);
 pub struct KeyRead {
     /// The events that belong to no answer, in their order. A held event comes back later.
     pub events: Vec<Event>,
-    /// The error answers that the event completed. An `OK` answer counts in `ends` only.
+    /// The error answers that the event completed. An `OK` answer goes without a trace.
     pub answers: Vec<Answer>,
-    /// The count of whole Kitty answers that the event ended, `OK` included.
-    pub ends: usize,
 }
 
 impl AnswerKeys {
@@ -221,7 +211,6 @@ impl AnswerKeys {
         };
         self.held.push((event, bytes.len()));
         let held_bytes: usize = self.held.iter().map(|&(_, count)| count).sum();
-        let ends_before = self.reader.ends();
         let mut keys = Vec::new();
         let answers = self.reader.read(&bytes, &mut keys);
         // The reader gives the key bytes back from the front and keeps the start of an answer
@@ -251,7 +240,6 @@ impl AnswerKeys {
         KeyRead {
             events: kept_events(released),
             answers,
-            ends: self.reader.ends() - ends_before,
         }
     }
 

@@ -43,7 +43,13 @@ fn edit_text_with_keeps_a_text_that_is_not_utf8() {
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(directory.path(), "printf 'Gr\\374\\337e\\n' > \"$1\"\n");
     let edited = edit_text_with(&command, "old", true).unwrap();
-    assert_eq!(edited, "Gr\u{fffd}\u{fffd}e");
+    assert_eq!(edited, "Grüße");
+    let stray = fake_editor(
+        directory.path(),
+        "printf 'Gr\\303\\274\\303\\237e \\374\\n' > \"$1\"\n",
+    );
+    let edited = edit_text_with(&stray, "old", true).unwrap();
+    assert_eq!(edited, "Grüße ü", "a UTF-8 text with one Latin-1 byte");
 }
 
 #[test]

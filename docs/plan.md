@@ -2,38 +2,33 @@
 
 ## Handoff
 
-- Date: 2026-12-04
-- Commit: 85e5d73
-- Done: `programs::picker` (`8b711fd`) for glisr `i` and schnattr `a`: `yazi_command`,
-  `split_command`, `fill`, `chosen`, `pick` and `PickError`. The `PickError` texts are public
-  interface. `PickError` has no `source`, because its text holds the io error.
-- Done: `chosen` takes `&[u8]`, so a file name that is not UTF-8 stays a path (`85e5d73`).
-- Done (uncommitted): `chosen` removes only a CR at the end of a line, so a file name keeps
-  its end spaces.
-- Done: the transport icons `PersonSimpleWalk`, `Train`, `Bus` and `Path` for glisr
-  (`732206b`). Their code points match `glyphnames.json` of Nerd Fonts.
-- Done: a `cargo update` of `Cargo.lock` (`2d76662`), with `windows-sys` 0.101 as a new entry.
-- Done before 2026-11-29: `time::{Anchor, Spoken, ClockWord}`, `EditorError::Kept`, the
-  `place_crop` of the glisr map and `Icon::PersonSimpleRun`. The git history holds the details.
-- Done (uncommitted, 2026-12-05): the fixes of the ponytail audit. An editor save that is not
-  UTF-8 keeps the text. A picture of zero width is an error. A bare number that is no hour
-  stays text in `Spoken`. Other fixes: the sweep of old sips TIFFs and of old cubes, one probe
-  budget, the fsync of the cross-volume move, and the cell size capped at u16. Removed:
-  `OtherVolume`, `LateAnswers::kitty` and `PANIC_RELEASED` (agendr, schnattr and phewr changed
-  their call sites).
+- Date: 2026-12-06
+- Commit: 495cd94
+- Done: decision 14 in all five apps: `frame::{PrefixKey, prefix_hint}` for the which-key hint,
+  `frame::command` (`CommandSpec`, `parse_command`, `complete_command`, `command_candidates`)
+  for the `:` line, and `HelpView::hint`.
+- Done: `Spoken` reads `in N days` and `in N Tagen` for 1 to 30 days (`e63f186`).
+- Done: the fixes of the ponytail audit (`495cd94`): an editor save that is not UTF-8 keeps the
+  text, a picture of zero size is an error, and `42 Wall Street` stays text in `Spoken`. Also:
+  one probe budget, a seek run for a dense clip, the sweep of old sips TIFFs and old cubes, the
+  fsync of the cross-volume move, and the cell size capped at u16.
+- Done: `OtherVolume`, `LateAnswers::kitty` and `PANIC_RELEASED` are gone. agendr, schnattr and
+  phewr changed their call sites, and schnattr set its temp sweep to 1 h.
+- Done (uncommitted): the review findings of `495cd94`. A probe waiter probes a grown file
+  again and fails after a failed probe, a newer cube stays, the move syncs each folder that it
+  makes (best effort), a short dense clip keeps its constant-rate run, a stray byte that is not
+  UTF-8 reads as Latin-1, and the dead `ends` counters of the answer reader are gone.
 - Open (agent): none.
-- Open (user): test the crop scroll of the glisr map in herdr and
-  Ghostty: no real terminal showed a crop yet.
+- Open (user): commit the call sites in agendr, schnattr and phewr. Test the crop scroll of the
+  glisr map in herdr and Ghostty: no real terminal showed a crop yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-12-04: `just check` green (848, 271 and 722 tests), `cargo deny` ok. The review
-  of `85e5d73` found the trim of the end spaces, fixed uncommitted. `just apps-check` not run.
-  No worker.
+- Health: 2026-12-06: `just check` green (863, 278, 736 tests), deny ok, apps green. No worker.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
 file is the master of the plan. Each app session reads it before it changes a shared part.
 
-The tuilibr session (`tuilibr-82`) owns the crate code and the picture module. The schnattr session
+The tuilibr session owns the crate code and the picture module. The schnattr session
 orchestrates the work across the apps.
 
 ## Later

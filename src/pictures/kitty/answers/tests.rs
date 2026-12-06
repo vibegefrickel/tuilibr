@@ -173,12 +173,8 @@ fn key_events_of_ok_go_without_a_trace() {
         .collect();
     assert!(
         read.iter()
-            .all(|read| read.events.is_empty() && read.answers.is_empty())
-    );
-    assert_eq!(
-        read.iter().map(|read| read.ends).sum::<usize>(),
-        1,
-        "the OK counts as one whole answer"
+            .all(|read| read.events.is_empty() && read.answers.is_empty()),
+        "the OK goes without a trace"
     );
 }
 

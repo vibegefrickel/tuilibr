@@ -316,6 +316,9 @@ struct CacheState {
     entries: LruCache<PathBuf, (FileStamp, VideoInfo)>,
     /// The paths whose ffprobe runs now.
     probing: HashSet<PathBuf>,
+    /// The callers that wait now, so that a test releases a probe only after a wait started.
+    #[cfg(test)]
+    waiters: usize,
 }
 
 impl ProbeCache {
@@ -325,6 +328,8 @@ impl ProbeCache {
             state: Mutex::new(CacheState {
                 entries: LruCache::new(capacity),
                 probing: HashSet::new(),
+                #[cfg(test)]
+                waiters: 0,
             }),
             probed: Condvar::new(),
         }
@@ -333,7 +338,8 @@ impl ProbeCache {
     /// Only a success goes into the cache. A second caller for the same path waits for the
     /// running probe, and the lock stays free while ffprobe runs. When that probe fails, the
     /// waiter fails too and starts no second ffprobe, so that a stalled file holds the UI thread
-    /// for one time limit only.
+    /// for one time limit only. When that probe succeeds for another stamp, as for a file that
+    /// still grows, the waiter probes again.
     fn get_or_probe(
         &self,
         path: &Path,
@@ -341,7 +347,9 @@ impl ProbeCache {
     ) -> io::Result<VideoInfo> {
         let stamp = FileStamp::read(path)?;
         let mut state = self.lock();
-        let mut waited = false;
+        // The stamp of the entry of `path` before the wait. An unchanged entry after the wait
+        // tells that the running probe stored nothing: it failed.
+        let mut before_wait: Option<Option<FileStamp>> = None;
         loop {
             let cached = state
                 .entries
@@ -350,17 +358,29 @@ impl ProbeCache {
             if let Some((_, info)) = cached {
                 return Ok(info.clone());
             }
+            let entry = state
+                .entries
+                .peek(path)
+                .map(|(entry_stamp, _)| *entry_stamp);
             if !state.probing.contains(path) {
-                if waited {
+                if before_wait == Some(entry) {
                     return Err(io::Error::other("the running probe of the file failed"));
                 }
                 break;
+            }
+            before_wait = Some(entry);
+            #[cfg(test)]
+            {
+                state.waiters += 1;
             }
             state = self
                 .probed
                 .wait(state)
                 .unwrap_or_else(PoisonError::into_inner);
-            waited = true;
+            #[cfg(test)]
+            {
+                state.waiters -= 1;
+            }
         }
         state.probing.insert(path.to_path_buf());
         drop(state);

@@ -186,9 +186,20 @@ pub(crate) fn edit_text_with(
             EditorError::Failed(status)
         });
     }
-    // A byte that is not UTF-8 becomes U+FFFD, so that a Latin-1 save keeps the rest of the text.
     let edited = fs::read(&file.path).map_err(EditorError::File)?;
-    Ok(finish_text(&String::from_utf8_lossy(&edited), multi_line))
+    Ok(finish_text(&utf8_or_latin1(&edited), multi_line))
+}
+
+/// Reads `bytes` as UTF-8 and each byte that is not UTF-8 as Latin-1. A Latin-1 save keeps each
+/// character, as `Grüße`, unless two of its bytes form UTF-8, as `Ã©`. A UTF-8 text with one
+/// stray byte keeps its other characters, and no byte goes.
+fn utf8_or_latin1(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        text.push_str(chunk.valid());
+        text.extend(chunk.invalid().iter().copied().map(char::from));
+    }
+    text
 }
 
 /// The arguments that put a vim at the end of the text in insert mode: the last line, then
