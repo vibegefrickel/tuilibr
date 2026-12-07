@@ -134,6 +134,33 @@ fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
     );
 }
 
+/// A slow disk can stall one probe of a good file, so a timeout probes again after its time.
+#[test]
+fn a_timeout_probes_again_after_the_retry_time() {
+    let mut cache = ProbeCache::new(8);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let runs = Cell::new(0);
+    let timed_out = || {
+        runs.set(runs.get() + 1);
+        Err(std::io::Error::from(std::io::ErrorKind::TimedOut))
+    };
+    cache.get_or_probe(file.path(), timed_out).unwrap_err();
+    cache.get_or_probe(file.path(), timed_out).unwrap_err();
+    assert_eq!(runs.get(), 1, "a fresh timeout is a hit");
+    cache.timeout_retry = Duration::ZERO;
+    let ok = || {
+        runs.set(runs.get() + 1);
+        Ok(crate::pictures::test_support::video::clip_info())
+    };
+    cache.get_or_probe(file.path(), ok).unwrap();
+    cache.get_or_probe(file.path(), ok).unwrap();
+    assert_eq!(
+        runs.get(),
+        2,
+        "an old timeout probes again, a success stays"
+    );
+}
+
 #[test]
 fn cache_probes_until_file_changes() {
     let cache = ProbeCache::new(8);

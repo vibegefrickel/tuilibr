@@ -9,18 +9,18 @@
 - Done: two rounds of audit fixes (`fb75ff7`, `3cdca8f`). The rows are in `CHANGELOG.md` under
   "Unreleased". The changes break `Keys::chunk`, `Spoken::parse`, `AppDirs::from_vars` and the
   thumbnail key (`thumbnail-v25`).
-- Done: `probe_cached` keeps a failed probe too (`f81c29b`).
+- Done: `probe_cached` keeps a failed probe too (`f81c29b`). A timeout probes again after 60 s
+  (uncommitted).
 - Done: agendr, youtr and schnattr pass `just check` against the audit fixes. agendr changes its
   own am/pm guard, so that `1 pm Bern` gives 13:00 there too. schnattr changes one context text
   in `src/paths.rs:133`, because the error of tuilibr now names the cause.
-- Open (agent): decide with the maintainer if a probe timeout stays in the cache for the whole
-  session. A disk that wakes up slowly keeps its videos without a thumbnail until a restart.
-- Open (user): commit this handoff, the agendr guard fix and the schnattr `paths.rs` edit. Make
+- Open (agent): none.
+- Open (user): commit the probe retry and this handoff, the agendr guard fix and the schnattr `paths.rs` edit. Make
   sure that phewr and glisr pass `just check` against 3cdca8f.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (917, 295 and 785 tests). The review of
-  cf25e0e..3cdca8f found no "Must fix" item and one "Should fix" item (the probe timeout). No
-  worker runs.
+- Health on 2026-12-07: `just check` passes (918, 295 and 786 tests). The review of
+  cf25e0e..3cdca8f found no "Must fix" item. Its one "Should fix" item (the probe timeout) is
+  fixed. No worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

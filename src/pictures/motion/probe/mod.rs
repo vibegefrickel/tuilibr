@@ -279,7 +279,7 @@ static PROBES: LazyLock<ProbeCache> = LazyLock::new(|| ProbeCache::new(PROBE_CAC
 ///
 /// The thumbnail job probes each video of the grid, so the start of the player runs no `ffprobe`.
 /// A failed probe stays in the cache too: a second call for the unchanged file gives the same
-/// error kind and text at once.
+/// error kind and text at once. A timeout probes again after 60 s.
 pub fn probe_cached(program: &Path, path: &Path) -> io::Result<VideoInfo> {
     PROBES.get_or_probe(path, || probe(program, path))
 }
@@ -307,11 +307,17 @@ pub fn remember_software(path: &Path) {
     PROBES.mark_software(path);
 }
 
+/// The time after which a timed-out probe runs again. A disk that wakes up or a busy machine
+/// can stall one probe of a good file.
+const TIMEOUT_RETRY: Duration = Duration::from_secs(60);
+
 /// The probes of the session, keyed by path. A changed mtime or length probes again.
 struct ProbeCache {
     state: Mutex<CacheState>,
     /// Wakes the callers that wait for a probe of their path.
     probed: Condvar,
+    /// `TIMEOUT_RETRY`, a field so that a test needs no wait.
+    timeout_retry: Duration,
 }
 
 /// The result of one probe. `io::Error` is not `Clone`, so an error keeps its kind and its text.
@@ -325,7 +331,8 @@ fn rebuilt(probed: &Probed) -> io::Result<VideoInfo> {
 }
 
 struct CacheState {
-    entries: LruCache<PathBuf, (FileStamp, Probed)>,
+    /// The stamp of the file, the result and the time of the probe.
+    entries: LruCache<PathBuf, (FileStamp, Probed, Instant)>,
     /// The paths whose ffprobe runs now.
     probing: HashSet<PathBuf>,
     /// The callers that wait now, so that a test releases a probe only after a wait started.
@@ -344,14 +351,16 @@ impl ProbeCache {
                 waiters: 0,
             }),
             probed: Condvar::new(),
+            timeout_retry: TIMEOUT_RETRY,
         }
     }
 
     /// A success and a failure both go into the cache, so that a stalled file holds the UI
-    /// thread for one time limit only. A second caller for the same path waits for the running
-    /// probe, and the lock stays free while ffprobe runs. When that probe panics, the waiter
-    /// fails and starts no second ffprobe. When that probe ends for another stamp, as for a file
-    /// that still grows, the waiter probes again.
+    /// thread for one time limit only. After `timeout_retry`, a timeout probes again. A second
+    /// caller for the same path waits for the running probe, and the lock stays free while
+    /// ffprobe runs. When that probe panics, the waiter fails and starts no second ffprobe. When
+    /// that probe ends for another stamp, as for a file that still grows, the waiter probes
+    /// again.
     fn get_or_probe(
         &self,
         path: &Path,
@@ -366,14 +375,16 @@ impl ProbeCache {
             let cached = state
                 .entries
                 .get(path)
-                .filter(|(cached_stamp, _)| *cached_stamp == stamp);
-            if let Some((_, probed)) = cached {
+                .filter(|(cached_stamp, probed, at)| {
+                    *cached_stamp == stamp && !self.timed_out_before(probed, *at)
+                });
+            if let Some((_, probed, _)) = cached {
                 return rebuilt(probed);
             }
             let entry = state
                 .entries
                 .peek(path)
-                .map(|(entry_stamp, _)| *entry_stamp);
+                .map(|(entry_stamp, _, _)| *entry_stamp);
             if !state.probing.contains(path) {
                 if before_wait == Some(entry) {
                     return Err(io::Error::other("the running probe of the file failed"));
@@ -403,8 +414,13 @@ impl ProbeCache {
             .cache
             .lock()
             .entries
-            .put(path.to_path_buf(), (stamp, probed));
+            .put(path.to_path_buf(), (stamp, probed, Instant::now()));
         result
+    }
+
+    /// Whether `probed` is a timeout older than `timeout_retry`.
+    fn timed_out_before(&self, probed: &Probed, at: Instant) -> bool {
+        matches!(probed, Err((io::ErrorKind::TimedOut, _))) && at.elapsed() >= self.timeout_retry
     }
 
     /// The success of `path` for a file that still has the stamp of the entry. The cache keeps
@@ -412,7 +428,7 @@ impl ProbeCache {
     fn peek(&self, path: &Path) -> Option<VideoInfo> {
         let stamp = FileStamp::read(path).ok()?;
         let state = self.lock();
-        let (cached_stamp, probed) = state.entries.peek(path)?;
+        let (cached_stamp, probed, _) = state.entries.peek(path)?;
         let info = probed.as_ref().ok()?;
         (*cached_stamp == stamp).then(|| info.clone())
     }
@@ -422,7 +438,7 @@ impl ProbeCache {
         let Ok(stamp) = FileStamp::read(path) else {
             return;
         };
-        if let Some((cached_stamp, Ok(info))) = self.lock().entries.peek_mut(path)
+        if let Some((cached_stamp, Ok(info), _)) = self.lock().entries.peek_mut(path)
             && *cached_stamp == stamp
         {
             info.hardware = false;

@@ -71,7 +71,9 @@ raises the patch version.
 - A HEIF file with two `ipma` boxes lost the properties of the first one.
 - A TIFF ICC profile between 10 MB and 16 MB was read in full and then not used.
 - `probe_cached` kept only a success. After a failed probe, the next call for the unchanged file
-  ran ffprobe again, also on the UI thread. The cache now keeps the error kind and text too.
+  ran ffprobe again, also on the UI thread. The cache now keeps the error kind and text too. A
+  timeout probes again after 60 s, because a disk that wakes up can stall one probe of a good
+  file.
 - A RAW file that sips could not develop showed an error when its embedded JPEG did not cover
   the box. The embedded JPEG now shows at its own size.
 - JPEG data under another extension, or in a build without `turbo`, went into memory in full.
