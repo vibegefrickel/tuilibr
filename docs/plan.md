@@ -3,21 +3,24 @@
 ## Handoff
 
 - Date: 2026-12-07
-- Commit: cf25e0e (the tag `v0.2.0` is on b6c5682 on origin)
-- Done: tests for `kitty/placement.rs` and `just cov` (`ecfd305`). The line coverage is 95 %.
-- Done: `place_crop_under` (`609a0b3`). glisr and schnattr use it.
-- Done: the 18 fixes of the audit of 2026-12-07, the overlay change (decision 15) and version
-  0.2.0 with `CHANGELOG.md` (`b6c5682`). The docs match the code.
-- Done: the maintainer saw a crop and the youtr help box over thumbnails in Ghostty and herdr.
-- Done: the apps stay on the path dependency, and a tag marks a version (decision 16).
-- Done (uncommitted, apps): the call sites for the audit fixes, `cover()` for the overlays and
-  serde_json 1.0.157. All five apps pass `just check`.
-- Open (agent): none.
-- Open (user): commit schnattr, youtr, phewr, glisr and agendr. Commit this handoff.
+- Commit: 3cdca8f (the tag `v0.2.0` is on b6c5682 on origin)
+- Done: `frame::test_ground` and `GroundGuard` for the app tests. Each further Kitty chunk takes
+  the `q` key from `Keys::chunk` (`b3fb306`).
+- Done: two rounds of audit fixes (`fb75ff7`, `3cdca8f`). The rows are in `CHANGELOG.md` under
+  "Unreleased". The changes break `Keys::chunk`, `Spoken::parse`, `AppDirs::from_vars` and the
+  thumbnail key (`thumbnail-v25`).
+- Done: `probe_cached` keeps a failed probe too (`f81c29b`).
+- Done: agendr, youtr and schnattr pass `just check` against the audit fixes. agendr changes its
+  own am/pm guard, so that `1 pm Bern` gives 13:00 there too. schnattr changes one context text
+  in `src/paths.rs:133`, because the error of tuilibr now names the cause.
+- Open (agent): decide with the maintainer if a probe timeout stays in the cache for the whole
+  session. A disk that wakes up slowly keeps its videos without a thumbnail until a restart.
+- Open (user): commit this handoff, the agendr guard fix and the schnattr `paths.rs` edit. Make
+  sure that phewr and glisr pass `just check` against 3cdca8f.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (893, 284 and 763 tests), and `cargo deny` reports
-  no advisory. The timing test `frame_probe_stays_in_the_budget_of_the_stream_probe` failed once
-  under the load of five app checks. No worker runs.
+- Health on 2026-12-07: `just check` passes (917, 295 and 785 tests). The review of
+  cf25e0e..3cdca8f found no "Must fix" item and one "Should fix" item (the probe timeout). No
+  worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
