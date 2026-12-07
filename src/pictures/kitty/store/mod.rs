@@ -130,8 +130,8 @@ impl<K: Hash + Eq> std::fmt::Debug for PictureStore<K> {
 
 impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// A store without a capacity and without a retry. `backend` is the transfer medium of the
-    /// start queries. With `self_check`, each placement asks the terminal for its errors, so a
-    /// lost picture goes out again.
+    /// start queries. With `self_check`, each placement and each transfer asks the terminal for
+    /// its errors, so a lost picture goes out again and a refused transfer gets a note.
     pub fn new(backend: KittyBackend, self_check: bool) -> Self {
         Self {
             backend,
@@ -314,6 +314,12 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// An overlay covers the screen, so the frame that the app draws now places no picture.
     pub fn hide(&mut self) {
         self.frame.hide();
+    }
+
+    /// An overlay box with the ground of the frame covers a part of the screen, so each picture
+    /// of the frame that the app draws now goes under the cells. See [`Placements::cover`].
+    pub fn cover(&mut self) {
+        self.frame.cover();
     }
 
     /// Sends the placements of the drawn frame, after the draw of the app. A picture that the

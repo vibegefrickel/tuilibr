@@ -96,6 +96,8 @@ struct CachedThumb {
     image_id: u32,
     /// False for a preview that the sharp decode replaces.
     sharp: bool,
+    /// The stamp of the file at the decode. `None` reads the stamp at the park.
+    stamp: Option<FileStamp>,
 }
 
 impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
@@ -187,18 +189,35 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
 
     /// Store the sharp thumbnail. Returns the Kitty id of the preview that it replaces.
     pub fn insert(&mut self, key: K, picture: impl Into<GridPicture>) -> Option<u32> {
-        self.push(key, picture.into(), true)
+        self.push(key, picture.into(), true, None)
+    }
+
+    /// Store the sharp thumbnail with the stamp of its file at the decode. The park keeps that
+    /// stamp, so a file that changed after the decode gives no parked picture.
+    pub fn insert_stamped(
+        &mut self,
+        key: K,
+        picture: impl Into<GridPicture>,
+        stamp: FileStamp,
+    ) -> Option<u32> {
+        self.push(key, picture.into(), true, Some(stamp))
     }
 
     /// Store a preview. A later `insert` replaces it. A cell that holds a picture already keeps
     /// it, so that no Kitty id goes without its delete.
     pub fn insert_preview(&mut self, key: K, picture: impl Into<GridPicture>) {
         if !self.cache.contains(&key) {
-            self.push(key, picture.into(), false);
+            self.push(key, picture.into(), false, None);
         }
     }
 
-    fn push(&mut self, key: K, picture: GridPicture, sharp: bool) -> Option<u32> {
+    fn push(
+        &mut self,
+        key: K,
+        picture: GridPicture,
+        sharp: bool,
+        stamp: Option<FileStamp>,
+    ) -> Option<u32> {
         let id = self.next_id;
         self.next_id += 1;
         self.bytes += picture.bytes();
@@ -206,6 +225,7 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
             picture,
             image_id: id,
             sharp,
+            stamp,
         };
         let same_key = self.cache.contains(&key);
         let replaced = self.cache.push(key, thumb).and_then(|(_, old)| {
@@ -250,9 +270,20 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
 
     /// The parked thumbnail of `path` for `key`, if its file did not change since the park.
     pub fn take_parked(&mut self, path: &Path, key: ParkKey) -> Option<GridPicture> {
+        self.take_parked_stamped(path, key)
+            .map(|(picture, _)| picture)
+    }
+
+    /// [`Self::take_parked`] with the stamp of the decode, so the app stores the picture again
+    /// with [`Self::insert_stamped`] and a later park keeps that stamp.
+    pub fn take_parked_stamped(
+        &mut self,
+        path: &Path,
+        key: ParkKey,
+    ) -> Option<(GridPicture, FileStamp)> {
         let (stamp, picture) = self.parked.pop(&(path.to_path_buf(), key))?;
         self.bytes -= picture.bytes();
-        (FileStamp::read(path).ok() == Some(stamp)).then_some(picture)
+        (FileStamp::read(path).ok() == Some(stamp)).then_some((picture, stamp))
     }
 
     /// The count of parked pictures, for a test.
@@ -284,7 +315,7 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
 /// The parked pictures of a list of files, keyed by the index of a file in the list.
 impl ThumbnailCache<usize> {
     /// Keep the sharp thumbnails by their path for the way back to this folder. `key` is their
-    /// decode size. Each picture keeps the stamp of its file.
+    /// decode size. Each picture keeps the stamp of its file at the decode, else at the park.
     pub fn park(&mut self, paths: &[PathBuf], key: ParkKey) {
         let indices: Vec<usize> = self.cache.iter().map(|(index, _)| *index).collect();
         for index in indices {
@@ -298,7 +329,7 @@ impl ThumbnailCache<usize> {
                 continue;
             };
             self.evicted_ids.push(thumb.image_id);
-            let Ok(stamp) = FileStamp::read(path) else {
+            let Some(stamp) = thumb.stamp.or_else(|| FileStamp::read(path).ok()) else {
                 self.bytes -= thumb.picture.bytes();
                 continue;
             };
@@ -632,5 +663,52 @@ mod tests {
         cache.park(&paths, key);
         assert_eq!(cache.parked_count(), 0);
         assert_eq!(cache.bytes(), 0);
+    }
+
+    #[test]
+    fn a_file_that_changed_after_the_decode_gives_no_parked_picture() {
+        use super::{FileStamp, ParkKey};
+
+        let key = ParkKey {
+            target: (160, 96),
+            cell_px: (8, 16),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("copy.jpg");
+        std::fs::write(&path, b"half").unwrap();
+        let mut cache = ThumbnailCache::new(LIMITS);
+        cache.insert_stamped(
+            0,
+            image::RgbaImage::new(2, 2),
+            FileStamp::read(&path).unwrap(),
+        );
+
+        // The copy ends after the decode and before the park.
+        std::fs::write(&path, b"the whole jpeg").unwrap();
+        cache.park(std::slice::from_ref(&path), key);
+        assert!(cache.take_parked(&path, key).is_none());
+    }
+
+    #[test]
+    fn a_returned_picture_keeps_its_decode_stamp_for_the_next_park() {
+        use super::{FileStamp, ParkKey};
+
+        let key = ParkKey {
+            target: (160, 96),
+            cell_px: (8, 16),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.jpg");
+        std::fs::write(&path, b"photo").unwrap();
+        let stamp = FileStamp::read(&path).unwrap();
+        let mut cache = ThumbnailCache::new(LIMITS);
+        cache.insert_stamped(0, image::RgbaImage::new(2, 2), stamp);
+        cache.park(std::slice::from_ref(&path), key);
+
+        let (picture, returned) = cache.take_parked_stamped(&path, key).unwrap();
+        assert_eq!(returned, stamp);
+        cache.insert_stamped(0, picture, returned);
+        cache.park(std::slice::from_ref(&path), key);
+        assert!(cache.take_parked(&path, key).is_some());
     }
 }

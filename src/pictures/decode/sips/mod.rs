@@ -6,7 +6,7 @@
 //! does not turn or develops black.
 
 use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
-use crate::pictures::decode::extensions;
+use crate::pictures::decode::extensions::{self, argument_path};
 use crate::pictures::decode::raster::{add_file_color, decode_oriented};
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES};
 use crate::pictures::names::app_name;
@@ -15,7 +15,7 @@ use crate::programs::output_within;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, GrayImage, ImageFormat, ImageReader, Luma, Rgba};
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::Once;
 use std::time::Duration;
@@ -129,8 +129,7 @@ fn flip_gap(
 /// A gray picture of `COMPARE_SIDE` squared pixels. It averages a grid of samples per cell
 /// instead of a resize, because a resize of 40 MP reads every pixel.
 fn gray_thumbnail(image: &DynamicImage) -> GrayImage {
-    let samples = COMPARE_SIDE * COMPARE_SAMPLES;
-    let at = |index: u32, length: u32| (index * 2 + 1) * length / (samples * 2);
+    let at = |index, length| sample_position(index, COMPARE_SIDE * COMPARE_SAMPLES, length);
     GrayImage::from_fn(COMPARE_SIDE, COMPARE_SIDE, |cell_x, cell_y| {
         let mut sum = 0_u32;
         for sample_y in 0..COMPARE_SAMPLES {
@@ -144,6 +143,13 @@ fn gray_thumbnail(image: &DynamicImage) -> GrayImage {
         }
         Luma([u8::try_from(sum / (COMPARE_SAMPLES * COMPARE_SAMPLES)).unwrap_or(u8::MAX)])
     })
+}
+
+/// The center of sample `index` of `samples` along a side of `length` pixels. The math is in
+/// `u64`, so a side above 16.8 M pixels does not overflow.
+fn sample_position(index: u32, samples: u32, length: u32) -> u32 {
+    let position = (u64::from(index) * 2 + 1) * u64::from(length) / (u64::from(samples) * 2);
+    u32::try_from(position).unwrap_or(u32::MAX)
 }
 
 /// The mean absolute difference of two gray pictures of the same size, in gray levels.
@@ -240,16 +246,6 @@ fn remove_stale_tiffs(dir: &Path, prefix: &str, max_age: Duration) {
             )]
             let _ = fs::remove_file(entry.path());
         }
-    }
-}
-
-/// sips reads an argument that starts with `-` as a function name (`sips -s format tiff -x.cr2`).
-/// A relative path gets `./` in front.
-fn argument_path(path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        Path::new(".").join(path)
     }
 }
 

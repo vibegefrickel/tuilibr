@@ -31,6 +31,30 @@ fn a_write_replaces_the_file_and_leaves_no_temp_file() {
 }
 
 #[test]
+fn a_write_goes_around_a_stale_temp_file_with_the_next_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("x");
+    let taken = temp_path(&path).unwrap();
+    let sequence: u64 = taken
+        .to_string_lossy()
+        .rsplit('.')
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The stale files of a crashed process with the same pid.
+    for next in sequence + 1..sequence + 4 {
+        let stale = dir
+            .path()
+            .join(format!(".x.{}.{next}.tmp", std::process::id()));
+        fs::write(stale, b"stale").unwrap();
+    }
+    write_atomic(&path, b"new", None).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"new");
+    assert_eq!(names(dir.path()).len(), 4, "the stale files stay");
+}
+
+#[test]
 fn a_write_with_a_mode_is_private_from_the_first_byte() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("session.json");

@@ -7,6 +7,9 @@ use std::io::{Read, Seek};
 /// The `PRVW` box holds a 1620x1080 JPEG of about 1 MB.
 const MAX_CR3_BOX_BYTES: u64 = 64 * 1024 * 1024;
 
+/// A file of many small boxes ends the walk after this count. A CR3 file has 5 top-level boxes.
+pub(super) const MAX_TOP_BOXES: usize = 1024;
+
 /// The `PRVW` box (1620x1080) or the `THMB` box (160x120). The reader loads only the `moov` and
 /// `uuid` boxes, never the sensor data in `mdat`.
 pub(super) fn find_in_cr3<R: Read + Seek>(source: &mut Source<R>) -> Option<EmbeddedJpeg> {
@@ -14,7 +17,10 @@ pub(super) fn find_in_cr3<R: Read + Seek>(source: &mut Source<R>) -> Option<Embe
     let mut best: Option<EmbeddedJpeg> = None;
     let mut orientation = None;
     // A bad box ends the walk and keeps what it found before.
-    while let Some((size, head, tag)) = cr3_box_at(source, offset) {
+    for _ in 0..MAX_TOP_BOXES {
+        let Some((size, head, tag)) = cr3_box_at(source, offset) else {
+            break;
+        };
         if matches!(&tag, b"moov" | b"uuid")
             && size <= MAX_CR3_BOX_BYTES
             && let Ok(body) = source.read_at(offset + head, size - head)

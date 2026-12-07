@@ -13,13 +13,15 @@
 //!
 //! A field that is wider than its input scrolls. The field keeps the first visible character,
 //! so that the cursor moves inside the window and the text stays in place. The draw of an app
-//! reads the field through a shared reference, so `visible` cannot store the window. The caller
-//! runs `scroll_into_view` before the draw, where it has the mutable reference.
+//! reads the field through a shared reference, so the first visible character is a `Cell` and
+//! `visible` stores it. `scroll_into_view` does the same step before the draw.
 //!
 //! The key map of readline is `keys::edit_for_key`, and `apply` runs an `Edit`. Enter, Esc and
 //! Tab stay with the app: it decides whether Enter sends or breaks the line. Ctrl-G is
 //! `Edit::OpenEditor`: the app calls `editor::edit_field`, which lends the terminal to
 //! `editor::edit_text` and puts the result back with `set_text`.
+
+use std::cell::Cell;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -55,8 +57,8 @@ fn editor_app_name() -> &'static str {
 pub struct TextField {
     text: String,
     cursor: usize,
-    /// The first visible character after the last `scroll_into_view`.
-    scroll: usize,
+    /// The first visible character after the last `visible` or `scroll_into_view`.
+    scroll: Cell<usize>,
 }
 
 impl From<String> for TextField {
@@ -66,7 +68,7 @@ impl From<String> for TextField {
         Self {
             text,
             cursor,
-            scroll: 0,
+            scroll: Cell::new(0),
         }
     }
 }
@@ -278,13 +280,14 @@ impl TextField {
     /// Cuts the text to `width` columns around the cursor, so that the cursor stays in view.
     ///
     /// Returns the visible text and the column of the cursor in it. The window starts at the
-    /// character of the last `scroll_into_view`. It moves only as far as necessary to show the
-    /// cursor. If free columns stay at the end, it moves left. The cursor cell at the end of the
+    /// character of the last call and keeps the new start for the next call. It moves only as far
+    /// as necessary to show the cursor. If free columns stay at the end, it moves left. The cursor cell at the end of the
     /// text takes one column. A line break shows as `⏎`.
     pub fn visible(&self, width: usize) -> (String, usize) {
         let columns = ColumnOffsets::of(&self.text);
         let starts = self.cluster_starts();
         let start = self.window_start(&columns, &starts, width);
+        self.scroll.set(start);
         let first = starts.iter().position(|&s| s == start).unwrap_or(0);
         let mut used = 0;
         let window = self
@@ -301,15 +304,14 @@ impl TextField {
     }
 
     /// Keeps the window of `visible`, so that the text stays in place while the cursor moves.
-    pub fn scroll_into_view(&mut self, width: usize) -> bool {
+    /// `visible` does the same step, so a caller needs this only to learn about a change.
+    pub fn scroll_into_view(&self, width: usize) -> bool {
         let start = self.window_start(
             &ColumnOffsets::of(&self.text),
             &self.cluster_starts(),
             width,
         );
-        let changed = start != self.scroll;
-        self.scroll = start;
-        changed
+        self.scroll.replace(start) != start
     }
 
     /// Breaks the text into rows of at most `width` columns: at each line break, and before a
@@ -385,7 +387,7 @@ impl TextField {
         };
         let mut index = starts
             .iter()
-            .rposition(|&s| s <= self.scroll.min(self.cursor))
+            .rposition(|&s| s <= self.scroll.get().min(self.cursor))
             .unwrap_or(0);
         while starts[index] < self.cursor
             && columns.between(starts[index], self.cursor) + cursor_width > width

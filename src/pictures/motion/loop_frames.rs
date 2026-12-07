@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(decoder.starts().len(), 1, "one ffmpeg run");
         let args = decoder.last_args();
         assert!(
-            args.contains("-threads 2 -filter_threads 1 -skip_frame nokey -i clip.mp4"),
+            args.contains("-threads 2 -filter_threads 1 -skip_frame nokey -i ./clip.mp4"),
             "{args}"
         );
         assert!(args.contains("-fps_mode passthrough"), "{args}");
@@ -683,7 +683,7 @@ mod tests {
         let starts = decoder.starts();
         assert_eq!(starts.len(), VIDEO_LOOP_FRAMES);
         assert!(
-            starts[1].contains("-skip_frame nokey -noaccurate_seek -ss 10.000 -i clip.mp4"),
+            starts[1].contains("-skip_frame nokey -noaccurate_seek -ss 10.000 -i ./clip.mp4"),
             "{}",
             starts[1]
         );

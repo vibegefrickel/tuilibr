@@ -212,6 +212,32 @@ fn a_result_of_an_old_job_goes_away() {
 }
 
 #[test]
+fn a_cancelled_job_holds_its_slot_until_its_result_arrives() {
+    let limits = LoopLimits {
+        max_jobs: 1,
+        max_loops: None,
+    };
+    let (mut player, epoch) = player(limits);
+    show(&mut player, &[1], epoch);
+    let old = start(&mut player).pop().unwrap();
+    show(&mut player, &[2], epoch);
+    player.drop_hidden();
+    assert!(old.cancel().load(Ordering::Relaxed));
+    assert!(start(&mut player).is_empty(), "the old ffmpeg still runs");
+    assert!(player.pending(), "the run loop waits for the old result");
+    player.ready(old.finish(LoopOutcome::Cancelled), Loops::Ticks);
+    assert!(!player.pending());
+    let next = start(&mut player);
+    assert_eq!(keys(&next), vec![2], "the result frees the slot");
+
+    // A thread that ends without a result frees the slot too.
+    player.forget_where(|_| true);
+    assert!(start(&mut player).is_empty());
+    drop(next);
+    assert_eq!(keys(&start(&mut player)), vec![2]);
+}
+
+#[test]
 fn fewer_than_two_frames_fail_and_a_cancel_leaves_the_box_free() {
     let (mut player, epoch) = player(LoopLimits::default());
     show(&mut player, &[0, 1, 2], epoch);

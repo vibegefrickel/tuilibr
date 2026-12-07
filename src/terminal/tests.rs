@@ -536,6 +536,20 @@ mod late_answers {
     }
 
     #[test]
+    fn a_late_osc_11_answer_goes_and_leaves_the_osc_10_answer_owed() {
+        let now = Instant::now();
+        let mut filter = owing(true);
+        let background = "\x1b]11;rgb:1e1e/1e1e/2e2e\x07";
+        assert!(passed(&mut filter, answer_keys(background), now).is_empty());
+        assert!(
+            filter.owed().foreground,
+            "the OSC 11 answer does not pay for the OSC 10 answer"
+        );
+        assert!(passed(&mut filter, answer_keys(OSC_BEL), now).is_empty());
+        assert_eq!(filter.owed(), LateAnswers::default());
+    }
+
+    #[test]
     fn the_filter_swallows_only_the_owed_kind() {
         let now = Instant::now();
         let mut filter = owing(false);
@@ -593,7 +607,7 @@ mod start {
     use crate::pictures::kitty::Loops;
     use crate::pictures::kitty::{
         Transfer,
-        query::{LateAnswers, StartAnswers},
+        query::{LateAnswers, PaletteAnswers, StartAnswers},
     };
     use crate::terminal::Palette;
     use crate::terminal::start::{Start, StartOptions, query_with, query_with_palette};
@@ -713,10 +727,14 @@ mod start {
                     late_answers: LateAnswers::default(),
                     foreground: Some([250, 250, 250]),
                 },
-                slots,
+                PaletteAnswers {
+                    slots,
+                    background: Some([20, 20, 30]),
+                },
             )
         });
         assert_eq!(start.palette, Palette::new(slots, Some([250, 250, 250])));
+        assert_eq!(start.background, Some([20, 20, 30]));
         assert_eq!(start.palette.rgb(ratatui::style::Color::Red), [200, 40, 40]);
         let without = query_with(options, |_, _| StartAnswers {
             cell_px: None,

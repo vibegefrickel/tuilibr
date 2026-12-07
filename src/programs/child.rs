@@ -1,7 +1,7 @@
 //! The child processes that an app starts and does not wait for: the reap on a thread and the run
 //! with a time limit. The module takes each program name from the caller.
 
-use super::wait_on_thread;
+use super::{Reaper, wait_on_thread};
 use std::io::{self, Read};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread;
@@ -22,7 +22,8 @@ pub fn reap_on_thread(child: Child, name: &str) {
 /// `Command::output` with a timeout, so a hanging program cannot block an app.
 ///
 /// The function kills a longer run, and the error is `TimedOut` and names the program and the
-/// limit. The pipes are read on threads, so a full pipe never blocks the child.
+/// limit. The pipes are read on threads, so a full pipe never blocks the child. When a thread
+/// does not start, the function kills the child and gives the error.
 pub fn output_within(mut command: Command, timeout: Duration) -> io::Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
     let named = |e: io::Error| io::Error::new(e.kind(), format!("{program}: {e}"));
@@ -32,8 +33,16 @@ pub fn output_within(mut command: Command, timeout: Duration) -> io::Result<Outp
         .stderr(Stdio::piped())
         .spawn()
         .map_err(named)?;
-    let stdout = read_on_thread(child.stdout.take());
-    let stderr = read_on_thread(child.stderr.take());
+    let readers = read_on_thread(child.stdout.take())
+        .and_then(|stdout| Ok((stdout, read_on_thread(child.stderr.take())?)));
+    let (stdout, stderr) = match readers {
+        Ok(readers) => readers,
+        Err(error) => {
+            // The drop of the reaper kills the child and waits for it.
+            drop(Reaper(Some(child)));
+            return Err(named(error));
+        }
+    };
     let deadline = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(named)? {
@@ -65,9 +74,11 @@ pub fn output_within(mut command: Command, timeout: Duration) -> io::Result<Outp
 /// A run takes some milliseconds, so the wait polls often.
 const OUTPUT_POLL: Duration = Duration::from_millis(1);
 
-/// A full pipe must never block the child.
-fn read_on_thread(pipe: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
-    thread::spawn(move || {
+/// A full pipe must never block the child. The error tells that no thread can start.
+fn read_on_thread(
+    pipe: Option<impl Read + Send + 'static>,
+) -> io::Result<thread::JoinHandle<Vec<u8>>> {
+    thread::Builder::new().spawn(move || {
         let mut bytes = Vec::new();
         if let Some(mut pipe) = pipe {
             #[expect(

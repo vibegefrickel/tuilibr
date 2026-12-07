@@ -8,7 +8,8 @@ mod words;
 use jiff::civil::{Date, Time};
 
 use words::{
-    WEEKDAYS, anchor_lead, is_hour_word, month_number, relative_days, short_number, weekday_phrase,
+    WEEKDAYS, anchor_lead, is_hour_word, month_number, relative_days, same_word, short_number,
+    weekday_phrase,
 };
 
 use super::clock_word::{ClockWord, Meridiem, digits};
@@ -82,7 +83,8 @@ impl Spoken {
     }
 
     /// Writes the line that `parse` reads back to this value, as `Bern tomorrow around 11`, so
-    /// that an app shows the field after a change of the date. The words are English.
+    /// that an app shows the field after a change of the date. The words are English. A rest
+    /// that starts with a clock word goes after the time.
     // shortcut: a rest that ends in `arrive` or `day after` loses those words in a round trip.
     // Change the order of the parts if a real place name ends so.
     #[must_use]
@@ -99,7 +101,16 @@ impl Spoken {
                 minute => format!("{word} {}:{minute:02}", time.hour()),
             }
         });
-        [Some(self.rest.clone()), date, time]
+        let rest = Some(self.rest.clone());
+        // A rest such as `10 Downing Street` reads as a time at the start of the line, so it
+        // goes after the time.
+        let rest_words: Vec<&str> = self.rest.split_whitespace().collect();
+        let parts = if time.is_some() && !matches!(time_phrase(&rest_words, true), Ok(None)) {
+            [date, time, rest]
+        } else {
+            [rest, date, time]
+        };
+        parts
             .into_iter()
             .flatten()
             .filter(|part| !part.is_empty())
@@ -125,7 +136,8 @@ fn date_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, Str
         return Ok(Some((date, taken)));
     }
     if let Some((weekday, taken)) = weekday_phrase(words) {
-        let date = if today.weekday() == weekday {
+        // `next` on the same weekday means the day one week later. A plain weekday means today.
+        let date = if today.weekday() == weekday && !same_word(first, "next") {
             Ok(today)
         } else {
             today.nth_weekday(1, weekday)

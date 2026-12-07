@@ -1,6 +1,6 @@
 [package]
 name = "tuilibr"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 # Not on crates.io: each app builds it from the git repository through a path or git dependency.

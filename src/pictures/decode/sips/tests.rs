@@ -1,7 +1,7 @@
 use super::{
     FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, capped_side, corrected, covering_side,
     decode, dimensions, flip_gap, gray_thumbnail, is_all_black, mean_difference, misses_turn,
-    parse_size, preview_turns, remove_stale_tiffs, run_with_limit,
+    parse_size, preview_turns, remove_stale_tiffs, run_with_limit, sample_position,
 };
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::embedded_jpeg::find;
@@ -679,4 +679,10 @@ fn the_sweep_removes_only_the_old_tiffs_of_the_app() {
             "other-sips-old.tiff"
         ]
     );
+}
+
+#[test]
+fn a_wide_side_gives_a_sample_inside_the_image() {
+    assert_eq!(sample_position(0, 32, 64), 1);
+    assert_eq!(sample_position(31, 32, u32::MAX), 4_227_858_431);
 }

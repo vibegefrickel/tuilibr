@@ -225,9 +225,13 @@ impl ScreenImage {
     }
 }
 
-/// `None` for a region outside the image.
+/// `None` for an empty region or a region outside the image.
 fn rgba_region(rgb: &RgbImage, (x, y, width, height): (u32, u32, u32, u32)) -> Option<RgbaImage> {
-    if x.checked_add(width)? > rgb.width() || y.checked_add(height)? > rgb.height() {
+    if width == 0
+        || height == 0
+        || x.checked_add(width)? > rgb.width()
+        || y.checked_add(height)? > rgb.height()
+    {
         return None;
     }
     let (x, width) = (x as usize, width as usize);
@@ -247,9 +251,13 @@ fn rgba_region(rgb: &RgbImage, (x, y, width, height): (u32, u32, u32, u32)) -> O
     RgbaImage::from_raw(u32::try_from(width).ok()?, height, data)
 }
 
-/// `None` for a region outside the image.
+/// `None` for an empty region or a region outside the image.
 fn rgb_region(rgba: &RgbaImage, (x, y, width, height): (u32, u32, u32, u32)) -> Option<RgbImage> {
-    if x.checked_add(width)? > rgba.width() || y.checked_add(height)? > rgba.height() {
+    if width == 0
+        || height == 0
+        || x.checked_add(width)? > rgba.width()
+        || y.checked_add(height)? > rgba.height()
+    {
         return None;
     }
     let (x, width) = (x as usize, width as usize);

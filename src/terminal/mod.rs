@@ -71,13 +71,13 @@ const MOUSE_OFF: &[u8] = b"\x1b[?1006l\x1b[?1002l\x1b[?1000l";
 
 /// Turns the mouse reports on: clicks, drags and the wheel, no plain move. An app that gives the
 /// mouse to a child window for a while turns it off and on at run time.
-pub fn enable_mouse(out: &mut impl Write) -> io::Result<()> {
+pub(crate) fn enable_mouse(out: &mut impl Write) -> io::Result<()> {
     out.write_all(MOUSE_ON)?;
     out.flush()
 }
 
 /// Turns the mouse reports off, in the reverse order of `enable_mouse`.
-pub fn disable_mouse(out: &mut impl Write) -> io::Result<()> {
+pub(crate) fn disable_mouse(out: &mut impl Write) -> io::Result<()> {
     out.write_all(MOUSE_OFF)?;
     out.flush()
 }
@@ -86,7 +86,7 @@ pub fn disable_mouse(out: &mut impl Write) -> io::Result<()> {
 ///
 /// The clear goes through crossterm, because `Terminal::clear` of ratatui asks the terminal for the
 /// cursor position, and a pseudo terminal without a reader never answers.
-pub fn enter_to(out: &mut impl Write, modes: Modes) -> io::Result<()> {
+pub(crate) fn enter_to(out: &mut impl Write, modes: Modes) -> io::Result<()> {
     execute!(
         out,
         EnterAlternateScreen,
@@ -116,7 +116,7 @@ pub fn enter_to(out: &mut impl Write, modes: Modes) -> io::Result<()> {
 /// mode. The end of the update comes first: a panic inside a frame leaves the update open, and the
 /// terminal shows nothing new until it ends. The app deletes its pictures before the call, because
 /// the pictures need the output of the app.
-pub fn release_terminal_to(
+pub(crate) fn release_terminal_to(
     out: &mut impl Write,
     modes: Modes,
     disable_raw: impl FnOnce() -> io::Result<()>,

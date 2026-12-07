@@ -48,10 +48,12 @@ fn pick_scaling_factor(
         .unwrap_or(turbojpeg::ScalingFactor::ONE)
 }
 
+/// A file above the cap has the kind `QuotaExceeded`, so the raster route skips the `image`
+/// fallback: that fallback reads the whole file.
 pub(super) fn decode_jpeg_turbo(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     if std::fs::metadata(path)?.len() > MAX_PIXEL_BYTES {
         return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
+            io::ErrorKind::QuotaExceeded,
             "the JPEG file is larger than 512 MB",
         ));
     }
@@ -226,16 +228,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = oversized_jpeg(dir.path());
         let error = decode_jpeg_turbo(&path, None).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
         assert!(error.to_string().contains("512 MB"), "{error}");
     }
 
     #[test]
-    fn the_image_route_decodes_the_file_after_the_refusal() {
+    fn the_image_route_skips_the_file_after_the_refusal() {
         let dir = tempfile::tempdir().unwrap();
         let path = oversized_jpeg(dir.path());
-        let decoded = crate::pictures::decode::raster::decode_raster(&path, None).unwrap();
-        assert_eq!(decoded.image.width(), 8);
+        let error = crate::pictures::decode::raster::decode_raster(&path, None).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::QuotaExceeded);
+        assert!(error.to_string().contains("512 MB"), "{error}");
     }
 
     /// A JPEG of 16 x 16 pixels whose SOF marker claims `side` x `side`.

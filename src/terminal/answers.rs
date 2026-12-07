@@ -4,9 +4,10 @@
 //! `AnswerKeys` removes each whole Kitty answer `ESC _ G ... ESC \` first, early or late. So an
 //! Alt+`_` that reaches this filter is a user key. A late OSC 10 answer `ESC ] 10;rgb:... BEL`
 //! arrives as Alt+`]`, `1`, `0`, ... and Ctrl+`g` (or Alt+`\` for an ST end). A late OSC 4 answer
-//! of the palette `ESC ] 4;n;rgb:... BEL` arrives as Alt+`]`, `4`, ... in the same way. The owed
-//! OSC answer covers the OSC 4 answers too, but only the OSC 10 answer pays for it. A terminal
-//! that answers DA1 but never OSC 10 keeps one owed OSC 10 answer for the whole run. Then a real Alt+`]` and the printable keys after it go, until
+//! of the palette `ESC ] 4;n;rgb:... BEL` and a late OSC 11 answer of the background arrive in the
+//! same way. The owed OSC answer covers the OSC 4 and OSC 11 answers too, but only the OSC 10
+//! answer pays for it. A terminal that answers DA1 but never OSC 10 keeps one owed OSC 10 answer
+//! until `OWED_FOR` ends. Until then, a real Alt+`]` and the printable keys after it go, until
 //! Alt+`\`, Ctrl+`g` or a key that fits no answer ends the swallow.
 
 use std::time::{Duration, Instant};
@@ -32,7 +33,7 @@ pub struct Filtered {
 ///
 /// After it, nothing is owed. Else a terminal that never answers OSC 10 eats Alt+`]` and the keys
 /// after it for the whole run. A late answer comes well inside this time.
-pub const OWED_FOR: Duration = Duration::from_secs(5);
+pub(crate) const OWED_FOR: Duration = Duration::from_secs(5);
 
 /// The filter of the terminal events.
 ///
@@ -46,9 +47,9 @@ pub struct LateAnswerFilter {
     owed: LateAnswers,
     /// An OSC answer is in progress.
     inside: bool,
-    /// The first key after the opener of an OSC answer in progress: `1` for OSC 10, `4` for
-    /// OSC 4.
-    osc_head: Option<char>,
+    /// The first two keys after the opener of an OSC answer in progress: `10` for OSC 10, `11`
+    /// for OSC 11, `4;` for OSC 4.
+    osc_head: [Option<char>; 2],
     /// After this time nothing is owed, unless an answer is in progress.
     owed_until: Instant,
 }
@@ -68,12 +69,12 @@ impl LateAnswerFilter {
     }
 
     /// `new` with the start at `start`, for a test that pins the time.
-    pub fn owed_from(owed: LateAnswers, start: Instant) -> Self {
+    pub(crate) fn owed_from(owed: LateAnswers, start: Instant) -> Self {
         Self {
             keys: AnswerKeys::default(),
             owed,
             inside: false,
-            osc_head: None,
+            osc_head: [None; 2],
             owed_until: start + OWED_FOR,
         }
     }
@@ -160,24 +161,24 @@ impl LateAnswerFilter {
                     && character.is_ascii()
                     && !character.is_ascii_control() =>
             {
-                if self.osc_head.is_none() {
-                    self.osc_head = Some(character);
+                if let Some(free) = self.osc_head.iter_mut().find(|key| key.is_none()) {
+                    *free = Some(character);
                 }
                 true
             }
             _ => {
                 self.inside = false;
-                self.osc_head = None;
+                self.osc_head = [None; 2];
                 false
             }
         }
     }
 
-    /// The last key of an OSC answer: that answer is owed no more. An OSC 4 answer leaves the OSC
-    /// answer owed, because more OSC 4 answers and the OSC 10 answer can follow.
+    /// The last key of an OSC answer. Only the OSC 10 answer pays for the owed OSC answer: the
+    /// OSC 4 answers and the OSC 11 answer come before it.
     fn end_answer(&mut self) -> bool {
         self.inside = false;
-        if self.osc_head.take() != Some('4') {
+        if std::mem::take(&mut self.osc_head) == [Some('1'), Some('0')] {
             self.owed.foreground = false;
         }
         true

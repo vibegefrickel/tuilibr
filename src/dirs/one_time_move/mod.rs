@@ -7,6 +7,7 @@
 
 use std::fs::{self, FileType};
 use std::io::{self, Read as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -15,7 +16,7 @@ mod tests;
 /// The end of the name of the part copy beside the new place.
 const PART_SUFFIX: &str = ".part";
 
-/// What `move_once` found and did, so that the app can log the step.
+/// What `move_once_with` found and did, so that the app can log the step.
 #[derive(Debug)]
 pub enum Moved {
     /// Nothing is at the old place, so nothing moved.
@@ -41,19 +42,15 @@ pub enum Moved {
 /// volumes, a copy goes to `.<name>.part` beside `new` and keeps the modes, the file times and the
 /// links. A socket or a FIFO in a folder stays behind. Each copied file goes to the disk before
 /// the compare. After the compare, the part copy becomes `new`, and only then does `old` go. A
-/// failed copy removes the part copy and leaves `old` as it was. A part copy of an earlier run
-/// that stopped goes first.
+/// failed copy removes the part copy, also a folder without write access in it, and leaves `old`
+/// as it was. A part copy of an earlier run that stopped goes first.
 ///
 /// Only one process at a time must move to `new`. If the app needs a lock for that, the app holds
 /// it.
-pub fn move_once(old: &Path, new: &Path) -> io::Result<Moved> {
-    move_once_with(old, new, |from, to| fs::rename(from, to))
-}
-
-/// `move_once` with the rename of the caller, so that a test can act as two volumes.
 ///
-/// A rename that fails with `ErrorKind::CrossesDevices` makes the copy. The copy and the rename of
-/// the part copy use `std::fs`.
+/// The caller gives the rename, so that a test can act as two volumes. A rename that fails with
+/// `ErrorKind::CrossesDevices` makes the copy. The copy and the rename of the part copy use
+/// `std::fs`.
 pub fn move_once_with(
     old: &Path,
     new: &Path,
@@ -103,7 +100,7 @@ fn is_present(path: &Path) -> io::Result<bool> {
 /// removes the part copy, never `old`.
 fn copy_into_place(old: &Path, new: &Path, present: &Path) -> io::Result<()> {
     let part = part_path(new)?;
-    remove_entry(&part)
+    remove_part(&part)
         .map_err(|error| context(&error, &format!("cannot remove {}", part.display())))?;
     let copied = copy_and_compare(old, &part).and_then(|()| {
         fs::rename(&part, new).map_err(|error| {
@@ -128,7 +125,7 @@ fn copy_into_place(old: &Path, new: &Path, present: &Path) -> io::Result<()> {
             clippy::let_underscore_must_use,
             reason = "the error of the copy matters more, and the next move removes a part copy that stays"
         )]
-        let _ = remove_entry(&part);
+        let _ = remove_part(&part);
     }
     copied
 }
@@ -311,6 +308,31 @@ fn fill(file: &mut fs::File, buffer: &mut [u8]) -> io::Result<usize> {
         }
     }
     Ok(filled)
+}
+
+/// Removes the part copy at `part`. A copied folder without write access gets it back first, so
+/// that the removal can empty it.
+fn remove_part(part: &Path) -> io::Result<()> {
+    open_folders(part)?;
+    remove_entry(part)
+}
+
+/// Gives the owner full access to the folder at `path` and to each folder in it. A link or a
+/// file stays as it is. Nothing at `path` is no error.
+fn open_folders(path: &Path) -> io::Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => metadata,
+        Ok(_) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let mut permissions = metadata.permissions();
+    permissions.set_mode(permissions.mode() | 0o700);
+    fs::set_permissions(path, permissions)?;
+    for entry in fs::read_dir(path)? {
+        open_folders(&entry?.path())?;
+    }
+    Ok(())
 }
 
 /// Removes the folder, the file or the link at `path`. Nothing at `path` is no error.

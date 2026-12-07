@@ -23,7 +23,7 @@ fn only_animation_reads_packets() {
         video[..6],
         ["-v", "error", "-select_streams", "v", "-of", "json"]
     );
-    assert_eq!(video[video.len() - 2..], ["-i", "-clip.mov"]);
+    assert_eq!(video[video.len() - 2..], ["-i", "./-clip.mov"]);
     assert!(!video.iter().any(|arg| arg.contains("packet")), "{video:?}");
     assert!(!video.contains(&"-read_intervals".to_owned()));
     let animation = text(probe_args(Path::new("anim.gif"), Some(17)));
@@ -45,7 +45,7 @@ fn frame_probe_reads_one_frame() {
         ["-read_intervals", "%+#1", "-select_streams", "2"]
     );
     assert!(args[9].starts_with("frame_side_data="), "{args:?}");
-    assert_eq!(args[10..], ["-i", "-clip.mp4"]);
+    assert_eq!(args[10..], ["-i", "./-clip.mp4"]);
 }
 
 #[test]

@@ -47,6 +47,20 @@ fn info(rotation: u16, hdr: Option<Hdr>, depth: u8) -> VideoInfo {
 }
 
 #[test]
+fn a_relative_path_is_no_protocol() {
+    let args = strings(&args(
+        Path::new("clip:1.mp4"),
+        &info(0, None, 8),
+        (640, 360),
+        None,
+        0.0,
+        Pipeline::Software,
+    ));
+    let input = args.iter().position(|arg| arg == "-i").unwrap() + 1;
+    assert_eq!(args[input], "./clip:1.mp4");
+}
+
+#[test]
 fn animation_maps_stream_in_software() {
     let mut info = info(0, None, 8);
     info.rate = Rate::Animation;

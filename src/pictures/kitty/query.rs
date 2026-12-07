@@ -41,8 +41,14 @@ pub struct LateAnswers {
     pub foreground: bool,
 }
 
-/// The palette colors of the OSC 4 answers, slot 0 to 15. `None` for a slot without an answer.
-pub type PaletteAnswers = [Option<[u8; 3]>; 16];
+/// The theme colors of the start answers. `None` for a color without an answer.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PaletteAnswers {
+    /// The palette colors of the OSC 4 answers, slot 0 to 15.
+    pub slots: [Option<[u8; 3]>; PALETTE_SLOTS],
+    /// The background color of the OSC 11 answer, the ground of an overlay box.
+    pub background: Option<[u8; 3]>,
+}
 
 /// The number of palette slots that the OSC 4 query asks for.
 const PALETTE_SLOTS: usize = 16;
@@ -58,6 +64,10 @@ const DEVICE_ATTRIBUTES_QUERY: &[u8] = b"\x1b[c";
 /// OSC 10 asks for the foreground color. The answer ends with BEL like the query, so it never
 /// counts as a Kitty answer.
 const FOREGROUND_QUERY: &[u8] = b"\x1b]10;?\x07";
+
+/// OSC 11 asks for the background color. It goes out before OSC 10, so its answer comes before
+/// the OSC 10 answer, and the wait for OSC 10 covers it.
+const BACKGROUND_QUERY: &[u8] = b"\x1b]11;?\x07";
 
 /// Send the cell size query, the palette query, the foreground query, the Kitty `probe` and DA1
 /// in one write, and wait for the cell size, the palette, the OSC 10 answer and `answers` Kitty
@@ -123,6 +133,7 @@ fn read_start_answers(
 fn start_sequence(probe: &[u8]) -> Vec<u8> {
     let mut sequence = CELL_SIZE_QUERY.to_vec();
     sequence.extend_from_slice(PALETTE_QUERY);
+    sequence.extend_from_slice(BACKGROUND_QUERY);
     sequence.extend_from_slice(FOREGROUND_QUERY);
     sequence.extend_from_slice(probe);
     sequence.extend_from_slice(DEVICE_ATTRIBUTES_QUERY);
@@ -218,11 +229,18 @@ fn parse_foreground(answer: &[u8]) -> Option<[u8; 3]> {
     parse_rgb(&answer[start..])
 }
 
+/// The color of the OSC 11 answer, `ESC ] 11 ; rgb:RRRR/GGGG/BBBB`.
+fn parse_background(answer: &[u8]) -> Option<[u8; 3]> {
+    const HEAD: &[u8] = b"\x1b]11;rgb:";
+    let start = find(answer, HEAD)? + HEAD.len();
+    parse_rgb(&answer[start..])
+}
+
 /// The colors of the OSC 4 answers, `ESC ] 4 ; n ; rgb:RRRR/GGGG/BBBB`, by slot. A slot outside
 /// 0 to 15 or a bad color gives nothing.
 fn parse_palette(answer: &[u8]) -> PaletteAnswers {
     const HEAD: &[u8] = b"\x1b]4;";
-    let mut palette = [None; PALETTE_SLOTS];
+    let mut slots = [None; PALETTE_SLOTS];
     let mut from = 0;
     while let Some(at) = find(&answer[from..], HEAD) {
         let body = &answer[from + at + HEAD.len()..];
@@ -233,12 +251,15 @@ fn parse_palette(answer: &[u8]) -> PaletteAnswers {
             .and_then(|digits| digits.parse::<usize>().ok());
         let color = body[digits..].strip_prefix(b";rgb:").and_then(parse_rgb);
         if let (Some(slot), Some(color)) = (slot, color)
-            && let Some(entry) = palette.get_mut(slot)
+            && let Some(entry) = slots.get_mut(slot)
         {
             *entry = Some(color);
         }
     }
-    palette
+    PaletteAnswers {
+        slots,
+        background: parse_background(answer),
+    }
 }
 
 /// The color `RRRR/GGGG/BBBB` at the start of `body`, with 1 to 4 hex digits per channel.
@@ -375,10 +396,11 @@ fn cell_pixel_size(ws: &crossterm::terminal::WindowSize) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        CELL_SIZE_QUERY, DEVICE_ATTRIBUTES_QUERY, FOREGROUND_QUERY, LATE_ANSWER_GRACE, LateAnswers,
-        PALETTE_QUERY, PROBE_TIMEOUT, all_answers_end, cell_pixel_size, cell_size_report_end,
-        foreground_end, parse_cell_size_report, parse_foreground, parse_palette, read_answer,
-        read_start_answers, start_and_palette, start_answers, start_answers_end, start_sequence,
+        BACKGROUND_QUERY, CELL_SIZE_QUERY, DEVICE_ATTRIBUTES_QUERY, FOREGROUND_QUERY,
+        LATE_ANSWER_GRACE, LateAnswers, PALETTE_QUERY, PROBE_TIMEOUT, all_answers_end,
+        cell_pixel_size, cell_size_report_end, foreground_end, parse_background,
+        parse_cell_size_report, parse_foreground, parse_palette, read_answer, read_start_answers,
+        start_and_palette, start_answers, start_answers_end, start_sequence,
     };
     use crossterm::terminal::WindowSize;
     use std::io::Write;
@@ -403,12 +425,13 @@ mod tests {
 
     #[test]
     fn the_osc_4_answers_parse() {
-        let palette = parse_palette(&palette_answers());
+        let palette = parse_palette(&palette_answers()).slots;
         for (slot, color) in (0..16_u8).zip(palette) {
             assert_eq!(color, Some([slot * 16; 3]), "slot {slot}");
         }
         let short =
-            parse_palette(b"\x1b]4;3;rgb:ff/80/00\x07\x1b]4;16;rgb:ff/ff/ff\x07\x1b]4;5;bad\x07");
+            parse_palette(b"\x1b]4;3;rgb:ff/80/00\x07\x1b]4;16;rgb:ff/ff/ff\x07\x1b]4;5;bad\x07")
+                .slots;
         assert_eq!(short[3], Some([255, 128, 0]), "two hex digits per channel");
         assert_eq!(
             short.iter().flatten().count(),
@@ -424,6 +447,7 @@ mod tests {
         let palette = palette_answers();
         let whole = [cell, palette.as_slice(), FOREGROUND, attributes].concat();
         let (answers, colors) = start_and_palette(&whole);
+        let colors = colors.slots;
         assert!(colors.iter().all(Option::is_some));
         assert_eq!(answers.late_answers, LateAnswers::default());
         assert!(
@@ -433,6 +457,7 @@ mod tests {
 
         let without = [cell, FOREGROUND, attributes].concat();
         let (answers, colors) = start_and_palette(&without);
+        let colors = colors.slots;
         assert!(colors.iter().all(Option::is_none));
         assert_eq!(
             answers.late_answers,
@@ -442,6 +467,7 @@ mod tests {
 
         let neither = [cell, attributes].concat();
         let (answers, colors) = start_and_palette(&neither);
+        let colors = colors.slots;
         assert!(colors.iter().all(Option::is_none));
         assert_eq!(
             answers.late_answers,
@@ -645,6 +671,19 @@ mod tests {
     }
 
     #[test]
+    fn background_answer_gives_the_ground() {
+        let answer = b"\x1b]11;rgb:1e1e/1e1e/2e2e\x07\x1b]10;rgb:ffff/ffff/ffff\x07";
+        let (answers, palette) = start_and_palette(answer);
+        assert_eq!(palette.background, Some([30, 30, 46]));
+        assert_eq!(
+            answers.foreground,
+            Some([255, 255, 255]),
+            "OSC 11 is no OSC 10"
+        );
+        assert_eq!(parse_background(b"\x1b]10;rgb:ff/ff/ff\x07"), None);
+    }
+
+    #[test]
     fn foreground_answer_gives_color() {
         let cell = b"\x1b[6;43;18t".as_slice();
         let probe = b"\x1b_Gi=31;OK\x1b\\".as_slice();
@@ -729,13 +768,19 @@ mod tests {
     #[test]
     fn start_sequence_keeps_answer_order() {
         let sequence = start_sequence(b"PROBE");
-        let foreground_at = CELL_SIZE_QUERY.len() + PALETTE_QUERY.len();
+        let background_at = CELL_SIZE_QUERY.len() + PALETTE_QUERY.len();
+        let foreground_at = background_at + BACKGROUND_QUERY.len();
         let probe_at = foreground_at + FOREGROUND_QUERY.len();
         assert!(sequence.starts_with(CELL_SIZE_QUERY));
         assert_eq!(
-            &sequence[CELL_SIZE_QUERY.len()..foreground_at],
+            &sequence[CELL_SIZE_QUERY.len()..background_at],
             PALETTE_QUERY,
             "the palette answers come before the OSC 10 answer"
+        );
+        assert_eq!(
+            &sequence[background_at..foreground_at],
+            BACKGROUND_QUERY,
+            "the OSC 11 answer comes before the OSC 10 answer"
         );
         assert_eq!(&sequence[foreground_at..probe_at], FOREGROUND_QUERY);
         assert_eq!(&sequence[probe_at..probe_at + 5], b"PROBE");

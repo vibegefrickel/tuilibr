@@ -19,6 +19,12 @@ fn plain(texts: &[&'static str]) -> Vec<Span<'static>> {
 }
 
 #[test]
+fn a_control_character_takes_no_cell_as_ratatui_drops_it() {
+    assert_eq!(display_width("a\tb"), 2);
+    assert_eq!(display_width("a\r\nb"), 2);
+}
+
+#[test]
 fn truncation_counts_terminal_cells_not_chars() {
     assert_eq!(display_width("ab"), 2);
     assert_eq!(display_width("日本"), 4);
@@ -95,7 +101,7 @@ fn the_right_edge_drops_its_first_groups_and_keeps_the_time() {
 
 #[test]
 fn a_text_that_keeps_its_end_drops_the_first_parts_and_cuts_at_the_start() {
-    use super::super::truncate_start;
+    use super::super::text::truncate_start;
     let hint: Vec<String> = ["scope", "enter opens", "esc closes"]
         .into_iter()
         .map(str::to_owned)

@@ -84,6 +84,9 @@ fn reads_each_date_word() {
         ("sunday", date(2026, 11, 29)),
         ("monday", date(2026, 11, 30)),
         ("next mon", date(2026, 11, 30)),
+        ("next sunday", date(2026, 12, 6)),
+        ("Next So", date(2026, 12, 6)),
+        ("on sunday", date(2026, 11, 29)),
         ("on Tuesday", date(2026, 12, 1)),
         ("am Mittwoch", date(2026, 12, 2)),
         ("do", date(2026, 12, 3)),
@@ -295,4 +298,16 @@ fn in_days_counts_from_1_to_30_and_keeps_other_counts_as_text() {
         assert_eq!(parse(line).date, None, "{line}");
     }
     assert_eq!(parse("in 3 days").text(today()), "on wednesday");
+}
+
+#[test]
+fn text_of_a_rest_that_starts_with_a_number_parses_back() {
+    for line in [
+        "at 9 10 Downing Street",
+        "tomorrow around 9:30 10 Downing Street",
+    ] {
+        let value = parse(line);
+        assert_eq!(parse(&value.text(today())), value, "{line}");
+    }
+    assert_eq!(parse("at 9 Bern").text(today()), "Bern at 9");
 }

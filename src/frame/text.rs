@@ -28,7 +28,7 @@ pub fn truncate_width(text: &str, max: usize) -> String {
 
 /// Cut `text` to at most `max` terminal cells from its start, so the end stays: `…long query`
 /// for an input that grows at its end. The measure is per grapheme, as in `truncate_width`.
-pub fn truncate_start(text: &str, max: usize) -> String {
+pub(super) fn truncate_start(text: &str, max: usize) -> String {
     use unicode_segmentation::UnicodeSegmentation as _;
     if display_width(text) <= max {
         return text.to_owned();
@@ -51,9 +51,14 @@ pub fn truncate_start(text: &str, max: usize) -> String {
     cut
 }
 
-/// The terminal cells that `text` occupies.
+/// The terminal cells that `text` occupies. The measure is per grapheme, as ratatui draws it. A
+/// grapheme with a control character, as a tab or a line break, takes no cell: ratatui drops it.
 pub fn display_width(text: &str) -> usize {
-    unicode_width::UnicodeWidthStr::width(text)
+    use unicode_segmentation::UnicodeSegmentation as _;
+    text.graphemes(true)
+        .filter(|grapheme| !grapheme.contains(char::is_control))
+        .map(unicode_width::UnicodeWidthStr::width)
+        .sum()
 }
 
 /// `left` at the start and `right` at the end of a row of `width`, at least one column apart.

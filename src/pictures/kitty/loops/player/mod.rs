@@ -58,7 +58,8 @@ use std::time::{Duration, Instant};
 /// The caps of the player, so each app sets its own load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoopLimits {
-    /// The most jobs that run at a time. A job waits for ffmpeg most of the time.
+    /// The most jobs that run at a time. A job waits for ffmpeg most of the time. A cancelled job
+    /// counts until its result comes back.
     pub max_jobs: usize,
     /// The most loops that play or decode at a time. `None` loops every box on screen.
     pub max_loops: Option<usize>,
@@ -90,6 +91,9 @@ pub struct LoopPlayer<K> {
     ids: LoopIds,
     loops: HashMap<K, CellLoop>,
     running: HashMap<K, Job>,
+    /// The jobs that a forget or a clear cancelled. Each one counts for the caps until its result
+    /// comes back or its thread drops the cancel flag, because its ffmpeg still runs.
+    cancelled: Vec<Job>,
     /// The boxes without a loop until a forget.
     failed: HashSet<K>,
     /// The boxes above the budget of the terminal, until they leave the screen.
@@ -117,6 +121,7 @@ impl<K> fmt::Debug for LoopPlayer<K> {
             .field("tick", &self.tick)
             .field("loops", &self.loops.len())
             .field("running", &self.running.len())
+            .field("cancelled", &self.cancelled.len())
             .field("failed", &self.failed.len())
             .field("over_budget", &self.over_budget.len())
             .field("shown", &self.shown.len())
@@ -154,6 +159,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             ids: LoopIds::new(ids),
             loops: HashMap::new(),
             running: HashMap::new(),
+            cancelled: Vec::new(),
             failed: HashSet::new(),
             over_budget: HashSet::new(),
             shown: Vec::new(),
@@ -254,6 +260,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             outcome,
             ..
         } = result;
+        self.cancelled.retain(|job| job.number != number);
         let runs = self
             .running
             .get(&key)
@@ -411,7 +418,8 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// the old jobs go away. A `start_jobs` before the next frame starts no job.
     pub fn clear(&mut self) {
         self.cancel_jobs();
-        self.running.clear();
+        self.cancelled
+            .extend(self.running.drain().map(|(_, job)| job));
         let stale = &mut self.stale;
         self.loops
             .drain()
@@ -428,13 +436,10 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// their file changed. Such a box can loop again.
     pub fn forget_where(&mut self, mut forget: impl FnMut(&K) -> bool) {
         self.retire_loops(&mut forget);
-        self.running.retain(|key, job| {
-            let keep = !forget(key);
-            if !keep {
-                job.cancel.store(true, Ordering::Relaxed);
-            }
-            keep
-        });
+        for (_, job) in self.running.extract_if(|key, _| forget(key)) {
+            job.cancel.store(true, Ordering::Relaxed);
+            self.cancelled.push(job);
+        }
         self.failed.retain(|key| !forget(key));
         self.over_budget.retain(|key| !forget(key));
         self.held.retain(|key| !forget(key));
@@ -457,13 +462,15 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.loops.values_mut().for_each(|cell| cell.placed = None);
     }
 
-    /// True while a job runs, so the run loop polls for its result.
+    /// True while a job runs or a cancelled job did not report, so the run loop polls for its
+    /// result.
     pub fn pending(&self) -> bool {
-        !self.running.is_empty()
+        !self.running.is_empty() || !self.cancelled.is_empty()
     }
 
     /// True while a job decodes the loop of `key`, so a test or the app sees which boxes started.
-    /// A cancelled job counts until its result comes back.
+    /// A job of [`Self::cancel_jobs`] counts until its result comes back. A forget frees the box
+    /// at once, and its cancelled job holds only its slot of the caps.
     pub fn is_decoding(&self, key: &K) -> bool {
         self.running.contains_key(key)
     }
@@ -493,9 +500,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             .filter_map(|key| self.loops.get(key))
     }
 
-    /// True while a job can start within the caps.
+    /// True while a job can start within the caps. A cancelled job still counts.
     fn has_room(&self) -> bool {
-        let jobs = self.running.len();
+        let jobs = self.running.len() + self.cancelled.len();
         jobs < self.limits.max_jobs
             && self
                 .limits
@@ -514,6 +521,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// Marks the boxes failed whose ticket and result the app dropped without a `ready`. Only the
     /// player still holds the cancel flag of such a job.
     fn fail_dropped_jobs(&mut self) {
+        // A cancelled job whose thread ended frees its slot also without a result.
+        self.cancelled
+            .retain(|job| Arc::strong_count(&job.cancel) > 1);
         let failed = &mut self.failed;
         self.running.retain(|key, job| {
             let alive = Arc::strong_count(&job.cancel) > 1;

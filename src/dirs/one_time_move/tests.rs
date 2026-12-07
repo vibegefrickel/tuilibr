@@ -7,9 +7,7 @@ use std::os::unix::fs::{PermissionsExt as _, symlink};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::{
-    Moved, folders_to_sync, move_once, move_once_with, part_path, present_folder_above, same_entry,
-};
+use super::{Moved, folders_to_sync, move_once_with, part_path, present_folder_above, same_entry};
 
 /// A rename that fails as between two volumes.
 fn two_volumes(_: &Path, _: &Path) -> io::Result<()> {
@@ -51,7 +49,7 @@ fn old_and_new() -> (tempfile::TempDir, PathBuf, PathBuf) {
 fn nothing_at_the_old_place_moves_nothing() {
     let root = tempfile::tempdir().unwrap();
     let new = root.path().join("xdg/app");
-    let moved = move_once(&root.path().join("old"), &new).unwrap();
+    let moved = move_once_with(&root.path().join("old"), &new, |a, b| fs::rename(a, b)).unwrap();
     assert!(matches!(moved, Moved::NoOld), "{moved:?}");
     assert!(!present(&new));
     assert!(
@@ -64,7 +62,7 @@ fn nothing_at_the_old_place_moves_nothing() {
 fn an_existing_new_folder_wins_and_the_old_folder_stays() {
     let (_root, old, new) = old_and_new();
     write(&new.join("b.txt"), "b");
-    let moved = move_once(&old, &new).unwrap();
+    let moved = move_once_with(&old, &new, |a, b| fs::rename(a, b)).unwrap();
     assert!(matches!(moved, Moved::NewExists), "{moved:?}");
     assert_eq!(read(&old.join("a.txt")), "a");
     assert!(!present(&new.join("a.txt")));
@@ -84,7 +82,7 @@ fn a_link_that_points_nowhere_at_the_new_place_blocks_the_move() {
 #[test]
 fn on_one_volume_one_rename_moves_the_folder_and_makes_the_parent() {
     let (_root, old, new) = old_and_new();
-    let moved = move_once(&old, &new).unwrap();
+    let moved = move_once_with(&old, &new, |a, b| fs::rename(a, b)).unwrap();
     assert!(matches!(moved, Moved::Renamed), "{moved:?}");
     assert_eq!(read(&new.join("a.txt")), "a");
     assert!(!present(&old));
@@ -94,7 +92,7 @@ fn on_one_volume_one_rename_moves_the_folder_and_makes_the_parent() {
 fn on_one_volume_one_rename_moves_a_file() {
     let (_root, old, new) = old_and_new();
     let (old_file, new_file) = (old.join("a.txt"), new.join("a.txt"));
-    let moved = move_once(&old_file, &new_file).unwrap();
+    let moved = move_once_with(&old_file, &new_file, |a, b| fs::rename(a, b)).unwrap();
     assert!(matches!(moved, Moved::Renamed), "{moved:?}");
     assert_eq!(read(&new_file), "a");
     assert!(!present(&old_file));
@@ -179,6 +177,17 @@ fn the_part_copy_of_an_earlier_run_goes_first() {
     assert_eq!(read(&new.join("a.txt")), "a");
     assert!(!present(&new.join("half.txt")));
     assert!(!present(&part));
+}
+
+#[test]
+fn a_part_copy_with_a_folder_without_write_access_goes_first() {
+    let (_root, old, new) = old_and_new();
+    let locked = part_path(&new).unwrap().join("locked");
+    write(&locked.join("half.txt"), "half");
+    set_mode(&locked, 0o555);
+    let moved = move_once_with(&old, &new, two_volumes).unwrap();
+    assert!(matches!(moved, Moved::Copied), "{moved:?}");
+    assert!(!present(&part_path(&new).unwrap()));
 }
 
 #[test]

@@ -8,8 +8,9 @@
 //! of the process. `in_one_folder` puts the cache, the state and the data in one folder, for an
 //! app with one override variable for its data.
 //!
-//! `move_once` moves an old folder or file of an app to its new place one time: one rename on
-//! one volume, else a copy, a compare and a delete. It returns `Moved`, and the app logs the step.
+//! `move_once_with` moves an old folder or file of an app to its new place one time: one rename
+//! on one volume, else a copy, a compare and a delete. It returns `Moved`, and the app logs the
+//! step.
 //! The app keeps its own policy: the lock, the stop of a daemon, the backup and the rewrite of
 //! stored paths.
 
@@ -23,7 +24,7 @@ mod one_time_move;
 mod tests;
 
 #[cfg(unix)]
-pub use one_time_move::{Moved, move_once, move_once_with};
+pub use one_time_move::{Moved, move_once_with};
 
 /// The folders of one app. The app adds its file names.
 #[derive(Debug, Clone, PartialEq, Eq)]

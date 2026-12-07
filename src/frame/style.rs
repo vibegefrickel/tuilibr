@@ -3,6 +3,35 @@
 //! does not read: on a light ground, dark text and light text cannot both have contrast.
 
 use ratatui::style::{Color, Modifier, Style};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The marker of `GROUND` for no known ground. An RGB value uses only the low 24 bits.
+const NO_GROUND: u32 = u32::MAX;
+
+/// The background colour of the terminal as `0xRRGGBB`, or `NO_GROUND`.
+static GROUND: AtomicU32 = AtomicU32::new(NO_GROUND);
+
+/// Serializes the tests that set the shared ground: `cargo test` runs the tests as threads of one
+/// process.
+#[cfg(test)]
+pub(crate) static GROUND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Sets the background colour of the terminal (OSC 11). The start query of `terminal` sets it,
+/// so an app calls this only when it asks the terminal itself.
+pub fn set_ground(rgb: Option<[u8; 3]>) {
+    let value = rgb.map_or(NO_GROUND, |[r, g, b]| u32::from_be_bytes([0, r, g, b]));
+    GROUND.store(value, Ordering::Relaxed);
+}
+
+/// The background colour of the terminal as an explicit RGB, for the ground of an overlay box.
+///
+/// `None` when the terminal did not answer. The ground looks like the default ground, but a
+/// picture under the cells (`Layer::UnderCells` of the pictures) does not show through it.
+pub fn ground() -> Option<Color> {
+    let value = GROUND.load(Ordering::Relaxed);
+    let [_, r, g, b] = value.to_be_bytes();
+    (value != NO_GROUND).then_some(Color::Rgb(r, g, b))
+}
 
 /// The accent of the frame: the colour of everything active, the ground of the selected row, the
 /// box of the pane with the focus and the pill.

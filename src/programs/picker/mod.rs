@@ -86,7 +86,7 @@ pub fn split_command(text: &str) -> Vec<String> {
 }
 
 /// `command` with `{out}` and `{dir}` replaced in each argument, so that the picker gets real paths.
-pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
+pub(crate) fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
     command
         .iter()
         .map(|arg| {
@@ -99,7 +99,7 @@ pub fn fill(command: &[String], out: &Path, dir: &Path) -> Vec<String> {
 /// The paths of a chooser file, one for each line that is not empty, in the order of the file.
 ///
 /// The lines are bytes, because a unix file name does not have to be UTF-8.
-pub fn chosen(contents: &[u8]) -> Vec<PathBuf> {
+pub(crate) fn chosen(contents: &[u8]) -> Vec<PathBuf> {
     contents
         .split(|&byte| byte == b'\n')
         // Only a CR goes: a file name can end with a space.

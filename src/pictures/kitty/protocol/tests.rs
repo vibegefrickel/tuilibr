@@ -237,6 +237,31 @@ fn splits_large_payload_into_chunks() {
 }
 
 #[test]
+fn a_transfer_with_errors_asks_for_them_in_each_chunk() {
+    let image = RgbaImage::from_fn(2000, 1, |x, _y| image::Rgba([byte(x), 1, 2, 255]));
+    let mut out = Vec::new();
+    let dir = std::env::temp_dir();
+    transmit_in(
+        &mut out,
+        Pixels::from(&image),
+        &options(Some(5)),
+        Transfer::Direct,
+        &dir,
+        true,
+    )
+    .unwrap();
+    let encoded = String::from_utf8(out).unwrap();
+    assert!(encoded.starts_with("\x1b_Ga=T,q=1,C=1,"), "{encoded}");
+    assert!(encoded.matches("\x1b_G").count() > 1, "more than one chunk");
+    assert_eq!(
+        encoded.matches("q=1,").count(),
+        encoded.matches("\x1b_G").count(),
+        "each chunk repeats q=1"
+    );
+    assert!(!encoded.contains("q=2"));
+}
+
+#[test]
 fn temp_file_transfer_writes_marked_file() {
     let image = RgbaImage::from_fn(300, 200, |x, y| image::Rgba([byte(x), byte(y), 7, byte(x)]));
     let encoded = transmit(&image, &options(Some(5)), Transfer::TempFile);
@@ -283,6 +308,7 @@ fn failed_temp_write_uses_pty() {
         &options(Some(5)),
         Transfer::TempFile,
         &missing,
+        false,
     )
     .unwrap();
 
@@ -524,6 +550,7 @@ fn failed_reference_write_removes_temp_file() {
         &options(Some(5)),
         Transfer::TempFile,
         dir.path(),
+        false,
     );
 
     assert!(result.is_err());

@@ -46,9 +46,11 @@ pub use pictures::{CellSize, GLYPH_COLUMNS, Glyph, Pictures, Shade};
 pub use question::{Choice, QuestionView, draw_question, question_answer};
 pub use scroll::scroll_to_show;
 pub use split::{split, split_boxed};
+#[cfg(test)]
+pub(crate) use style::GROUND_LOCK;
 pub use style::{
-    accent, accent_bold, alert, alert_color, dim, dim_color, heading, note, pill, secondary,
-    selection, unfocused_selection,
+    accent, accent_bold, alert, alert_color, dim, dim_color, ground, heading, note, pill,
+    secondary, selection, set_ground, unfocused_selection,
 };
-pub use text::{byte_size, display_width, spans_width, spread, truncate_start, truncate_width};
+pub use text::{byte_size, display_width, spans_width, spread, truncate_width};
 pub use text_input::{Rows, TextFieldView, draw_text_field, text_field_width};

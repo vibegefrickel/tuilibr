@@ -28,7 +28,8 @@ const TEMP_SUFFIX: &str = ".tmp";
 /// example `0o600` for a file with a token, from the first byte on), else the mode of the old
 /// file, else the default mode of the process.
 /// After the write, `fsync` puts the bytes on the disk, and the rename replaces `path` in one step.
-/// A failed step removes the temp file and leaves the old file as it was.
+/// Then `fsync` of the folder keeps the rename after a crash of the system. A failed step removes
+/// the temp file and leaves the old file as it was.
 ///
 /// A crash between the create and the rename leaves one temp file beside `path`. Call
 /// `remove_stale_temps` on the folder at the start of the app, so these files do not collect.
@@ -84,9 +85,33 @@ fn write_atomic_with(
         )
     });
     let path = resolved.as_path();
+    // A crashed process with the same pid can leave a temp file with the next name. That file
+    // gives `AlreadyExists`, and the next name goes around it.
+    for _ in 1..TEMP_ATTEMPTS {
+        match write_through_temp(path, bytes, mode, sync) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            written => return written,
+        }
+    }
+    write_through_temp(path, bytes, mode, sync)
+}
+
+/// The number of temp names that `write_atomic` tries before it gives up.
+const TEMP_ATTEMPTS: usize = 8;
+
+/// One write through a new temp name. A temp file of another process stays.
+fn write_through_temp(
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+    sync: DiskSync,
+) -> io::Result<()> {
     let temp = temp_path(path)?;
     let written = write_and_rename(&temp, path, bytes, mode, sync);
-    if written.is_err() {
+    if written
+        .as_ref()
+        .is_err_and(|error| error.kind() != io::ErrorKind::AlreadyExists)
+    {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the write error matters more, and a left temp file goes with the next sweep"
@@ -125,7 +150,18 @@ fn write_and_rename(
         file.sync_all()?;
     }
     drop(file);
-    fs::rename(temp, path)
+    fs::rename(temp, path)?;
+    if sync == DiskSync::Full
+        && let Some(folder) = path.parent()
+    {
+        // The folder sync makes the rename last after a crash of the system.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "the new file is complete at `path`, and the folder sync only narrows a crash window"
+        )]
+        let _ = fs::File::open(folder).and_then(|folder| folder.sync_all());
+    }
+    Ok(())
 }
 
 /// A temp file name of its own beside `path`: `.<name>.<pid>.<sequence>.tmp`. An app that writes

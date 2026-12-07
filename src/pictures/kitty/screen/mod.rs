@@ -14,10 +14,10 @@
 //! engine deletes the oldest pictures that the frame does not show. After a clear, a resize or a
 //! focus gain, the next flushes send the pictures of the frame again.
 //!
-//! The self check ([`Screen::with_self_check`]) places with `q=1`. The terminal then answers an
-//! error for a placement of a picture that it does not hold. The app reads the answers
-//! ([`super::answers`]) and hands each one to [`Screen::answer`]. The next flush sends the lost
-//! picture again.
+//! The self check ([`Screen::with_self_check`]) places and transfers with `q=1`. The terminal
+//! then answers an error for a placement of a picture that it does not hold, and for a refused
+//! transfer. The app reads the answers ([`super::answers`]) and hands each one to
+//! [`Screen::answer`]. The next flush sends the lost picture again.
 
 use super::answers::Answer;
 use super::protocol::{self, Crop};
@@ -74,6 +74,9 @@ pub struct Placements {
     kept: Vec<u32>,
     /// An overlay covers the screen, so no picture shows in this frame.
     hidden: bool,
+    /// An overlay box covers a part of the screen, so each picture of this frame goes under the
+    /// cells.
+    covered: bool,
 }
 
 impl Placements {
@@ -111,6 +114,16 @@ impl Placements {
             .collect()
     }
 
+    /// The places of this frame with their crop and their layer, so a test of an app reads them
+    /// without the flushed bytes.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn places(&self) -> Vec<(u32, Rect, Option<Crop>, Layer)> {
+        self.places
+            .iter()
+            .map(|place| (place.id, place.cells, place.crop, place.layer))
+            .collect()
+    }
+
     fn push(
         &mut self,
         id: u32,
@@ -123,7 +136,11 @@ impl Placements {
             self.places.push(Place {
                 id,
                 cells,
-                layer,
+                layer: if self.covered {
+                    Layer::UnderCells
+                } else {
+                    layer
+                },
                 crop,
                 earlier,
             });
@@ -148,6 +165,22 @@ impl Placements {
     pub fn hide(&mut self) {
         self.places.clear();
         self.hidden = true;
+    }
+
+    /// An overlay box with the ground of the frame ([`crate::frame::ground`]) covers a part of
+    /// the screen: each picture of this frame goes under the cells. The box covers the pictures
+    /// under it, and the other pictures stay. A cell with another colored ground, such as a
+    /// selected row, covers its picture too. Without a known ground, the box cannot cover a
+    /// picture, so this is [`Self::hide`].
+    pub fn cover(&mut self) {
+        if crate::frame::ground().is_none() {
+            self.hide();
+            return;
+        }
+        self.covered = true;
+        for place in &mut self.places {
+            place.layer = Layer::UnderCells;
+        }
     }
 }
 
@@ -265,7 +298,8 @@ pub struct Screen {
     /// The stored pictures with their pixel bytes, the oldest first, and the budget.
     store: TerminalImages,
     /// The pictures that the terminal can still store after a clear: a terminal that kept them
-    /// through the clear still needs their delete. They count for no budget.
+    /// through the clear still needs their delete. The next write deletes them, so they count
+    /// for no budget.
     maybe_stored: BTreeSet<u32>,
     /// The stored pictures whose pixels go out again at their next placement: a focus gain can
     /// lose them in the terminal or in a multiplexer. They still count for the budget.
@@ -314,9 +348,9 @@ impl Screen {
         }
     }
 
-    /// The same screen with the self check on or off. With the self check, each placement asks
-    /// for the error answers of the terminal (`q=1`), and the app hands them to
-    /// [`Screen::answer`]. A transfer stays silent (`q=2`), else each one gets an `OK`.
+    /// The same screen with the self check on or off. With the self check, each placement and
+    /// each transfer asks for the error answers of the terminal (`q=1`, no `OK`), and the app
+    /// hands them to [`Screen::answer`]. Without it, the terminal answers nothing (`q=2`).
     #[must_use]
     pub const fn with_self_check(mut self, on: bool) -> Self {
         self.self_check = on;
@@ -393,10 +427,13 @@ impl Screen {
     ) -> io::Result<()> {
         let frame = std::mem::take(frame);
         self.lost_any = false;
+        // A picture of `maybe_stored` gets a new transfer before it shows again, so its old
+        // pixels have no use. The delete goes before each transfer of this frame.
+        for id in std::mem::take(&mut self.maybe_stored) {
+            protocol::delete_image_to(update, id)?;
+        }
         for &id in deleted {
-            let stored = self.forget(id);
-            let maybe_stored = self.maybe_stored.remove(&id);
-            if stored || maybe_stored {
+            if self.forget(id) {
                 protocol::delete_image_to(update, id)?;
             }
         }
@@ -413,8 +450,7 @@ impl Screen {
             self.write_step(update, backend, step)?;
         }
         for &id in &retired {
-            let maybe_stored = self.maybe_stored.remove(&id);
-            if self.forget(id) || maybe_stored {
+            if self.forget(id) {
                 protocol::delete_image_to(update, id)?;
             }
         }
@@ -507,6 +543,12 @@ impl Screen {
             .range((earlier, 0)..=(earlier, u32::MAX))
             .next()
             .map(|(_, &placed)| placed);
+        // The cells and the crop stay, but the layer follows the frame: under a cover, the earlier
+        // form goes under the cells too.
+        let placed = placed.map(|placed| Shown {
+            layer: shown.layer,
+            ..placed
+        });
         Some((earlier, placed.unwrap_or(shown)))
     }
 
@@ -581,7 +623,7 @@ impl Screen {
             write!(update, "\x1b[{};{}H", cells.y + 1, cells.x + 1)?;
         }
         if let Some(data) = send {
-            backend.transmit(
+            protocol::transmit_in(
                 update,
                 data,
                 &DisplayOptions {
@@ -593,6 +635,9 @@ impl Screen {
                     transmit_only: shown.crop.is_some(),
                     ..DisplayOptions::default()
                 },
+                backend.transfer(),
+                &std::env::temp_dir(),
+                self.self_check,
             )?;
             update.add_pixel_bytes(data.data.len());
             self.record(id, stored_size(data));
@@ -728,8 +773,8 @@ impl Screen {
 
     /// The app cleared the screen, for example after a program ran in the terminal. The next
     /// flushes send and place every picture again. The terminal can still hold the pictures, so
-    /// their ids move to `maybe_stored`, and a later delete still reaches them. The ids of an
-    /// earlier clear stay in `maybe_stored`.
+    /// their ids move to `maybe_stored`, and the next write deletes them. The ids of an earlier
+    /// clear stay in `maybe_stored`.
     pub fn cleared(&mut self) {
         let mut ids = std::mem::take(&mut self.maybe_stored);
         ids.extend(self.store.ids());
@@ -759,7 +804,7 @@ impl Screen {
 
     /// The terminal lost the picture `id`, for example after an error answer. The next flush
     /// that places it sends it again. The terminal can still hold it, so its id moves to
-    /// `maybe_stored`, and a later delete still reaches it.
+    /// `maybe_stored`, and the next write deletes it before its new transfer.
     pub fn lost(&mut self, id: u32) {
         if self.forget(id) {
             self.maybe_stored.insert(id);

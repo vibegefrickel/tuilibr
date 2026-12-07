@@ -13,6 +13,10 @@ use std::path::Path;
 /// An iPhone photo has a `meta` box of about 4 KB.
 const MAX_META_BYTES: u64 = 16 * 1024 * 1024;
 
+/// A file of many small boxes ends the search after this count. A HEIF file has the `meta` box
+/// after `ftyp`.
+const MAX_TOP_BOXES: usize = 1024;
+
 /// A rotation and mirror as an integer 2x2 matrix. Equal matrices give the same picture: 180
 /// degrees plus a mirror on one axis is the mirror on the other axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +192,7 @@ fn parse_ispe(body: &[u8]) -> Option<(u32, u32)> {
 
 /// The content of the top-level `meta` box, or `Ok(None)`.
 fn read_meta<R: Read + Seek>(reader: &mut R) -> io::Result<Option<Vec<u8>>> {
-    loop {
+    for _ in 0..MAX_TOP_BOXES {
         let mut header = [0u8; 8];
         if reader.read_exact(&mut header).is_err() {
             return Ok(None);
@@ -231,6 +235,7 @@ fn read_meta<R: Read + Seek>(reader: &mut R) -> io::Result<Option<Vec<u8>>> {
         };
         reader.seek(SeekFrom::Current(skip))?;
     }
+    Ok(None)
 }
 
 /// The child boxes as `(type, content)`. A box with a wrong size ends the list.
@@ -513,6 +518,18 @@ mod tests {
         assert_eq!(read_meta(&mut Cursor::new(file)).unwrap(), Some(body));
         let without = [bx(*b"ftyp", b"heic"), bx(*b"mdat", &[0; 10])].concat();
         assert_eq!(read_meta(&mut Cursor::new(without)).unwrap(), None);
+    }
+
+    #[test]
+    fn the_meta_search_stops_after_1024_boxes() {
+        let body = meta(1, &[], &[1]);
+        let after = |count: usize| {
+            let mut file = bx(*b"free", &[]).repeat(count);
+            file.extend(bx(*b"meta", &body));
+            read_meta(&mut Cursor::new(file)).unwrap()
+        };
+        assert_eq!(after(1023), Some(body.clone()));
+        assert_eq!(after(1024), None);
     }
 
     /// The sizes 0 (to the end of the file) and 1 (64 bits), and invalid sizes.

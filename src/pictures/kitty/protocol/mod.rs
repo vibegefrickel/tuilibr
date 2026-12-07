@@ -30,20 +30,22 @@ pub fn transmit_to<W: Write + ?Sized>(
     opts: &DisplayOptions,
     transfer: Transfer,
 ) -> io::Result<()> {
-    transmit_in(out, pixels, opts, transfer, &std::env::temp_dir())
+    transmit_in(out, pixels, opts, transfer, &std::env::temp_dir(), false)
 }
 
-/// [`transmit_to`] with the temp file directory. A test makes the write fail.
-fn transmit_in<W: Write + ?Sized>(
+/// [`transmit_to`] with the temp file directory. A test makes the write fail. With `errors`,
+/// the terminal answers an error for a refused transfer (`q=1`), else it answers nothing (`q=2`).
+pub(crate) fn transmit_in<W: Write + ?Sized>(
     out: &mut W,
     pixels: Pixels<'_>,
     opts: &DisplayOptions,
     transfer: Transfer,
     temp_dir: &Path,
+    errors: bool,
 ) -> io::Result<()> {
     with_opaque_as_rgb(pixels, transfer, |pixels| {
         let keys = Keys {
-            first: &|format| header_keys(pixels, opts, format),
+            first: &|format| header_keys(pixels, opts, format, errors),
             chunk: "",
         };
         write_pixels(out, pixels, &keys, transfer, temp_dir)
@@ -187,8 +189,9 @@ const fn raw_format(pixels: Pixels<'_>) -> u32 {
 }
 
 /// The keys of every transmission: the format, the size, the id and the cell box.
-fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32) -> String {
+fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: bool) -> String {
     let (w, h) = pixels.dimensions();
+    let quiet = if errors { 1 } else { 2 };
     let id_part = opts.id.map_or_default(|id| format!(",i={id}"));
     let placement_part = opts
         .placement
@@ -206,7 +209,7 @@ fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32) -> String
         String::new()
     };
     format!(
-        "a={action},q=2,C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{layer}{hint}"
+        "a={action},q={quiet},C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{layer}{hint}"
     )
 }
 
@@ -223,15 +226,19 @@ fn write_direct<W: Write + ?Sized>(
     let chunks: Vec<&[u8]> = b64.as_bytes().chunks(CHUNK_SIZE).collect();
     let total = chunks.len();
     let first = (keys.first)(format);
+    let quiet = first
+        .split(',')
+        .find(|key| key.starts_with("q="))
+        .unwrap_or("q=2");
 
     for (i, chunk) in chunks.iter().enumerate() {
         let more = i32::from(i + 1 < total);
         if i == 0 {
             apc(out, format_args!("{first},m={more}"), chunk)?;
         } else {
-            // Some terminals take `q` from the last chunk, so each chunk repeats it. Else an
-            // `OK` answer can arrive on stdin as keys.
-            apc(out, format_args!("{}q=2,m={more}", keys.chunk), chunk)?;
+            // Some terminals take `q` from the last chunk, so each chunk repeats the `q` of the
+            // first chunk. Else an `OK` answer can arrive on stdin as keys.
+            apc(out, format_args!("{}{quiet},m={more}", keys.chunk), chunk)?;
         }
     }
 
@@ -263,7 +270,12 @@ fn write_temp_file(pixels: &[u8], temp_dir: &Path) -> io::Result<PathBuf> {
         app_name(),
         std::process::id()
     ));
-    if let Err(error) = std::fs::write(&path, pixels) {
+    // `create_new` refuses a file or a symlink that is already at the guessable name.
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    if let Err(error) = file.write_all(pixels) {
         #[expect(
             clippy::let_underscore_must_use,
             reason = "the write error matters more than a partial file"

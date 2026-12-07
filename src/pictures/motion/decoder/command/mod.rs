@@ -2,6 +2,7 @@
 
 use super::Pipeline;
 use crate::pictures::decode::color::ColorTarget;
+use crate::pictures::decode::extensions::argument_path;
 use crate::pictures::motion::probe::{Chroma, Rate, Samples, VideoInfo};
 use crate::pictures::motion::tone_map::{Cube, cube_file};
 use std::ffi::OsString;
@@ -90,7 +91,7 @@ fn build(
             OsString::from(format!("{:.3}", extras.seek)),
         ]);
     }
-    args.extend([OsString::from("-i"), video.as_os_str().to_owned()]);
+    args.extend([OsString::from("-i"), argument_path(video).into_os_string()]);
     let graph = filter_graph(info, frame, cube, pipeline);
     let graph = match extras.sample_fps {
         Some(fps) => format!("fps=fps={fps:.6},{graph}"),

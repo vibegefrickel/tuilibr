@@ -83,6 +83,16 @@ fn placed(id: u32, placement: u32, cells: Rect) -> String {
     )
 }
 
+/// The transfer of [`sent`] with the self check: the terminal answers an error (`q=1`).
+fn sent_checked(id: u32, placement: u32, cells: Rect) -> String {
+    sent(id, placement, cells).replace("q=2", "q=1")
+}
+
+/// The delete of the picture `id` with its placements (`d=I`).
+fn deleted(id: u32) -> String {
+    format!("\x1b_Ga=d,d=I,i={id},q=2\x1b\\")
+}
+
 /// The ids of the pictures that go out in `bytes`, in their order.
 fn sent_ids(bytes: &str) -> Vec<u32> {
     bytes
@@ -177,8 +187,8 @@ fn a_resize_to_a_new_size_sends_every_picture_again() {
     let again = update(&mut screen, &[(7, cells)], &[]);
     assert_eq!(
         again,
-        format!("{BEGIN}{}{END}", sent(7, 1, cells)),
-        "the clear deleted the picture, and nothing is left to delete"
+        format!("{BEGIN}{}{}{END}", deleted(7), sent(7, 1, cells)),
+        "the old pixels go before the new transfer"
     );
     screen.cleared();
     assert_eq!(sent_ids(&update(&mut screen, &[(7, cells)], &[])), [7]);
@@ -451,10 +461,12 @@ fn a_picture_from_before_a_clear_still_gets_its_delete() {
     assert_eq!(
         after,
         format!(
-            "{BEGIN}\x1b_Ga=d,d=I,i=7,q=2\x1b\\{}{END}",
+            "{BEGIN}{}{}{}{END}",
+            deleted(7),
+            deleted(8),
             sent(8, 1, cells)
         ),
-        "the terminal can still hold 7, and 8 goes out again"
+        "the terminal can still hold 7 and 8, and 8 goes out again after its delete"
     );
     assert!(
         !update(&mut screen, &[], &[7]).contains("i=7"),
@@ -478,18 +490,42 @@ fn a_picture_from_before_two_clears_still_gets_its_delete() {
         let mut screen = Screen::default();
         update(&mut screen, &[(7, cells), (8, cells)], &[]);
         screen.cleared();
-        update(&mut screen, &[(8, cells)], &[]);
-        screen.cleared();
+        screen.resized(10, 10);
         screen
     };
     let mut screen = twice_cleared();
-    let after = update(&mut screen, &[], &[7]);
-    assert!(after.contains("a=d,d=I,i=7,"), "{after:?}");
+    let after = update(&mut screen, &[], &[]);
+    assert_eq!(after, format!("{BEGIN}{}{}{END}", deleted(7), deleted(8)));
     let mut screen = twice_cleared();
     let mut out = Vec::new();
     screen.delete_all(&mut out).unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains("a=d,d=I,i=7,"), "the quit deletes it: {out:?}");
+}
+
+#[test]
+fn a_resize_deletes_the_old_pictures_before_the_next_transfers() {
+    let mut screen = Screen::default();
+    let cells = Rect::new(0, 0, 4, 2);
+    screen.resized(80, 24);
+    update(&mut screen, &[(7, cells), (8, cells)], &[]);
+    screen.resized(100, 30);
+    assert_eq!(screen.stored_bytes(), 0);
+    assert_eq!(
+        update(&mut screen, &[(7, cells)], &[]),
+        format!(
+            "{BEGIN}{}{}{}{END}",
+            deleted(7),
+            deleted(8),
+            sent(7, 1, cells)
+        ),
+        "the next flush deletes each old picture, 7 before its new transfer"
+    );
+    assert_eq!(
+        update(&mut screen, &[(7, cells)], &[]),
+        "",
+        "one delete is enough"
+    );
 }
 
 #[test]
@@ -569,7 +605,19 @@ fn the_recovery_after_a_clear_keeps_the_byte_cap() {
     screen.cleared();
     let first = update(&mut screen, &wanted, &[]);
     assert_eq!(sent_ids(&first), [1, 2]);
-    assert!(!first.contains("a=d"), "the clear deleted the placements");
+    assert!(
+        first.starts_with(&format!(
+            "{BEGIN}{}{}{}",
+            deleted(1),
+            deleted(2),
+            deleted(3)
+        )),
+        "the old pixels go before the first transfer: {first:?}"
+    );
+    assert!(
+        !first.contains("a=d,d=i"),
+        "the clear deleted the placements"
+    );
     let second = update(&mut screen, &wanted, &[]);
     assert_eq!(sent_ids(&second), [3]);
 }
@@ -782,8 +830,8 @@ fn the_self_check_places_with_error_answers() {
     let cells = Rect::new(4, 2, 10, 5);
     assert_eq!(
         update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", sent(7, 1, cells)),
-        "a transfer stays silent"
+        format!("{BEGIN}{}{END}", sent_checked(7, 1, cells)),
+        "a transfer asks for the error answers too"
     );
     let moved = Rect::new(4, 9, 10, 5);
     assert_eq!(
@@ -808,8 +856,8 @@ fn a_missing_picture_goes_out_again_at_the_next_flush() {
     assert!(!screen.stores(7));
     assert_eq!(
         update(&mut screen, &[(7, moved), (8, other)], &[]),
-        format!("{BEGIN}{}{END}", sent(7, 1, moved)),
-        "only the lost picture goes out, with its place"
+        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, moved)),
+        "only the lost picture goes out, after its delete, with its place"
     );
     assert!(!screen.has_lost(), "the flush wrote the frame");
     assert_eq!(update(&mut screen, &[(7, moved), (8, other)], &[]), "");
@@ -844,7 +892,7 @@ fn lose_to_the_limit(screen: &mut Screen, cells: Rect, start: Instant) -> Instan
         assert!(screen.answer_at(&missing(7, 1), now), "loss {loss}");
         assert_eq!(
             update(screen, &[(7, cells)], &[]),
-            format!("{BEGIN}{}{END}", sent(7, 1, cells)),
+            format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells)),
             "loss {loss} sends 7 again"
         );
     }
@@ -884,7 +932,7 @@ fn a_loss_after_the_window_sends_again() {
     assert!(screen.has_lost());
     assert_eq!(
         update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", sent(7, 1, cells))
+        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells))
     );
 }
 
@@ -911,7 +959,7 @@ fn a_held_picture_goes_out_again_after_the_window() {
     assert!(screen.has_lost(), "no new ENOENT is necessary");
     assert_eq!(
         update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", sent(7, 1, cells))
+        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells))
     );
     screen.release_held_losses(start + LOSS_WINDOW * 2);
     assert!(!screen.has_lost(), "one release per held loss");
@@ -1006,5 +1054,55 @@ fn a_crop_under_the_cells_places_with_the_z_index_and_a_layer_change_places_agai
         crop_frame(true),
         format!("{BEGIN}\x1b[2;1H{under}{END}"),
         "back under the cells, the placement takes the z index again"
+    );
+}
+
+#[test]
+fn a_cover_puts_every_picture_of_the_frame_under_the_cells_or_hides_without_a_ground() {
+    use super::Layer;
+
+    let _ground = crate::frame::GROUND_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let cells = Rect::new(0, 0, 4, 2);
+    crate::frame::set_ground(None);
+    let mut frame = Placements::default();
+    frame.place(7, cells);
+    frame.cover();
+    assert!(
+        frame.places().is_empty(),
+        "without a ground, the cover hides"
+    );
+
+    crate::frame::set_ground(Some([30, 30, 46]));
+    let mut frame = Placements::default();
+    frame.place(7, cells);
+    frame.cover();
+    frame.place(8, Rect::new(0, 2, 4, 2));
+    let layers: Vec<Layer> = frame.places().into_iter().map(|place| place.3).collect();
+    assert_eq!(layers, [Layer::UnderCells, Layer::UnderCells]);
+    crate::frame::set_ground(None);
+}
+
+#[test]
+fn a_waiting_picture_under_a_cover_puts_its_earlier_form_under_the_cells_too() {
+    let _ground = crate::frame::GROUND_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    crate::frame::set_ground(Some([30, 30, 46]));
+    let mut screen = Screen::default().with_pass_bytes(4);
+    let cells = |row| Rect::new(0, row, 4, 2);
+    update(&mut screen, &[(10, cells(0)), (11, cells(2))], &[]);
+    update(&mut screen, &[(10, cells(0)), (11, cells(2))], &[]);
+    let mut frame = Placements::default();
+    frame.place_over(20, 10, cells(0));
+    frame.place_over(21, 11, cells(2));
+    frame.cover();
+    let text = flush(&mut screen, &mut frame, &[], |_| Some(picture(&RGB, false)));
+    crate::frame::set_ground(None);
+    assert_eq!(screen.waiting(), [21], "21 waits for the next pass");
+    assert!(
+        text.contains("i=11,p=1,c=4,r=2,z=-1073741825\x1b\\"),
+        "the preview of 21 goes under the cells with the frame: {text:?}"
     );
 }

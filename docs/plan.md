@@ -2,27 +2,30 @@
 
 ## Handoff
 
-- Date: 2026-12-06
-- Commit: 495cd94
-- Done: decision 14 in all five apps: `frame::{PrefixKey, prefix_hint}` for the which-key hint,
-  `frame::command` (`CommandSpec`, `parse_command`, `complete_command`, `command_candidates`)
-  for the `:` line, and `HelpView::hint`.
-- Done: `Spoken` reads `in N days` and `in N Tagen` for 1 to 30 days (`e63f186`).
-- Done: the fixes of the ponytail audit (`495cd94`): an editor save that is not UTF-8 keeps the
-  text, a picture of zero size is an error, and `42 Wall Street` stays text in `Spoken`. Also:
-  one probe budget, a seek run for a dense clip, the sweep of old sips TIFFs and old cubes, the
-  fsync of the cross-volume move, and the cell size capped at u16.
-- Done: `OtherVolume`, `LateAnswers::kitty` and `PANIC_RELEASED` are gone. agendr, schnattr and
-  phewr changed their call sites, and schnattr set its temp sweep to 1 h.
-- Done (uncommitted): the review findings of `495cd94`. A probe waiter probes a grown file
-  again and fails after a failed probe, a newer cube stays, the move syncs each folder that it
-  makes (best effort), a short dense clip keeps its constant-rate run, a stray byte that is not
-  UTF-8 reads as Latin-1, and the dead `ends` counters of the answer reader are gone.
-- Open (agent): none.
-- Open (user): commit the call sites in agendr, schnattr and phewr. Test the crop scroll of the
-  glisr map in herdr and Ghostty: no real terminal showed a crop yet.
+- Date: 2026-12-07
+- Commit: 609a0b3
+- Done: tests for `kitty/placement.rs` and the recipe `just cov` (`ecfd305`). The line coverage
+  is 95 % with the ignored tests.
+- Done: `place_crop_under` for a crop under the cell grounds (`609a0b3`). glisr and schnattr use it.
+- Done (uncommitted): the 18 fixes of the audit of 2026-12-07 in 42 files. They include the window
+  of a one-row `TextField`, `next <weekday>`, the RGBA reserve of a grey image, the delete of the
+  `maybe_stored` pictures, `q=1` transfers with the self check and the job cap of the loop player.
+- Done (uncommitted): overlays can leave the pictures visible. The start asks OSC 11, and
+  `frame::ground()` holds the answer. `dialog_box` paints it. `cover()` puts the pictures of a
+  frame under the cells. Without an OSC 11 answer, `cover()` hides them. The same change adds
+  `Placements::places()` and `ThumbnailCache::take_parked_stamped`.
+- Done (uncommitted, apps): the call sites and tests for the audit fixes, and `cover()` for the
+  overlays of youtr, schnattr, glisr and phewr. All five apps pass `just check` on the main tree.
+- Done (uncommitted): the version is 0.2.0, `CHANGELOG.md` exists, and the docs match the code.
+- Open (user): commit tuilibr, then schnattr, youtr, phewr, glisr and agendr.
+- Open (user): after the commits, tag `v0.2.0` and push it. Then each app session moves to
+  the git dependency with a local `[patch]` (decision 16).
+- Done: the maintainer saw a crop under the cell grounds in Ghostty and in herdr (2026-12-07).
+- Open (user): open the help box of youtr in Ghostty and in herdr. The thumbnails must stay
+  around the box and must not show through it.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health: 2026-12-06: `just check` green (863, 278, 736 tests), deny ok, apps green. No worker.
+- Health on 2026-12-07: `just check` passes (893, 284 and 763 tests). The review found nothing to
+  fix. No worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
@@ -35,9 +38,9 @@ orchestrates the work across the apps.
 
 The work that waits, by the decision of the maintainer (2026-11-19):
 
-- **The test run of the maintainer.** It has seven checks in a real terminal. The checklist is in
-  `docs/pictures.md`, "The test run of the maintainer". It waits for the maintainer at the
-  terminal.
+- **The test run of the maintainer.** It has eight items for a real terminal. The checklist is in
+  `docs/pictures.md`, "The test run of the maintainer". The OSC 4 item passed on 2026-11-21. The
+  other seven items wait for the maintainer at the terminal.
 - **The test matrix of the picture module** (Ghostty, herdr, Kitty, WezTerm, Terminal.app, SSH).
   The matrix is in `docs/pictures.md`, "The test matrix".
 
@@ -89,8 +92,8 @@ The work that waits, by the decision of the maintainer (2026-11-19):
 12. **One lint table.** Every app takes the lint table of the crate. `lints-allow.toml` names the
     one difference: `unsafe_code` of schnattr.
 13. **The toolchain.** Every repository names the current stable in `rust-version`.
-14. **One keymap in three layers.** The maintainer accepted this rule for glisr on 2026-12-05. The
-    other apps follow it when they change their keys.
+14. **One keymap in three layers.** The maintainer accepted this rule for glisr on 2026-12-05.
+    When the other apps change their keys, they follow it.
     - A single key is a frequent action on the focused item. One letter has one verb in every app:
       `a` adds, `x` removes, `e` edits, `J` and `K` move an entry, `r` loads again. `i` enters a
       focused box, and `Esc` leaves it. `e` never enters a box (2026-12-05).
@@ -115,19 +118,33 @@ The work that waits, by the decision of the maintainer (2026-11-19):
     - After a prefix key, the bar shows the next keys with their names. `frame::prefix_hint` makes
       this middle text from a table of `PrefixKey` rows. The key handler of the app reads the same
       table.
+15. **Overlays keep the pictures visible** (2026-12-06 and 2026-12-07). The start asks OSC 11 for
+    the background colour of the terminal. `frame::ground()` holds the colour, and `dialog_box`
+    paints it as the ground of the box. For an overlay, an app calls `cover()` in place of
+    `hide()`. Each picture of the frame then goes under the cells, and the box covers it. Without
+    an OSC 11 answer, `cover()` hides each picture. While an overlay shows, the app draws the
+    selected row without its ground.
+16. **Versions and the git dependency** (2026-12-07). The first tag is `v0.2.0`. Each app then
+    names the crate as a git dependency with a tag. A local `[patch]` in the
+    `.cargo/config.toml` of an app points to `../tuilibr` for the work across the apps. A breaking
+    change raises the minor version (0.2 to 0.3), and a fix raises the patch version.
+    `CHANGELOG.md` names each version. Version 1.0.0 comes after some weeks without a breaking
+    change.
 
 ## What exists
 
 `src/lib.rs` lists the modules. `README.md` describes them.
 
-- `frame`: the screen frame, the bar, the dialog box, the help, the question row, the omnibox, the
-  layout toggle and the hidden left pane (`Panes`).
+- `frame`: the screen frame, the bar with the prefix hint, the dialog box, the help, the question
+  row, the omnibox, the `:` command line, the layout toggle, the hidden left pane (`Panes`) and the
+  ground of an overlay box (`ground`).
 - `text_field`: the text input, the readline key map, the wrap and the editor.
 - `terminal`: the session, the panic hook, the synchronized update, the reader thread, the start
-  queries and the late answers.
+  queries (with OSC 4, OSC 10 and OSC 11), the late answers and the palette.
 - `time`: the texts of time on jiff and `Spoken`, the parser of a spoken date and time in a line
   (glisr first, agendr later by its own decision). `cells`: the saturating number conversions.
-- `dirs`, `files`, `log_file` and `programs`: the app plumbing on std.
+- `dirs`, `files`, `log_file` and `programs`: the app plumbing on std. `programs` also holds the
+  external file picker. `files`, `log_file` and `programs` build on Unix only.
 - `pictures`, behind the default feature `pictures`: the decoders, the Kitty layer and the loops
   of `motion`. `docs/pictures.md` holds its rules.
 - `icons`: the Phosphor icons (`docs/icons.md`). The table and the glyphs build without a
@@ -167,7 +184,8 @@ the public texts and the tests.
 - The shared pre-commit hook of the dotfiles runs `just fmt-check lint` on the working tree. The
   pre-push hook and the worker merge run the full `just check`.
 - In `deny.toml`, `[bans] skip` names the older version of each duplicate pair with the crate that
-  pulls it. `allow-wildcard-paths = true` covers the path dependency.
+  pulls it. In the `deny.toml` of each app, `allow-wildcard-paths = true` covers the path
+  dependency.
 
 ## Steps for the maintainer
 

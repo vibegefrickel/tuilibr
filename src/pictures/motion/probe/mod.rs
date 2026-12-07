@@ -8,7 +8,7 @@
 mod parse;
 
 use super::tone_map::{Hdr, Primaries};
-use crate::pictures::decode::extensions::has_extension;
+use crate::pictures::decode::extensions::{argument_path, has_extension};
 use crate::pictures::jobs::disk_cache::FileStamp;
 use crate::programs::output_within;
 use lru::LruCache;
@@ -173,7 +173,7 @@ fn probe_args(video: &Path, packet_limit: Option<usize>) -> Vec<OsString> {
             OsString::from(format!("%+#{limit}")),
         ]);
     }
-    args.extend([OsString::from("-i"), video.as_os_str().to_owned()]);
+    args.extend([OsString::from("-i"), argument_path(video).into_os_string()]);
     args
 }
 
@@ -191,7 +191,7 @@ fn frame_peak_args(video: &Path, stream: usize) -> Vec<OsString> {
         OsString::from("-show_entries"),
         OsString::from("frame_side_data=side_data_type,max_luminance,max_content"),
         OsString::from("-i"),
-        video.as_os_str().to_owned(),
+        argument_path(video).into_os_string(),
     ]);
     args
 }

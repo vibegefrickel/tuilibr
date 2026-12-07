@@ -208,6 +208,20 @@ fn opaque_zoom_crops_are_rgb() {
 }
 
 #[test]
+fn an_empty_crop_does_not_panic() {
+    let rgb = RgbImage::new(8, 8);
+    let opaque = ScreenImage::Opaque(DynamicImage::ImageRgb8(rgb.clone()).into_rgba8());
+    for source in [ScreenImage::Rgb(rgb), opaque] {
+        for crop in [(2, 2, 0, 4), (2, 2, 4, 0)] {
+            for dst in [(0, 0), (4, 4), (crop.2, crop.3)] {
+                let size = source.crop_resized(crop, dst).dimensions();
+                assert!(size == dst || size.0 * size.1 == 0, "{crop:?} {dst:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn transparent_pixel_keeps_rgba() {
     let dir = test_dir();
     let path = dir.path().join("alpha.png");

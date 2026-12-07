@@ -1,6 +1,6 @@
 # The icons
 
-`tuilibr::icons` is the shared icon set of the apps: 29 Phosphor Icons in three weights, and a Nerd
+`tuilibr::icons` is the shared icon set of the apps: 34 Phosphor Icons in three weights, and a Nerd
 Font glyph for each icon. schnattr, phewr, youtr and glisr show them. agendr builds without
 `pictures` and shows none. This file holds the rules of the icons.
 
@@ -27,6 +27,7 @@ impl Icon {
     pub const fn glyph(self) -> char;          // the Nerd Font glyph
 }
 pub enum Weight { Regular, Fill, Duotone }
+impl Weight { pub const ALL: [Self; 3]; }      // Regular, Fill, Duotone
 pub struct Look { pub weight: Weight, pub ink: Color, pub ground: Option<Color> }
 impl Look {
     pub const fn badge(ground: Color) -> Self;               // Fill, black ink
@@ -37,12 +38,25 @@ const ICON_SHARE: f32 = 0.62;  // in render.rs, private: the icon side on a grou
 // tuilibr::icons, feature `pictures`
 pub const fn svg(icon: Icon, weight: Weight) -> &'static str;
 pub fn render(icon: Icon, look: Look, palette: &Palette, size: (u32, u32)) -> Option<Bitmap>;
-pub struct IconKey { pub icon: Icon, pub look: Look, pub size: (u32, u32), pub dimmed: bool, pub palette: Palette }
+pub struct IconKey {
+    pub icon: Icon, pub look: Look, pub size: (u32, u32), pub dimmed: bool, pub palette: Palette,
+}
+impl IconKey { pub fn render(&self) -> Option<Bitmap>; }   // the render, dimmed for `dimmed`
 pub struct IconPicture<'a, K> { /* the store, the cell, the palette, the icon, the look */ }
+impl IconPicture<'_, K> {
+    pub fn new(
+        store: &mut PictureStore<K>, cell: CellSize, palette: Palette, icon: Icon, look: Look,
+    ) -> Self;
+    pub const fn with_pictures(self, shows_pictures: bool) -> Self;  // false: the glyph
+    pub const fn with_glyph(self, glyph: Option<Glyph>) -> Self;
+}
 
 // tuilibr::terminal
 pub struct Palette { /* 16 slots, the foreground */ }
-impl Palette { pub fn rgb(&self, color: Color) -> [u8; 3]; }
+impl Palette {   // Default: the xterm defaults
+    pub fn new(slots: [Option<[u8; 3]>; 16], foreground: Option<[u8; 3]>) -> Self;
+    pub fn rgb(&self, color: Color) -> [u8; 3];
+}
 
 // tuilibr::frame, no feature
 pub struct Glyph { pub symbol: char, pub color: Color }
@@ -54,7 +68,8 @@ fn glyph(&mut self, shade: Shade) -> Option<Glyph> { None }
 The module is top-level, not a part of `pictures`. The table and the glyphs need `std` and
 `ratatui` only, so an app without `pictures` can show `Icon::glyph()`. The render imports
 `crate::pictures`. The picture module uses no other module of the crate apart from the std-only
-plumbing and the marks of a synchronized update. `docs/pictures.md` holds that rule.
+plumbing, the marks of a synchronized update and `frame::ground()`. `docs/pictures.md` holds
+that rule.
 
 ## The icon list
 
@@ -158,11 +173,12 @@ So `Palette::rgb` turns each colour into the RGB of the theme:
 - If a slot did not answer, the slot takes its xterm default (`XTERM_SLOTS`).
 - If OSC 10 did not answer, the foreground is the RGB of slot 7.
 
-`terminal::start` sends one OSC 4 query for the slots 0 to 15 before the OSC 10 query. The start
-read never waits for the OSC 4 answers. `Start::palette` holds the result.
-`query_with_palette` gives the palette. `query_with` keeps its signature and gives the xterm
-defaults. If a slot answers late, the late answer goes to the filter of the reader thread. The owed
-OSC 4 answers count as the owed foreground answer. They stay owed for `OWED_FOR` (5 s).
+`terminal::start` sends one OSC 4 query for the slots 0 to 15, then the OSC 11 query and the OSC
+10 query. The start read never waits for the OSC 4 answers. `Start::palette` holds the result.
+`start::query` gives the palette of the answers. `start::query_with`, the start read of a test,
+gives the xterm defaults. If a slot answers late, the late answer goes to the filter of the reader
+thread. The owed OSC 4 answers count as the owed foreground answer. They stay owed for `OWED_FOR`
+(5 s).
 
 The common looks:
 
@@ -207,7 +223,8 @@ phewr keeps its octant icons for its grid cells of 6 rows and more. An entry box
 1. It parses `svg(icon, look.weight)` with `usvg` and the default options.
 2. It renders the tree into a mask. The alpha carries the shape. The duotone back layer gives
    alpha 0.2, so one ink paints both layers.
-3. Without a ground, the icon fills the box. Each pixel is the ink RGB with the alpha of the mask.
+3. Without a ground, the icon is a square of the shorter side in the middle of the box. Each
+   pixel is the ink RGB with the alpha of the mask. The rest of the box stays transparent.
 4. With a ground, the box less `chat_inset` on each side takes the ground colour. The icon of
    `ICON_SHARE` of that side sits in the middle, the ink blended over the ground. The corners take
    `round_corners`. This is the shape of a chat picture.

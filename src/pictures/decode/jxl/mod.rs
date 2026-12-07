@@ -49,7 +49,8 @@ pub fn decode(path: &Path, target: ColorTarget) -> io::Result<Decoded> {
         reserve(&image, icc.bytes_per_pixel())?;
         return decode_icc_or_enum(path, &image, &icc, target).map(in_target);
     }
-    reserve(&image, format.channels())?;
+    // The fit for the screen copies a gray image into RGBA.
+    reserve(&image, format.channels().max(4))?;
     decode_enum(image, target).map(in_target)
 }
 

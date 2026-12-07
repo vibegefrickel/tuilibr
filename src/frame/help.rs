@@ -11,7 +11,7 @@ use ratatui::{
 
 use unicode_width::UnicodeWidthStr as _;
 
-use super::style::{dim, heading};
+use super::style::{dim, ground, heading};
 use crate::cells::to_u16;
 
 /// A heading and its keys with what they do. The lifetime lets an app build rows at run time, on
@@ -117,7 +117,11 @@ pub fn dialog_box(
 ) -> Rect {
     let (rect, padding) = dialog_outer(area, size);
     frame.render_widget(Clear, rect);
+    // An explicit ground covers a picture under the cells. Without an answer of the terminal,
+    // the box keeps the default ground.
+    let style = ground().map_or_else(Style::new, |ground| Style::new().bg(ground));
     let mut block = Block::default()
+        .style(style)
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .padding(padding)

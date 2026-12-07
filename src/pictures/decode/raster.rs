@@ -162,7 +162,7 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let orientation =
         orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
     let color = color.unwrap_or_else(|| icc_color(&mut decoder));
-    image::Limits::default().reserve(decoder.total_bytes())?;
+    image::Limits::default().reserve(decode_bytes(decoder.total_bytes(), (width, height)))?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     Ok(Decoded {
@@ -171,6 +171,12 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
         opaque: false,
         peak: None,
     })
+}
+
+/// The bytes that the decode needs. The fit for the screen copies a gray or 1-bit image into
+/// RGBA, with 4 bytes per pixel, but the decoder counts only its own samples.
+fn decode_bytes(decoder_bytes: u64, (width, height): (u32, u32)) -> u64 {
+    decoder_bytes.max((u64::from(width) * u64::from(height)).saturating_mul(4))
 }
 
 /// The color data that `image` does not read: the PNG `cICP`, `sRGB`, `gAMA` and `cHRM`
@@ -234,11 +240,24 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JPEG_HEAD_BYTES, add_file_color, decode_oriented, decode_raster, jpeg_head_size};
+    use super::{
+        JPEG_HEAD_BYTES, add_file_color, decode_bytes, decode_oriented, decode_raster,
+        jpeg_head_size,
+    };
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
     use image::{ImageFormat, ImageReader};
     use std::path::Path;
+
+    #[test]
+    fn a_gray_image_reserves_its_rgba_copy() {
+        // 20000 x 20000 gray samples fit the limit, the RGBA copy of 1.6 GB does not.
+        let gray = 20_000 * 20_000;
+        image::Limits::default().reserve(gray).unwrap();
+        let bytes = decode_bytes(gray, (20_000, 20_000));
+        assert!(image::Limits::default().reserve(bytes).is_err());
+        assert_eq!(decode_bytes(gray * 8, (20_000, 20_000)), gray * 8);
+    }
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];

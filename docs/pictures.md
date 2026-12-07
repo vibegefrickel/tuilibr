@@ -7,27 +7,31 @@ shapes, the decode pool, the Kitty layer and the animated previews. This file ho
 
 ```text
 src/pictures/
-  decode/    the routes: the image crate, turbo (feature), heic (feature), jxl (feature), sips and
-             qlmanage (macOS), embedded previews, the EXIF orientation, color management to sRGB,
+  decode/    the routes: the image crate, turbo (feature), heic (feature), jxl (feature), sips
+             (feature, macOS), embedded previews, the EXIF orientation, color management to sRGB,
              HDR tone mapping
   resize/    fast_image_resize: fit, cover, exact, the whole-cell pad
   shape/     the box copy of a place: the 1 px inset, round_corners (10 % of the shorter side),
              the alpha dim (x 0.5), the tile cut, the long-side cap
   jobs/      the decode pool: a bound on parallel decodes, the order of the screen, a panic guard,
-             the memory LRU with frame pins, an optional disk cache of thumbnails
-  kitty/     the probe, the transfer medium, the terminal store with its budget, the placements
-             with ids and a z index, the per-pass byte cap, the synchronized update, the deletes,
-             the resend after a clear, the cell size, and `store::PictureStore`: the decoded
-             pictures of an app by key with their Kitty ids, the loads, the eviction and the
-             frame
+             the memory LRU that keeps the pictures on screen, the parked pictures of a folder,
+             an optional disk cache of thumbnails
+  kitty/     the probe, the start queries (`query`), the transfer medium, the terminal store with
+             its budget, the placements with ids and a z index, the per-pass byte cap, the
+             synchronized update, the deletes, the resend after a clear, the cell size, and
+             `store::PictureStore`: the decoded pictures of an app by key with their Kitty ids,
+             the loads, the eviction and the frame
   motion/    the animated previews, see "The motion module"
   names.rs   the app name: `set_app_name` at start, `app_name` in the module
   test_support/  the fixture writers and the key events for the tests, feature `test-support`
 ```
 
 The module imports no app type. It refers to itself through `super::`, `self::` or
-`crate::pictures::`. Of the other modules of the crate, it uses only the std-only plumbing
-modules `files` and `programs`, and the marks of a synchronized update from `terminal`.
+`crate::pictures::`. Of the other modules of the crate, it uses only these items:
+
+- The std-only plumbing modules `files` and `programs`.
+- The marks of a synchronized update from `terminal`.
+- `frame::ground()`, the ground of an overlay box, for `cover()` (rule 4a).
 
 ## The icons
 
@@ -44,9 +48,13 @@ holds their rules. The icons use the picture module in one direction only:
 
 ## The app name
 
-The module writes the app name into the thumbnail cache key, the temp files of sips and of the
-Kitty transfer, and the thread names of the cache-read pool. The app sets the name as the first
-line of `main`:
+The module writes the app name into these places:
+
+- The thumbnail cache key and the loop file key.
+- The temp files of sips and of the Kitty transfer, and the temp folder of the first frames.
+- The thread names of the cache-read pool and of the reap thread.
+
+The app sets the name as the first line of `main`:
 
 ```rust
 tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
@@ -78,18 +86,20 @@ an app.
 
 `#[cfg(test)]` items of the module are invisible to the tests of an app. An app that needs the
 fixture writers, the key events or the temp folder turns on `test-support` in its dev-dependency.
-The helpers inside the `tests` modules of the module (`decode::screen::tests::rgba_fullscreen`,
-`decode::hdr::tests::{TARGETS, cicp, exact}`) stay test code. An app that uses them copies them
-into its own tests. The fixtures of the module are in `tests/fixtures/`: `color`, `hdr`, `jxl`,
-`png`, `still.avif`, `still.gif`, `still.png` and `still.webp`. The helper
+The helper `decode::screen::tests::rgba_fullscreen` sits in a `tests` module and stays test code.
+An app that uses it copies it into its own tests. The fixtures of the module
+are in `tests/fixtures/`: `color`, `hdr`, `jxl`, `png`, `video`, `still.*` and `anim.*` (AVIF,
+GIF, PNG, WebP). The helper
 `test_support::fixture` finds them through `CARGO_MANIFEST_DIR`, so it finds the fixtures of the
 crate, not the fixtures of an app.
 
 `test-support` also builds the test-only items of the module that the app tests use:
 
 - `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count`,
-  `Screen::with_pass_bytes` and `self_checks`, `Placements::cells`,
-  `protocol::temp_file_paths`, `probe::detect_transfer`.
+  `Screen::with_pass_bytes` and `self_checks`, `Placements::cells` and `places`,
+  `PictureStore::placed` and `self_checks`, `TerminalImages::len` and `is_empty`,
+  `protocol::temp_file_paths`, `protocol::detect_transfer`.
+- `FrameStream::try_next`, `PooledFrame::unpooled`, `Samples::NV12`.
 - `ThumbJob::new`, `JobQueue::len`, the `PartialEq` of a `JobQueue` with an array of jobs.
 - `ThumbnailCache::capacity`, `parked_count` and `bytes`, `disk_cache::PathCounter` with
   `KEY_COMPUTATIONS`, `get_cache_file_path`.
@@ -107,9 +117,11 @@ needs jpeg-xl, ffmpeg or ImageMagick. The git history keeps the `make.sh` script
 These rules make the output fast and keep every picture on screen:
 
 1. **Transfer medium.** A local terminal gets `t=t`: the pixels go into a temp file, and the
-   terminal reads and deletes it. A transfer then is about 100 bytes on the pty. Over SSH, or when
-   the probe fails, the transfer is `t=d` or a PNG (`f=100`). An environment variable overrides
-   the choice.
+   terminal reads and deletes it. A transfer then is about 100 bytes on the pty. Over SSH, the
+   transfer is a PNG (`t=d`, `f=100`). When the probe fails, the transfer is `t=d`. An override
+   of the app (`direct`, `png` or `file`) wins. The layer opens each temp file with
+   `create_new`, so a file or a symlink at that name stops the write. When the temp file write
+   fails, the pixels go out as `t=d`.
 2. **Pixel format.** RGB (`f=24`) for an opaque picture, RGBA (`f=32`) only with transparent
    pixels.
 3. **Byte cap per pass.** A pass writes at most 4 MB of new pixels, in the order of the screen,
@@ -117,18 +129,34 @@ These rules make the output fast and keep every picture on screen:
    its placeholder text until it arrives.
 4. **Placements.** One placement id per place. Only a new or a moved placement goes out. A
    placement that leaves the screen gets its delete. A z index below the cell grounds puts a
-   picture under the cells. A place with a crop (`place_crop`) shows a rectangle of the picture
-   (`x=`, `y=`, `w=`, `h=`): the transfer goes out as `a=t`, the placement as `a=p`, and a new
-   crop sends only the `a=p`. The crop is in the pixels of the stored picture. The test matrix
-   does not cover the crop in herdr yet.
+   picture under the cells (`place_under`, `place_crop_under`). A place with a crop
+   (`place_crop`, `place_crop_under`) shows a rectangle of the picture (`x=`, `y=`, `w=`, `h=`).
+   The transfer goes out as `a=t`, the placement as `a=p`, and a new crop sends only the `a=p`.
+   The crop is in the pixels of the stored picture. On 2026-12-07, the maintainer saw a crop
+   with `z=` below the cell grounds in Ghostty and in herdr in Ghostty: a cell with a colored
+   ground covers the picture, and a picture without `z=` covers the cell.
+4a. **Overlays.** The start asks OSC 11 for the background colour, and `frame::ground()` holds
+   the answer. `dialog_box` paints this colour as an explicit RGB in each cell of the box. While
+   an overlay shows, the app calls `cover()` (`PictureStore::cover`, `Placements::cover`) in
+   place of `hide()`. Then each picture of the frame goes under the cells, and only the cells of
+   the box cover it. The older form of a `place_over` goes under the cells too. A layer change
+   sends only the `a=p`. Without an OSC 11 answer, `cover()` hides each picture. A cell with
+   another coloured ground also covers its picture. So while an overlay shows, the app draws the
+   selected row without its ground.
+   CAUTION: Do not expect a translucent box. Ghostty applies `background-opacity` only to the
+   default ground, unless `background-opacity-cells` is on. A box with the explicit ground is
+   opaque in a translucent window.
 5. **Terminal store.** The layer counts 4 bytes per pixel and stays under a budget of 128 MB. Above
-   it, the oldest pictures off screen get `a=d,d=I`. A clear, a focus gain or a lost picture keeps its id
-   for a later delete (`maybe_stored`).
+   it, the oldest pictures off screen get `a=d,d=I`. A clear or a lost picture keeps its id in
+   `maybe_stored`. The next write starts with an `a=d,d=I` for each of these ids, before any
+   transfer. Each such picture goes out again before it shows, so its old pixels have no use.
 6. **Recovery.** After a resize, a clear, a focus gain or the end of an overlay, the next passes
    send the pictures on screen again. The byte cap applies.
-7. **Self check.** The layer can place with `q=1`. Then the terminal answers an error for a
-   picture that it does not hold (`ENOENT`). The layer reads the answer and sends that picture
-   again. The answers come as key events of crossterm, and `kitty::answers` finds them there.
+7. **Self check.** The layer can place and transfer with `q=1`. Then the terminal answers an
+   error for a picture that it does not hold (`ENOENT`) and for a refused transfer. The layer
+   reads an `ENOENT` and sends that picture again. The store notes a refusal for the app
+   (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
+   answers come as key events of crossterm, and `kitty::answers` finds them there.
 8. **No pixel offsets.** No `X=` or `Y=`, because herdr stretches such a picture. A box copy has
    whole cells, padded with transparent pixels.
 9. **Synchronized update.** One update around the cells of ratatui and the picture writes of a
@@ -172,7 +200,9 @@ An app passes these inputs:
 
 - **The programs.** The app finds `ffmpeg` and `ffprobe` one time at start and passes them in
   `motion::Tools`. The module does no PATH lookup. If one program is missing, the app passes no
-  `Tools`, and the cell keeps its still.
+  `Tools`, and the cell keeps its still. A relative path goes to `ffmpeg`, `ffprobe` and `sips`
+  with `./` in front (`argument_path`). Else ffmpeg reads `clip:1.mp4` as a protocol, and sips
+  reads `-x.cr2` as a function name.
 - **The cache folder.** The loop files and the cubes go below the cache root of the app. The
   module has no default folder. The key of a loop file holds `<app>-loop-v2`. An HDR cube name
   holds the stream primaries. An untagged HDR stream counts as BT.2020, as an HDR still.
@@ -250,7 +280,9 @@ The rules of the player:
    the loops that play or decode together. It is `None` by default, and then every box on screen
    loops. 30 loops of the phewr grid take about 3 % of one core. schnattr sets `Some(4)`.
    A job whose ticket and result the app dropped frees its place at the next `start_jobs`, and
-   its box fails for this visit.
+   its box fails for this visit. A job that `drop_hidden`, `forget_where` or `clear` cancels
+   keeps its place until its result comes back or its thread ends, because its ffmpeg still
+   runs. Its box is free at once.
 2. **On screen only.** A box that the frame does not show is hidden. `drop_hidden` cancels its
    job and moves its ids to the stale list. The call costs one hash lookup per loop and job, so
    it runs every frame.
@@ -401,12 +433,16 @@ key is lost, and the start takes no longer than in plain Ghostty.
   pixels without a conversion.
 - Every decode route caps its pixel buffer at 512 MB (`image::Limits`), also libjpeg-turbo, the
   JPEG preview fallback, libheif and its embedded thumbnails. A small file whose header claims a
-  huge size fails before the allocation. libjpeg-turbo refuses a file above 512 MB before it
-  reads the file. A multi-scan JPEG (progressive, or a first scan with fewer components than the
-  frame) also reserves its coefficients at the sampled size of each component, at any scale, and
-  stops after 500 scans. These refusals have the kind `QuotaExceeded`, and the raster route then
-  skips the `image` fallback. The sips zoom lowers its `-Z` side, so that the temp TIFF stays below
-  512 MB at 8 bytes per pixel. A sips size query that times out stops the zoom.
+  huge size fails before the allocation. On the `image` route and the JXL route, a gray or
+  1-bit image reserves 4 bytes per pixel, the size of its RGBA copy for the screen.
+  libjpeg-turbo refuses a JPEG file above 512 MB before it reads the file. A multi-scan JPEG
+  (progressive, or a first scan with fewer components than the frame) also reserves its
+  coefficients at the sampled size of each component, at any scale, and stops after 500 scans.
+  These refusals have the kind `QuotaExceeded`, and the raster route then skips the `image`
+  fallback. The sips zoom lowers its `-Z` side, so that the temp TIFF stays below 512 MB at
+  8 bytes per pixel. A sips size query that times out stops the zoom. The walk over
+  the top-level boxes of a HEIF file (the `meta` search) and of a CR3 file stops after 1024
+  boxes.
 - A colour profile of 10 MiB or more converts as sRGB, as moxcms refuses it. The transform
   cache keeps no such profile.
 - `decode::dimensions` gives the shown size after the EXIF orientation on every route. A JPEG
@@ -416,8 +452,14 @@ key is lost, and the start takes no longer than in plain Ghostty.
 - The thumbnail cache key hashes the version (`<app>-thumbnail-v24`), the path, the size, the
   mtime, the target size and the color target. A fixed FNV-1a hash over explicit bytes makes the
   key, so a new Rust release keeps the cache. If the thumbnail output changes, raise `v24` in
-  `jobs/disk_cache/mod.rs`. The prune removes the oldest files first, loops and stills alike. The thumbnails of phewr sit at the top of its cache folder
-  (`~/.cache/phewr`), and the prune refuses a folder with a subfolder.
+  `jobs/disk_cache/mod.rs`. The prune removes the oldest files first, loops and stills alike.
+  The thumbnails of phewr sit at the top of its cache folder (`~/.cache/phewr`), and the prune
+  refuses a folder with a subfolder.
+- The memory cache parks the sharp thumbnails of a folder that the grid leaves, with the stamp
+  of each file. A file whose stamp changed gives no parked picture. `insert_stamped` keeps the
+  stamp of the file at the decode, so a file that changed after the decode gives no parked
+  picture either. `take_parked_stamped` gives the picture with that stamp back, for the next
+  `insert_stamped`.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
 - A focus gain sends every picture again (`Screen::focus_gained`), also in Ghostty, which keeps

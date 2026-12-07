@@ -255,8 +255,18 @@ fn a_scrolled_window_fills_its_free_columns_after_a_delete() {
 
     field.delete_word_before();
     field.delete_word_before();
-    assert_eq!(field.visible(8), ("ße aus ".to_owned(), 7));
     assert!(field.scroll_into_view(8));
+    assert_eq!(field.visible(8), ("ße aus ".to_owned(), 7));
+}
+
+#[test]
+fn visible_keeps_its_window_without_scroll_into_view() {
+    let mut field = TextField::from("Grüße aus Köln".to_owned());
+    assert_eq!(field.visible(6), (" Köln".to_owned(), 5));
+
+    field.move_left();
+
+    assert_eq!(field.visible(6), (" Köln".to_owned(), 4));
 }
 
 #[test]

@@ -297,6 +297,22 @@ mod tests {
     }
 
     #[test]
+    fn the_cr3_walk_stops_after_1024_boxes() {
+        let dir = test_dir();
+        let path = dir.path().join("photo.cr3");
+        write_cr3(&path, 8);
+        let data = fs::read(&path).unwrap();
+        // The `ftyp` box takes 24 bytes. The `moov` box follows the free boxes.
+        let with_free = |count: usize| {
+            let free = [0, 0, 0, 8, b'f', b'r', b'e', b'e'].repeat(count);
+            fs::write(&path, [&data[..24], &free, &data[24..]].concat()).unwrap();
+            find(&path)
+        };
+        assert!(with_free(1000).is_some());
+        assert_eq!(with_free(super::cr3::MAX_TOP_BOXES), None);
+    }
+
+    #[test]
     fn cr3_prefers_prvw_box() {
         let dir = test_dir();
         let path = dir.path().join("photo.cr3");

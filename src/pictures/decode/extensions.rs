@@ -1,6 +1,16 @@
 //! The extensions of the decoders and the extension test.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// The path as an argument of an external program. A relative path gets `./` in front: sips
+/// reads `-x.cr2` as a function name, and ffmpeg reads `clip:1.mp4` as a protocol.
+pub(crate) fn argument_path(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        Path::new(".").join(path)
+    }
+}
 
 /// JPEG and PNG come first, because most files are JPEG or PNG. The decode reads an `.apng`
 /// file as PNG.
