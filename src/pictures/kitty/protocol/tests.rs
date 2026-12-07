@@ -292,6 +292,8 @@ fn temp_file_transfer_writes_marked_file() {
             .contains(TEMP_FILE_MARKER)
     );
     assert_eq!(fs::read(path).unwrap(), *image.as_raw());
+    let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(path).unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o600, "only the user reads the pixels");
     fs::remove_file(path).unwrap();
 }
 

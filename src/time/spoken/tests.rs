@@ -123,13 +123,50 @@ fn reads_each_time_shape() {
         ("Bern 11am", Some(at(11, 0))),
         ("Bern 12am", Some(at(0, 0))),
         ("1 pm", Some(at(13, 0))),
-        ("1 pm Bern", Some(at(1, 0))),
+        ("1 pm Bern", Some(at(13, 0))),
+        ("tomorrow at 9 pm please", Some(at(21, 0))),
         ("Bern tomorrow 1 pm", Some(at(13, 0))),
         ("Bern 0:15", Some(at(0, 15))),
     ];
     for (line, want) in rows {
         assert_eq!(parse(line).time, want, "{line}");
     }
+}
+
+#[test]
+fn takes_a_lead_word_and_a_year_with_the_date() {
+    let rows = [
+        (
+            "Bern am 18.5. um 9",
+            "Bern",
+            date(2027, 5, 18),
+            Some(at(9, 0)),
+        ),
+        ("Bern on 18 May", "Bern", date(2027, 5, 18), None),
+        ("Bern 18 May 2028", "Bern", date(2028, 5, 18), None),
+        (
+            "Bern May 18 2028 at 9",
+            "Bern",
+            date(2028, 5, 18),
+            Some(at(9, 0)),
+        ),
+        (
+            "Bern am 24. Dezember 2026",
+            "Bern",
+            date(2026, 12, 24),
+            None,
+        ),
+    ];
+    for (line, rest, want, time) in rows {
+        assert_eq!(
+            parse(line),
+            spoken(rest, Some(want), time, Anchor::At),
+            "{line}"
+        );
+    }
+    // A relative day keeps its lead word: `am Morgen` means "in the morning".
+    assert_eq!(parse("Bern am Morgen").rest, "Bern am");
+    assert!(error("Bern 31 June 2028").contains("“31 June 2028”"));
 }
 
 #[test]

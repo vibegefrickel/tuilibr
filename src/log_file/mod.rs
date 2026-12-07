@@ -10,6 +10,7 @@
 //! file (another inode) and only opens it. The log names accounts and chats, so the file is
 //! owner-only, for any umask of the process that made it.
 
+use crate::files::make_parent;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, Write};
@@ -111,17 +112,6 @@ impl CappedLog {
         let mut old = self.path.clone().into_os_string();
         old.push(".1");
         fs::rename(&self.path, old)
-    }
-}
-
-/// Makes the folder of `path` with its parents.
-fn make_parent(path: &Path) -> io::Result<()> {
-    match path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        Some(parent) => fs::create_dir_all(parent),
-        None => Ok(()),
     }
 }
 

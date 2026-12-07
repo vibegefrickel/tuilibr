@@ -159,24 +159,37 @@ pub(crate) fn editor_command(variable: impl Fn(&str) -> Option<OsString>) -> Opt
 
 /// Opens `text` with the editor `command` and returns the edited text.
 ///
-/// The command splits on whitespace: the first word is the program, the rest are arguments before
-/// the file path (`code --wait`). A vim gets the `insert_mode_arguments`, so the cursor sits at
-/// the end of the text in insert mode. An empty command gives `EditorError::NoEditor`. The caller
-/// gives the command, so that a test can use a fake editor.
+/// The shell runs the command as git does, `sh -c '<command> "$@"'`, so that a quoted path, a
+/// `~` and arguments such as `code --wait` work. A vim as the first word gets the
+/// `insert_mode_arguments`, so the cursor sits at the end of the text in insert mode. An empty
+/// command gives `EditorError::NoEditor`. The caller gives the command, so that a test can use a
+/// fake editor.
 pub(crate) fn edit_text_with(
     command: &str,
     text: &str,
     multi_line: bool,
 ) -> Result<String, EditorError> {
-    let mut words = command.split_whitespace();
-    let program = words.next().ok_or(EditorError::NoEditor)?;
+    let program = command
+        .split_whitespace()
+        .next()
+        .ok_or(EditorError::NoEditor)?;
     let file = TemporaryFile::create(text).map_err(EditorError::File)?;
-    let status = Command::new(program)
-        .args(words)
-        .args(insert_mode_arguments(program))
+    let status = Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("{command} \"$@\""))
+        .arg(program)
+        .args(insert_mode_arguments(program.trim_matches(['"', '\''])))
         .arg(&file.path)
         .status()
         .map_err(EditorError::Start)?;
+    // The shell gives 127 for a program that it does not find and 126 for one that it cannot
+    // run.
+    if matches!(status.code(), Some(126 | 127)) {
+        return Err(EditorError::Start(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("the shell cannot run `{command}` ({status})"),
+        )));
+    }
     if !status.success() {
         // A changed text stays in its file, so that a `:cq` in vim does not lose it.
         let changed = fs::read(&file.path).is_ok_and(|edited| edited != text.as_bytes());

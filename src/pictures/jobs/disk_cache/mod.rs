@@ -202,7 +202,15 @@ fn cache_entry(
     #[cfg(any(test, feature = "test-support"))]
     KEY_COMPUTATIONS.add(path);
     let stamp = FileStamp::read(path).ok()?;
-    let mtime = stamp.mtime?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    // An mtime before 1970, as from a camera without a clock, sets the top bit of the nanos.
+    // The nanos stay below 2^30 otherwise, so the keys of the other files do not change.
+    let (secs, nanos) = match stamp.mtime?.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => (after.as_secs(), after.subsec_nanos()),
+        Err(before) => {
+            let before = before.duration();
+            (before.as_secs(), before.subsec_nanos() | 1 << 31)
+        }
+    };
     let canonical_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
 
     let mut hasher = Fnv1a::default();
@@ -210,7 +218,7 @@ fn cache_entry(
         &mut hasher,
         version,
         canonical_path.as_os_str().as_encoded_bytes(),
-        (stamp.len, mtime.as_secs(), mtime.subsec_nanos()),
+        (stamp.len, secs, nanos),
         target,
     );
     let filename = format!("{:016x}.{extension}", hasher.finish());
@@ -360,6 +368,29 @@ mod tests {
         let mut moved = super::Fnv1a::default();
         super::write_key_bytes(&mut moved, "v", b"/a/11/2", (5, 6, 7), (120, 80));
         assert_ne!(hasher.finish(), moved.finish());
+    }
+
+    /// A file from a camera without a clock gets a key, and it differs from the key of the
+    /// same time after 1970.
+    #[test]
+    fn an_mtime_before_1970_has_its_own_key() {
+        let dir = test_dir();
+        let source = dir.path().join("a.png");
+        RgbaImage::new(4, 4).save(&source).unwrap();
+        let offset = std::time::Duration::from_hours(24);
+        let set = |time| {
+            fs::File::options()
+                .write(true)
+                .open(&source)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+        set(SystemTime::UNIX_EPOCH - offset);
+        let before = get_cache_file_path(dir.path(), &source, (2, 3)).unwrap();
+        set(SystemTime::UNIX_EPOCH + offset);
+        let after = get_cache_file_path(dir.path(), &source, (2, 3)).unwrap();
+        assert_ne!(before, after);
     }
 
     #[test]

@@ -68,12 +68,7 @@ fn write_atomic_with(
 ) -> io::Result<()> {
     // The folder of `path` can be new. The folder of a link target must exist: a write must not
     // make a folder that the owner of the link plans to clone later.
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        fs::create_dir_all(parent)?;
-    }
+    make_parent(path)?;
     // A symlink keeps its place: the write goes to the target, also when the target is missing.
     // A missing file keeps `path`.
     // shortcut: a missing target resolves one link level, so a chain or a loop of dangling links
@@ -176,6 +171,17 @@ pub fn temp_path(path: &Path) -> io::Result<PathBuf> {
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         ),
     )
+}
+
+/// Makes the folder of `path` with its parents. A bare file name needs no folder.
+pub(crate) fn make_parent(path: &Path) -> io::Result<()> {
+    match path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        Some(parent) => fs::create_dir_all(parent),
+        None => Ok(()),
+    }
 }
 
 /// `.<name><suffix>` in the folder of `path`, for a temp or part copy beside the final file.

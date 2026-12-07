@@ -453,7 +453,7 @@ key is lost, and the start takes no longer than in plain Ghostty.
   for the grid sample, without the crop.
 - The thumbnail cache key hashes the version (`<app>-thumbnail-v25`), the path, the size, the
   mtime, the target size and the color target. A fixed FNV-1a hash over explicit bytes makes the
-  key, so a new Rust release keeps the cache. If the thumbnail output changes, raise `v24` in
+  key, so a new Rust release keeps the cache. If the thumbnail output changes, raise the version in
   `jobs/disk_cache/mod.rs`. The prune removes the oldest files first, loops and stills alike.
   The thumbnails of phewr sit at the top of its cache folder (`~/.cache/phewr`), and the prune
   refuses a folder with a subfolder.

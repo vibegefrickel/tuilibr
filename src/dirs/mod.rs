@@ -55,8 +55,8 @@ impl AppDirs {
     /// `$XDG_<KIND>_HOME` or its fallback below `HOME` (`.config`, `.cache`, `.local/state`,
     /// `.local/share`), with the name of the app added. An empty or relative XDG value counts as
     /// unset. An empty `HOME` is an error, because every fallback sits below it. A relative
-    /// value of `root_variable` is an error, because the folders then move with the working
-    /// folder.
+    /// `HOME` or a relative value of `root_variable` is an error, because the folders then move
+    /// with the working folder.
     pub fn from_vars(
         name: &str,
         root_variable: Option<&str>,
@@ -66,6 +66,12 @@ impl AppDirs {
             .filter(|home| !home.is_empty())
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set or empty"))?;
+        if !home.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "HOME is not an absolute path",
+            ));
+        }
         let root = root_variable
             .and_then(|variable| Some((variable, lookup(variable)?)))
             .filter(|(_, root)| !root.is_empty());

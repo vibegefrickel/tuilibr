@@ -95,11 +95,13 @@ fn the_root_variable_puts_the_folders_below_one_root() {
 }
 
 #[test]
-fn a_missing_or_empty_home_is_an_error() {
+fn a_missing_empty_or_relative_home_is_an_error() {
     for vars in [lookup(&[]), lookup(&[("HOME", "")])] {
         let error = AppDirs::from_vars("glisr", None, vars).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
+    let error = AppDirs::from_vars("glisr", None, lookup(&[("HOME", "me")])).unwrap_err();
+    assert_eq!(error.to_string(), "HOME is not an absolute path");
 }
 
 #[test]

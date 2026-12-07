@@ -387,6 +387,14 @@ fn wrap_breaks_at_the_width_and_at_a_line_break_and_gives_the_cursor_cell() {
         vec!["日本語 ", "テキス", "ト"],
         "a word wider than a row is cut"
     );
+
+    let ideographic_space = TextField::from("abc\u{3000}x");
+    assert_eq!(
+        ideographic_space.wrap(4).rows,
+        vec!["abc", "x"],
+        "a wide space that does not fit still parts the words"
+    );
+    assert_eq!(ideographic_space.wrap(4).cursor, (1, 1));
 }
 
 #[test]
@@ -705,6 +713,31 @@ fn word_left_does_not_stop_inside_a_cluster() {
     let mut field = TextField::from("x \u{301}");
     assert!(field.move_word_left());
     assert_eq!(field.cursor(), 1);
+}
+
+#[test]
+fn word_right_does_not_stop_inside_a_cluster() {
+    // A prepend mark joins the space after it into one cluster.
+    let mut field = field_at("a\u{600} b", 0);
+    assert!(field.move_word_right());
+    assert_eq!(field.cursor(), 3);
+}
+
+/// Up and Down walk the clusters of a line once, so a long draft answers at once.
+#[test]
+fn up_and_down_in_a_long_line_keep_the_column() {
+    let line = "x".repeat(20_000);
+    let mut field = TextField::from(format!("{line}\n{line}"));
+    let start = std::time::Instant::now();
+    assert!(field.move_up());
+    assert_eq!(field.cursor(), 20_000);
+    assert!(field.move_down());
+    assert_eq!(field.cursor(), 40_001);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(1),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]

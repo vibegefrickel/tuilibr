@@ -46,7 +46,7 @@ pub fn age_in(then: Timestamp, now: Timestamp, zone: &TimeZone, style: AgeStyle)
     } else if days < 30 {
         (days / 7, "week")
     } else if days < 365 {
-        ((days / 30).max(1), "month")
+        (days / 30, "month")
     } else {
         (days / 365, "year")
     };

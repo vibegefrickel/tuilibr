@@ -38,6 +38,18 @@ fn edit_text_with_returns_the_text_that_the_editor_writes() {
     assert_eq!(edited, "Grüße\naus Köln 🎉");
 }
 
+/// The shell reads the command as git does: a quoted path with a space is one word.
+#[test]
+fn edit_text_with_reads_a_quoted_path_with_a_space() {
+    let directory = tempfile::tempdir().unwrap();
+    let folder = directory.path().join("my editor");
+    fs::create_dir(&folder).unwrap();
+    let script = folder.join("editor.sh");
+    fs::write(&script, "printf 'new' > \"$1\"\n").unwrap();
+    let command = format!("sh '{}'", script.display());
+    assert_eq!(edit_text_with(&command, "old", true).unwrap(), "new");
+}
+
 #[test]
 fn edit_text_with_keeps_a_text_that_is_not_utf8() {
     let directory = tempfile::tempdir().unwrap();

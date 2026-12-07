@@ -8,6 +8,7 @@ use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
 use std::fmt;
 use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -266,10 +267,12 @@ fn write_temp_file(pixels: &[u8], temp_dir: &Path) -> io::Result<PathBuf> {
         app_name(),
         std::process::id()
     ));
-    // `create_new` refuses a file or a symlink that is already at the guessable name.
+    // `create_new` refuses a file or a symlink that is already at the guessable name. Only the
+    // user reads the pixels, also in a shared `/tmp`.
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
+        .mode(0o600)
         .open(&path)?;
     if let Err(error) = file.write_all(pixels) {
         #[expect(

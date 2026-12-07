@@ -209,10 +209,12 @@ impl Run<'_> {
         Ok(pick_evenly(keyframes, VIDEO_LOOP_FRAMES))
     }
 
-    /// The run skips a seek point that gives no frame. A cancel or a timeout ends the run.
+    /// The run skips a seek point that gives no frame. A cancel or a timeout ends the run. A
+    /// first point without a frame ends it too: a clip that ffmpeg cannot decode costs two runs,
+    /// not two for each point.
     fn seek_frames(&self, duration: f64) -> io::Result<Vec<RgbaImage>> {
         let mut frames = Vec::new();
-        for seconds in seek_points(duration) {
+        for (index, seconds) in seek_points(duration).into_iter().enumerate() {
             match self.frames(LoopSampling::KeyframeAt(seconds)) {
                 Ok(mut frame) => frames.append(&mut frame),
                 // A slow point later in the file keeps the frames that came before.
@@ -229,6 +231,7 @@ impl Run<'_> {
                 }
                 // A cut file ends before its length: each later point gives no frame either.
                 Err(_) if !frames.is_empty() => break,
+                Err(error) if index == 0 => return Err(error),
                 Err(_) => {}
             }
         }
@@ -719,6 +722,26 @@ mod tests {
             "two frames, one GPU and one software miss"
         );
         assert_eq!(frames.frames.len(), 2);
+    }
+
+    /// A long clip that ffmpeg cannot decode: the first point fails in both pipelines.
+    #[test]
+    fn a_clip_without_frames_stops_after_the_first_point() {
+        let info = clip(120.0);
+        let decoder = fake_decoder(info);
+        for _ in 0..2 * VIDEO_LOOP_FRAMES {
+            decoder.queue_run(Vec::new());
+        }
+        let result = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        );
+        result.unwrap_err();
+        assert_eq!(decoder.starts().len(), 2, "one GPU and one software run");
     }
 
     #[test]

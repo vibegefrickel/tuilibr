@@ -1,7 +1,8 @@
 use super::{
     FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, capped_side, corrected, covering_side,
-    decode, dimensions, flip_gap, gray_thumbnail, is_all_black, mean_difference, misses_turn,
-    parse_size, preview_turns, remove_stale_tiffs, run_with_limit, sample_position,
+    decode, decode_with_preview, dimensions, flip_gap, gray_thumbnail, is_all_black,
+    mean_difference, misses_turn, parse_size, preview_turns, remove_stale_tiffs, run_with_limit,
+    sample_position,
 };
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::embedded_jpeg::find;
@@ -404,6 +405,22 @@ fn black_develop_takes_preview() {
     let shown = corrected(&path, developed(black.into()), &jpeg, Some((64, 32))).image;
     assert_eq!(shown.dimensions(), (64, 32));
     assert_red_left_blue_right(&shown);
+}
+
+/// sips cannot read the synthetic RAW, so a box larger than the preview shows the preview.
+#[test]
+fn failed_develop_takes_preview() {
+    let dir = test_dir();
+    let path = dir.path().join("photo.rw2");
+    write_tiff_raw(&path, 1);
+    for target in [Some((4000, 4000)), None] {
+        let shown = decode_with_preview(&path, target).unwrap().image;
+        assert_red_left_blue_right(&shown);
+    }
+    let bare = dir.path().join("bare.cr2");
+    std::fs::write(&bare, b"this is not a camera RAW file").unwrap();
+    let error = decode_with_preview(&bare, None).unwrap_err().to_string();
+    assert!(error.contains("sips failed"), "{error}");
 }
 
 #[test]

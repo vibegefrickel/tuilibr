@@ -47,8 +47,11 @@ const COMPARE_SAMPLES: u32 = 4;
 /// symmetric or flat picture gives a gap near 0 and keeps the develop as it is.
 const FLIP_MARGIN: f32 = 2.0;
 
-/// A covering embedded JPEG wins over sips. The zoom has no target and gets the full image from
-/// sips, which the embedded JPEG corrects.
+/// A covering embedded JPEG wins over sips.
+///
+/// The zoom has no target and gets the full image from sips, which the embedded JPEG corrects.
+/// When sips fails, as for a camera that macOS does not know yet, the embedded JPEG shows at its
+/// own size.
 pub fn decode_with_preview(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     let jpeg = embedded_jpeg::find(path);
     if let Some(image) = jpeg
@@ -58,7 +61,14 @@ pub fn decode_with_preview(path: &Path, target: Option<(u32, u32)>) -> io::Resul
     {
         return Ok(image);
     }
-    let developed = decode(path, target)?;
+    let developed = match (decode(path, target), &jpeg) {
+        (Ok(developed), _) => developed,
+        // The sips error stays: it says why the full image is missing.
+        (Err(error), Some(jpeg)) => {
+            return embedded_jpeg::decode(path, jpeg, target).or(Err(error));
+        }
+        (Err(error), None) => return Err(error),
+    };
     Ok(match jpeg {
         Some(jpeg) => corrected(path, developed, &jpeg, target),
         None => developed,

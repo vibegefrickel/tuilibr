@@ -175,7 +175,7 @@ impl TextField {
 
     /// Moves the cursor to the end of the word after it, like readline `M-f`.
     pub fn move_word_right(&mut self) -> bool {
-        self.move_to(self.word_end_after())
+        self.move_to(self.cluster_end_at_or_after(self.word_end_after()))
     }
 
     /// Moves the cursor to the start of the text.
@@ -346,10 +346,12 @@ impl TextField {
                     let cluster_columns = cluster_width(cluster);
                     if column + cluster_columns > width {
                         if whitespace {
-                            // The row drops a space that does not fit. Its cell is the end.
+                            // The row drops a space that does not fit. Its cell is the end,
+                            // and the row is full, so that the next word starts a new row.
                             cells.extend(
                                 cluster.chars().map(|_| end_cell(rows.len(), column, width)),
                             );
+                            column = width;
                             continue;
                         }
                         if column > 0 {
@@ -519,11 +521,20 @@ impl TextField {
         last: usize,
         column: usize,
     ) -> usize {
+        // One walk over the clusters of the line: a step costs only its own characters.
+        let mut clusters = self
+            .checked_byte_index(first)
+            .and_then(|byte| self.text.get(byte..))
+            .unwrap_or_default()
+            .graphemes(true);
         let mut target = first;
         let mut index = first;
         while index < last && offsets.between(first, index) <= column {
             target = index;
-            index = self.next_cluster(index);
+            let Some(cluster) = clusters.next() else {
+                break;
+            };
+            index += cluster.chars().count();
         }
         if index == last && offsets.between(first, last) <= column {
             target = last;

@@ -87,8 +87,9 @@ impl Spoken {
     /// that starts with a clock word goes after the time. A rest that starts with a date, as
     /// `so Bern`, goes after the date and the time.
     // shortcut: a rest that ends in `arrive` or `day after` loses those words in a round trip,
-    // and a rest that starts with an hour (`10 Downing Street`) next to a date without a time
-    // reads back as a time. Change the written form if a real place name does so.
+    // and so does a rest that ends in `am` or `on` before a numeric date. A rest that starts
+    // with an hour (`10 Downing Street`) next to a date without a time reads back as a time.
+    // Change the written form if a real place name does so.
     #[must_use]
     pub fn text(&self, today: Date) -> String {
         let date = self.date.map(|date| date_text(date, today));
@@ -157,6 +158,26 @@ fn date_phrase(
             date.map_err(|error| format!("“{}” is out of range: {error}", phrase(words, taken)))?;
         return Ok(Some((date, taken)));
     }
+    if let Some(found) = calendar_phrase(words, today)? {
+        return Ok(Some(found));
+    }
+    // `am 18.5.` or `on 18 May`: the lead word goes with the date. A relative day keeps its
+    // lead, so that `am Morgen` stays text.
+    if (same_word(first, "am") || same_word(first, "on"))
+        && let Some(tail) = words.get(1..)
+        && let Some((date, taken)) = calendar_phrase(tail, today)?
+    {
+        return Ok(Some((date, taken + 1)));
+    }
+    Ok(None)
+}
+
+/// Reads `18.5.`, `18 May`, `May 18` or `18 May 2028` at the start of `words` and gives the date
+/// and the number of words.
+fn calendar_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, String> {
+    let Some(first) = words.first() else {
+        return Ok(None);
+    };
     if let Some(date) = numeric_date(first, today)? {
         return Ok(Some((date, 1)));
     }
@@ -169,8 +190,12 @@ fn date_phrase(
     let Some((day, month)) = day_month else {
         return Ok(None);
     };
-    let text = format!("{first} {second}");
-    calendar_date(&text, day, month, None, today).map(|date| Some((date, 2)))
+    let year = words
+        .get(2)
+        .filter(|word| digits(word, 4..=4))
+        .and_then(|word| word.parse().ok());
+    let taken = 2 + usize::from(year.is_some());
+    calendar_date(&phrase(words, taken), day, month, year, today).map(|date| Some((date, taken)))
 }
 
 /// Reads `18.5.`, `18.5.2026` or `2026-05-18`. A word of another shape is no date.
@@ -214,7 +239,7 @@ fn calendar_date(
 
 /// Reads the time phrase at the start of `words`: an optional anchor, the clock word, an
 /// optional `Uhr` and an optional `am` or `pm`. `bare` lets a bare hour be a time. A separate
-/// `am` or `pm` counts only at the end of the line, so that `3 am Bahnhof` stays German.
+/// `am` counts only at the end of the line, so that `3 am Bahnhof` stays German.
 fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize)>, String> {
     let (mut anchor, mut taken) = anchor_lead(words);
     let mut lead = taken > 0;
@@ -237,7 +262,7 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
     let spoken = words
         .get(taken)
         .and_then(|word| Meridiem::parse(word))
-        .filter(|_| taken + 1 == words.len())
+        .filter(|meridiem| matches!(meridiem, Meridiem::Pm) || taken + 1 == words.len())
         .filter(|_| !hour_word && word.meridiem.is_none() && (1..=12).contains(&word.hour));
     taken += usize::from(spoken.is_some());
     match word.time(spoken) {

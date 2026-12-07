@@ -27,6 +27,14 @@ raises the patch version.
 - `Screen::answer_at` is private. No app called it.
 - Two `TextField` values with the same text and cursor are equal, also after a draw of one of
   them.
+- `loop_file::try_save_loop` needs `test-support`. Only tests called it.
+- A relative `HOME` in `AppDirs::from_vars` is an error (`HOME is not an absolute path`).
+- `Spoken::parse` reads `am` or `on` before a numeric or day-month date as part of the date
+  (`Bern am 18.5.` gives the rest `Bern`). A 4-digit year after a day and a month is the year of
+  the date (`18 May 2028`). A separate `pm` is a time mark also in the middle of the line
+  (`1 pm Bern` is 13:00). A separate `am` still counts only at the end of the line.
+- The editor of Ctrl-G runs through `sh -c '<command> "$@"'`, as in git. A quoted path and `~`
+  in `$VISUAL` or `$EDITOR` work. A shell exit of 126 or 127 gives `EditorError::Start`.
 
 ### Added
 
@@ -64,6 +72,18 @@ raises the patch version.
 - A TIFF ICC profile between 10 MB and 16 MB was read in full and then not used.
 - `probe_cached` kept only a success. After a failed probe, the next call for the unchanged file
   ran ffprobe again, also on the UI thread. The cache now keeps the error kind and text too.
+- A RAW file that sips could not develop showed an error when its embedded JPEG did not cover
+  the box. The embedded JPEG now shows at its own size.
+- JPEG data under another extension, or in a build without `turbo`, went into memory in full.
+  The `image` route now refuses a JPEG file above 512 MB with `QuotaExceeded`.
+- The temp file of a Kitty transfer had the mode 0644, so in `/tmp` each local user could read
+  the pixels. It now has the mode 0600.
+- A long clip that ffmpeg could not decode started 24 ffmpeg runs for each visit. The seek run
+  now stops when its first point gives no frame.
+- `TextField::wrap` joined two words when a wide space (U+3000) did not fit at the row end.
+- Alt-F could put the cursor inside a grapheme cluster.
+- Up and Down in a long line took quadratic time.
+- A source file with an mtime before 1970 got no thumbnail or loop cache entry.
 
 ## 0.2.0 (2026-12-07)
 

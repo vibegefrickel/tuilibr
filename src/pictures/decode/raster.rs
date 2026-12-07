@@ -51,6 +51,9 @@ pub fn header_dimensions(path: &Path) -> Option<(u32, u32)> {
         return Some(size);
     }
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
+    if jpeg_above_cap(reader.format(), path) {
+        return None;
+    }
     let mut decoder = reader.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
     if width == 0 || height == 0 {
@@ -63,6 +66,13 @@ pub fn header_dimensions(path: &Path) -> Option<(u32, u32)> {
     } else {
         (width, height)
     })
+}
+
+/// True for JPEG data in a file above `MAX_PIXEL_BYTES`. The JPEG decoder of `image` reads the
+/// whole file into memory, whatever the extension says.
+fn jpeg_above_cap(format: Option<ImageFormat>, path: &Path) -> bool {
+    format == Some(ImageFormat::Jpeg)
+        && std::fs::metadata(path).is_ok_and(|meta| meta.len() > decode::MAX_PIXEL_BYTES)
 }
 
 /// The JPEG decoder of `image` reads the whole file. The SOF and the EXIF block of a camera JPEG
@@ -123,6 +133,12 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
         .with_guessed_format()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let format = reader.format();
+    if jpeg_above_cap(format, path) {
+        return Err(io::Error::new(
+            io::ErrorKind::QuotaExceeded,
+            "the JPEG file is larger than 512 MB",
+        ));
+    }
 
     match decode_oriented(reader, None, None) {
         Ok(mut decoded) => {
@@ -251,6 +267,21 @@ mod tests {
     use crate::pictures::test_support::{fixture, test_dir};
     use image::{ImageFormat, ImageReader};
     use std::path::Path;
+
+    /// JPEG data under a PNG name, above the cap: no route reads the whole file.
+    #[test]
+    fn a_jpeg_above_the_cap_is_refused_under_any_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.png");
+        // A JPEG start without a SOF, so the head walk gives no size.
+        std::fs::write(&path, [0xFF, 0xD8, 0xFF, 0xE0, 0, 16]).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(crate::pictures::decode::MAX_PIXEL_BYTES + 1)
+            .unwrap();
+        let error = decode_raster(&path, None).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::QuotaExceeded);
+        assert_eq!(header_dimensions(&path), None);
+    }
 
     #[test]
     fn a_gray_image_reserves_its_rgba_copy() {

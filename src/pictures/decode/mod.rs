@@ -66,7 +66,6 @@ impl Route {
 }
 
 /// The cap of each pixel buffer and of each whole-file read: the default of `image::Limits`.
-#[cfg(any(feature = "turbo", all(feature = "sips", target_os = "macos")))]
 pub(crate) const MAX_PIXEL_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Refuse a pixel buffer of `bytes` above the cap, before the decoder allocates it.
@@ -105,12 +104,15 @@ pub fn real_test_file(variable: &str) -> Option<std::path::PathBuf> {
 }
 
 /// A camera preview can differ in color or crop from the primary image. Only grid thumbnails
-/// use it.
+/// use the HEIF thumbnail.
+///
+/// The sips route (RAW, PSD) ignores this value: a preview that covers the box wins over a
+/// develop of several seconds, also in fullscreen. The zoom has no box and gets the develop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddedThumbnail {
     /// A grid thumbnail: a close preview is fine at thumbnail size.
     Allow,
-    /// The fullscreen view: the primary image only.
+    /// The fullscreen view: the primary image only, except on the sips route.
     Deny,
 }
 

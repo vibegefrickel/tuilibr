@@ -44,7 +44,8 @@ fn try_load_loop(cache_path: &Path) -> Option<LoopFrames> {
     frames
 }
 
-/// Keep the loop frames of `path`: a warm folder starts its loops without ffmpeg.
+/// Keep the loop frames of `path`, so that a test starts with a warm folder.
+#[cfg(any(test, feature = "test-support"))]
 pub fn try_save_loop(
     cache_dir: &Path,
     path: &Path,
