@@ -1,12 +1,18 @@
 //! The start probes: the temp file medium and the Kitty animations, in one round trip.
-use super::{apc, encode_path, write_temp_file};
+use super::{TEMP_FILE_MARKER, apc, encode_path, write_temp_file};
 use crate::pictures::kitty::answers::answer_spans;
 use crate::pictures::kitty::{KittyBackend, Loops, Transfer};
+use crate::pictures::names::{app_name, remove_stale_files};
 use std::io::{self, Write};
 use std::path::Path;
 
 /// The image id of the probe. The terminal repeats it in its answer.
 const PROBE_ID: u32 = 31;
+
+/// A pixel file of the temp file medium that is older than this outlived its app: the terminal
+/// reads each file within a frame.
+const STALE_PIXEL_FILE_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// The image id of the animation probe. The probe deletes it in the same write.
 const ANIMATION_PROBE_ID: u32 = 32;
 /// One transparent RGBA pixel in base64.
@@ -113,6 +119,13 @@ pub fn detect_backend(
     ssh: bool,
     query: impl FnOnce(&[u8], usize) -> Option<Vec<u8>>,
 ) -> KittyBackend {
+    // A crash between the write of a pixel file and the read of the terminal leaves the file.
+    remove_stale_files(
+        &std::env::temp_dir(),
+        &format!("{TEMP_FILE_MARKER}-{}-", app_name()),
+        ".raw",
+        STALE_PIXEL_FILE_AGE,
+    );
     let fixed = fixed_transfer(override_value, ssh);
     let probe_file = if fixed.is_none() {
         write_temp_file(&[0, 0, 0, 0], &std::env::temp_dir()).ok()

@@ -9,17 +9,17 @@ use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
 use crate::pictures::decode::extensions::{self, argument_path};
 use crate::pictures::decode::raster::{add_file_color, decode_oriented};
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES};
-use crate::pictures::names::app_name;
+use crate::pictures::names::{app_name, remove_stale_files};
 use crate::pictures::resize::{scaled_down_size, scaled_up_to};
 use crate::programs::output_within;
 use image::metadata::Orientation;
 use image::{DynamicImage, GenericImageView, GrayImage, ImageFormat, ImageReader, Luma, Rgba};
 use std::ffi::OsStr;
+use std::io;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::Once;
 use std::time::Duration;
-use std::{fs, io};
 
 const SIPS: &str = "/usr/bin/sips";
 
@@ -204,7 +204,9 @@ pub fn decode(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     let path = &argument_path(path);
     let max_side = requested_side(path, target)?.map(|side| side.to_string());
     let prefix = format!("{}-sips-", app_name());
-    SWEEP.call_once(|| remove_stale_tiffs(&std::env::temp_dir(), &prefix, STALE_TIFF_AGE));
+    SWEEP.call_once(|| {
+        remove_stale_files(&std::env::temp_dir(), &prefix, ".tiff", STALE_TIFF_AGE);
+    });
     let tiff = tempfile::Builder::new()
         .prefix(&prefix)
         .suffix(".tiff")
@@ -227,36 +229,6 @@ pub fn decode(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
         decoded.image = on_white(&decoded.image);
     }
     Ok(decoded)
-}
-
-/// Removes the temp TIFFs with `prefix` in `dir` that are older than `max_age`. A quit or a crash
-/// during a decode skips the drop of the temp file, and the sips process still writes it.
-fn remove_stale_tiffs(dir: &Path, prefix: &str, max_age: Duration) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let ours = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| name.starts_with(prefix))
-            && Path::new(&entry.file_name())
-                .extension()
-                .is_some_and(|extension| extension == "tiff");
-        let stale = || {
-            entry
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > max_age))
-        };
-        if ours && stale() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a file that stays goes at the first decode of the next run"
-            )]
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }
 
 /// `None` for the full image. The zoom (no target) asks for the size, so that the TIFF of sips

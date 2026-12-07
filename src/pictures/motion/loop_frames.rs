@@ -189,8 +189,16 @@ impl Run<'_> {
         }
         // A clip with no length can run for hours: cap its frames.
         let cap = (duration <= 0.0).then_some(KEPT_KEYFRAMES);
-        let keyframes = self.frames(LoopSampling::Keyframes(cap))?;
-        if keyframes.len() < VIDEO_LOOP_FRAMES && duration > 0.0 && duration <= SHORT_CLIP_SECONDS {
+        let short = duration > 0.0 && duration <= SHORT_CLIP_SECONDS;
+        // A short clip without keyframes still has the constant-rate run.
+        let keyframes = match self.frames(LoopSampling::Keyframes(cap)) {
+            Err(error) if !short || error.kind() == io::ErrorKind::Interrupted => {
+                return Err(error);
+            }
+            keyframes => keyframes,
+        };
+        let count = keyframes.as_ref().map_or(0, Vec::len);
+        if count < VIDEO_LOOP_FRAMES && short {
             #[expect(
                 clippy::cast_precision_loss,
                 reason = "the frame count is 12, exact in f64"
@@ -201,12 +209,12 @@ impl Run<'_> {
                 count: VIDEO_LOOP_FRAMES,
             };
             match self.frames(sampling) {
-                Ok(frames) if frames.len() > keyframes.len() => return Ok(frames),
+                Ok(frames) if frames.len() > count => return Ok(frames),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return Err(error),
                 _ => {}
             }
         }
-        Ok(pick_evenly(keyframes, VIDEO_LOOP_FRAMES))
+        keyframes.map(|keyframes| pick_evenly(keyframes, VIDEO_LOOP_FRAMES))
     }
 
     /// The run skips a seek point that gives no frame. A cancel or a timeout ends the run. A
@@ -290,6 +298,11 @@ impl Run<'_> {
                 Err(RecvTimeoutError::Timeout) => {
                     waited += CANCEL_POLL;
                     if waited >= FIRST_FRAME_TIMEOUT {
+                        // A stall after some keyframes keeps them, as a slow seek point does.
+                        if matches!(sampling, LoopSampling::Keyframes(_)) && !spread.kept.is_empty()
+                        {
+                            return Ok(spread.kept);
+                        }
                         return Err(io::Error::new(
                             io::ErrorKind::TimedOut,
                             "ffmpeg gave no frame in time",
@@ -722,6 +735,54 @@ mod tests {
             "two frames, one GPU and one software miss"
         );
         assert_eq!(frames.frames.len(), 2);
+    }
+
+    /// A keyframe run that stalls after 4 frames keeps them. The constant-rate run gives fewer.
+    #[test]
+    fn a_stalled_keyframe_run_keeps_its_frames() {
+        let info = clip(4.0);
+        let decoder = fake_decoder(info.clone());
+        decoder.stall.set(true);
+        decoder.queue_run(frames_for(&info, 4));
+        decoder.queue_run(frames_for(&info, 2));
+        let frames = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            decoder.starts().len(),
+            2,
+            "the keyframe and the constant-rate run"
+        );
+        assert_eq!(indices(&frames.frames), vec![0, 1, 2, 3]);
+    }
+
+    /// A short clip without keyframes in both pipelines gets the constant-rate run.
+    #[test]
+    fn a_short_clip_without_keyframes_uses_constant_rate() {
+        let info = clip(4.0);
+        let decoder = fake_decoder(info.clone());
+        decoder.queue_run(Vec::new());
+        decoder.queue_run(Vec::new());
+        decoder.queue_run(frames_for(&info, VIDEO_LOOP_FRAMES));
+        let frames = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let starts = decoder.starts();
+        assert_eq!(starts.len(), 3, "{starts:?}");
+        assert!(starts[2].contains("-frames:v 12"), "{}", starts[2]);
+        assert_eq!(frames.frames.len(), VIDEO_LOOP_FRAMES);
     }
 
     /// A long clip that ffmpeg cannot decode: the first point fails in both pipelines.

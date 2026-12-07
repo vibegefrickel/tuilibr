@@ -86,6 +86,21 @@ raises the patch version.
 - Alt-F could put the cursor inside a grapheme cluster.
 - Up and Down in a long line took quadratic time.
 - A source file with an mtime before 1970 got no thumbnail or loop cache entry.
+- `jxl::dimensions` gave `None` for a container file with a box header across byte 16384, for
+  example after a large XMP box. The bytes that the parser leaves now go in again.
+- `jxl::exif` read the whole file. It now stops at the Exif box and has the memory limit of the
+  decoder.
+- `Spoken::parse` gave "is a second date" for a weekday before a date (`Fr. 18.12.`). The date
+  now wins, and a weekday that does not fit is an error (`“Sa 18.12.” names another weekday`).
+- `Spoken::parse` read no time from `Bern 3 pm`. A separate `pm` now marks a bare hour after
+  other words too.
+- `Spoken::parse` refused `29.2.` when the next 29 Feb was more than one year away.
+- A keyframe run that stalled for 5 s dropped the keyframes that came before. A short clip
+  without keyframes now gets the constant-rate run.
+- A failed write of a frame lost the pending deletes of Kitty pictures. The next flush and
+  `delete_all` now send them.
+- `detect_backend` removes the Kitty pixel files of the app that are older than 1 h. A crash
+  before the terminal read left them in `$TMPDIR`.
 
 ## 0.2.0 (2026-12-07)
 

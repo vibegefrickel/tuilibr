@@ -148,6 +148,16 @@ fn date_phrase(
         return Ok(Some((date, taken)));
     }
     if let Some((weekday, taken)) = weekday_phrase(words, at_start) {
+        // `Fr. 18.12.`: a calendar date after the weekday is the date, and the weekday must fit.
+        if let Some(tail) = words.get(taken..)
+            && let Some((date, more)) = calendar_phrase(tail, today)?
+        {
+            let taken = taken + more;
+            if date.weekday() != weekday {
+                return Err(format!("“{}” names another weekday", phrase(words, taken)));
+            }
+            return Ok(Some((date, taken)));
+        }
         // `next` on the same weekday means the day one week later. A plain weekday means today.
         let date = if today.weekday() == weekday && !same_word(first, "next") {
             Ok(today)
@@ -229,8 +239,9 @@ fn calendar_date(
 ) -> Result<Date, String> {
     let date = match year {
         Some(year) => Date::new(year, month, day).ok(),
-        None => [today.year(), today.year().saturating_add(1)]
-            .into_iter()
+        // Eight years reach the next 29 Feb, also across 2100, which has none.
+        None => (0..=8)
+            .filter_map(|ahead| today.year().checked_add(ahead))
             .filter_map(|year| Date::new(year, month, day).ok())
             .find(|date| *date >= today),
     };
@@ -255,15 +266,16 @@ fn time_phrase(words: &[&str], bare: bool) -> Result<Option<(Time, Anchor, usize
     taken += 1;
     let hour_word = words.get(taken).is_some_and(|word| is_hour_word(word));
     taken += usize::from(hour_word);
-    let marked = clock.contains(':') || hour_word || word.meridiem.is_some();
-    if !(lead || bare || marked) {
-        return Ok(None);
-    }
     let spoken = words
         .get(taken)
         .and_then(|word| Meridiem::parse(word))
         .filter(|meridiem| matches!(meridiem, Meridiem::Pm) || taken + 1 == words.len())
         .filter(|_| !hour_word && word.meridiem.is_none() && (1..=12).contains(&word.hour));
+    // A separate `pm` marks the hour as well as `3pm` does: `Bern 3 pm` is a time.
+    let marked = clock.contains(':') || hour_word || word.meridiem.is_some() || spoken.is_some();
+    if !(lead || bare || marked) {
+        return Ok(None);
+    }
     taken += usize::from(spoken.is_some());
     match word.time(spoken) {
         Some(time) => Ok(Some((time, anchor, taken))),

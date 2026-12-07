@@ -1,8 +1,7 @@
 use super::{
     FLIP_MARGIN, SIPS, VECTOR_ZOOM_SIDE, argument_path, capped_side, corrected, covering_side,
     decode, decode_with_preview, dimensions, flip_gap, gray_thumbnail, is_all_black,
-    mean_difference, misses_turn, parse_size, preview_turns, remove_stale_tiffs, run_with_limit,
-    sample_position,
+    mean_difference, misses_turn, parse_size, preview_turns, run_with_limit, sample_position,
 };
 use crate::pictures::decode::color::SourceColor;
 use crate::pictures::decode::embedded_jpeg::find;
@@ -17,7 +16,7 @@ use image::{DynamicImage, GenericImageView, ImageBuffer, LumaA, Rgb, RgbImage, R
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 fn sips_file(dir: &Path, format: &str) -> PathBuf {
     let png = dir.join("source.png");
@@ -665,37 +664,6 @@ fn capped_side_keeps_the_buffer_within_the_cap() {
     // A small image and a small side stay as they are.
     assert_eq!(capped_side((64, 32), 4096), 4096);
     assert_eq!(capped_side((6000, 4000), 6000), 6000);
-}
-
-#[test]
-fn the_sweep_removes_only_the_old_tiffs_of_the_app() {
-    let dir = test_dir();
-    let old = SystemTime::now() - Duration::from_secs(3600);
-    for name in [
-        "app-sips-old.tiff",
-        "app-sips-new.tiff",
-        "other-sips-old.tiff",
-        "app-sips-old.png",
-    ] {
-        let file = std::fs::File::create(dir.path().join(name)).unwrap();
-        if name.contains("old") {
-            file.set_modified(old).unwrap();
-        }
-    }
-    remove_stale_tiffs(dir.path(), "app-sips-", Duration::from_secs(600));
-    let mut left: Vec<String> = std::fs::read_dir(dir.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    left.sort();
-    assert_eq!(
-        left,
-        [
-            "app-sips-new.tiff",
-            "app-sips-old.png",
-            "other-sips-old.tiff"
-        ]
-    );
 }
 
 #[test]

@@ -99,6 +99,10 @@ fn reads_each_date_word() {
         ("may 18", date(2027, 5, 18)),
         ("18 may", date(2027, 5, 18)),
         ("24. Dezember", date(2026, 12, 24)),
+        ("29.2.", date(2028, 2, 29)),
+        ("Fr. 4.12.", date(2026, 12, 4)),
+        ("Fri 4 Dec", date(2026, 12, 4)),
+        ("next friday 4.12.", date(2026, 12, 4)),
     ];
     for (line, want) in rows {
         assert_eq!(
@@ -126,6 +130,10 @@ fn reads_each_time_shape() {
         ("1 pm Bern", Some(at(13, 0))),
         ("tomorrow at 9 pm please", Some(at(21, 0))),
         ("Bern tomorrow 1 pm", Some(at(13, 0))),
+        ("Bern 3 pm", Some(at(15, 0))),
+        ("Bern 3 pm Zürich", Some(at(15, 0))),
+        ("Bern 12 am", Some(at(0, 0))),
+        ("Fr. 4.12. 9 Uhr", Some(at(9, 0))),
         ("Bern 0:15", Some(at(0, 15))),
     ];
     for (line, want) in rows {
@@ -263,6 +271,7 @@ fn names_the_bad_text_in_each_error() {
     assert!(error("Bern 13pm").contains("“13pm”"));
     assert!(error("today tomorrow").contains("“tomorrow”"));
     assert!(error("um 9 um 10").contains("“um 10”"));
+    assert!(error("Sa 4.12.").contains("“Sa 4.12.” names another weekday"));
 }
 
 #[test]

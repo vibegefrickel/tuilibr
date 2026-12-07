@@ -785,6 +785,65 @@ impl Write for SecondWriteFails {
     }
 }
 
+/// A pty that refuses the write that completes the name of the picture `id`.
+struct RefusesId {
+    id: u32,
+    bytes: Vec<u8>,
+}
+
+impl RefusesId {
+    const fn new(id: u32) -> Self {
+        Self {
+            id,
+            bytes: Vec::new(),
+        }
+    }
+}
+
+impl Write for RefusesId {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let needle = format!("i={},", self.id);
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(buf);
+        if self
+            .bytes
+            .windows(needle.len())
+            .any(|part| part == needle.as_bytes())
+        {
+            self.bytes.truncate(start);
+            return Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
+        }
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failed_delete_goes_out_with_the_next_flush() {
+    let cells = Rect::new(0, 0, 4, 2);
+    let mut screen = Screen::default();
+    update(&mut screen, &[(7, cells), (8, cells)], &[]);
+    screen.cleared();
+    let mut frame = Placements::default();
+    let refused = screen.flush(&mut RefusesId::new(8), DIRECT, &mut frame, &[], |_| None);
+    assert!(refused.is_err());
+    let next = update(&mut screen, &[], &[]);
+    assert!(next.contains(&deleted(8)), "{next:?}");
+    assert!(
+        !next.contains(&deleted(7)),
+        "7 went out before the error: {next:?}"
+    );
+
+    let mut screen = Screen::default();
+    update(&mut screen, &[(9, cells)], &[]);
+    let refused = screen.flush(&mut RefusesId::new(9), DIRECT, &mut frame, &[9], |_| None);
+    assert!(refused.is_err());
+    assert!(update(&mut screen, &[], &[9]).contains(&deleted(9)));
+}
+
 #[test]
 fn an_update_whose_start_went_out_still_ends() {
     let mut out = SecondWriteFails::default();

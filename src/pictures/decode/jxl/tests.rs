@@ -378,6 +378,39 @@ fn exif_box_reaches_info_panel() {
     assert_eq!(super::exif(&fixture("jxl/srgb-lossless.jxl")), None);
 }
 
+/// One box of the JPEG XL container: the size, the type and the payload.
+fn container_box(kind: [u8; 4], payload: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(8 + payload.len()).unwrap();
+    [&size.to_be_bytes()[..], &kind, payload].concat()
+}
+
+#[test]
+fn box_header_across_a_read_keeps_its_bytes() {
+    // A big XMP box puts the header of `jxlc` across byte 16384, the end of the first read.
+    let tiff = b"MM\0*\0\0\0\x08\0\0\0\0\0\0";
+    let head = [
+        container_box(*b"JXL ", b"\r\n\x87\n"),
+        container_box(*b"ftyp", b"jxl \0\0\0\0jxl "),
+        container_box(*b"Exif", &[&[0, 0, 0, 0][..], tiff].concat()),
+    ]
+    .concat();
+    let padding = vec![b' '; 16380 - head.len() - 8];
+    let codestream = std::fs::read(fixture("jxl/srgb-lossless.jxl")).unwrap();
+    let file = [
+        head,
+        container_box(*b"xml ", &padding),
+        container_box(*b"jxlc", &codestream),
+    ]
+    .concat();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("xmp.jxl");
+    std::fs::write(&path, file).unwrap();
+    let bare = dimensions(&fixture("jxl/srgb-lossless.jxl"));
+    assert!(bare.is_some());
+    assert_eq!(dimensions(&path), bare);
+    assert_eq!(super::exif(&path).as_deref(), Some(&tiff[..]));
+}
+
 /// Compare a real file with a djxl rendering into 8-bit sRGB:
 /// `<APP>_TEST_JXL=a.jxl <APP>_TEST_JXL_REF=a.png`. The test prints the differences in levels
 /// and fails above 4 levels. `<APP>_TEST_JXL_MAX` sets another limit. `<APP>_TEST_JXL_OUT`

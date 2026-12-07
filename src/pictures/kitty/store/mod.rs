@@ -347,9 +347,12 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
             let key = keys.get(&id)?;
             ready.peek(key).map(|ready| Pixels::from(&ready.bitmap))
         };
-        // The flush empties `frame`.
+        // The flush empties `frame`. After a failed write, the next flush deletes the evicted
+        // pictures again: the screen skips each id that it deleted already.
         let result = screen.flush(out, *backend, frame, evicted, pixels);
-        evicted.clear();
+        if result.is_ok() {
+            evicted.clear();
+        }
         result
     }
 

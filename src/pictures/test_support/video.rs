@@ -27,6 +27,8 @@ pub struct FakeDecoder {
     pub fail_probe: Cell<bool>,
     /// True when each start fails.
     pub fail_start: Cell<bool>,
+    /// True when the next queued run stays open after its frames, as an ffmpeg that stalls.
+    pub stall: Cell<bool>,
     starts: RefCell<Vec<String>>,
     /// The files that `remember_software` marked. A later probe of them answers
     /// `hardware: false`, like the probe cache.
@@ -183,6 +185,9 @@ impl Decoder for FakeDecoder {
             for frame in frames {
                 frame_tx.send(frame).map_err(io::Error::other)?;
             }
+            if self.stall.replace(false) {
+                *self.sender.borrow_mut() = Some(frame_tx);
+            }
             return Ok(FrameStream::new(frame_rx, None));
         }
         *self.sender.borrow_mut() = Some(frame_tx);
@@ -196,6 +201,7 @@ pub fn fake_decoder(info: VideoInfo) -> Rc<FakeDecoder> {
         info,
         fail_probe: Cell::new(false),
         fail_start: Cell::new(false),
+        stall: Cell::new(false),
         starts: RefCell::new(Vec::new()),
         remembered: RefCell::new(Vec::new()),
         sender: RefCell::new(None),

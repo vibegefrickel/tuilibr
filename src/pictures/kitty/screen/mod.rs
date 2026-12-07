@@ -438,15 +438,19 @@ impl Screen {
         let frame = std::mem::take(frame);
         self.lost_any = false;
         // A picture of `maybe_stored` gets a new transfer before it shows again, so its old
-        // pixels have no use. The delete goes before each transfer of this frame.
-        for id in std::mem::take(&mut self.maybe_stored) {
+        // pixels have no use. The delete goes before each transfer of this frame. An id leaves
+        // the set only after its delete is out, so a failed write keeps the rest for the next
+        // frame and for `delete_all`.
+        while let Some(&id) = self.maybe_stored.first() {
             protocol::delete_image_to(update, id)?;
+            self.maybe_stored.remove(&id);
             self.sent_again.insert(id);
         }
         for &id in deleted {
-            if self.forget(id) {
+            if self.store.contains(id) {
                 protocol::delete_image_to(update, id)?;
             }
+            self.forget(id);
         }
         let cap = update.pass_bytes.unwrap_or(self.pass_bytes);
         let (mut steps, retired) = self.plan(&frame, update.pixel_bytes(), cap, pixels);

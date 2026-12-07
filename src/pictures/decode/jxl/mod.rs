@@ -706,35 +706,56 @@ fn time_copy<S: Sample + PartialEq>(image: &JxlImage, times: &mut CopyTimes) {
 
 /// The upright size from the header. The read stops when the headers are complete.
 pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
-    use std::io::Read;
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut uninit = JxlImage::builder().build_uninit();
-    let mut chunk = vec![0; 16 * 1024];
-    loop {
-        let read = file.read(&mut chunk).ok()?;
-        if read == 0 {
-            return None;
+    read_until(path, |image| Some((image.width(), image.height())))
+}
+
+/// The TIFF bytes of the Exif box. The read stops at the box, so a large file costs no full read
+/// when the box comes before the pixels.
+pub fn exif(path: &Path) -> Option<Vec<u8>> {
+    read_until(path, |image| match image.aux_boxes().first_exif() {
+        Ok(AuxBoxData::Data(exif)) => {
+            let start = usize::try_from(exif.tiff_header_offset()).ok();
+            Some(start.and_then(|start| exif.payload().get(start..).map(<[u8]>::to_vec)))
         }
-        uninit.feed_bytes(chunk.get(..read)?).ok()?;
+        Ok(AuxBoxData::Decoding) => None,
+        Ok(AuxBoxData::NotFound) | Err(_) => Some(None),
+    })
+    .flatten()
+}
+
+/// Reads `path` in pieces until the headers are complete and `found` gives a value. `None` for
+/// the end of the file or an error.
+///
+/// The parser does not always take a whole piece, for example a box header across the end of a
+/// piece. The bytes that it leaves go in again in front of the next piece.
+fn read_until<T>(path: &Path, mut found: impl FnMut(&JxlImage) -> Option<T>) -> Option<T> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut pending = Vec::new();
+    let mut read_more = |pending: &mut Vec<u8>| {
+        let read = (&mut file).take(16 * 1024).read_to_end(pending).ok()?;
+        (read > 0).then_some(())
+    };
+    let mut uninit = JxlImage::builder()
+        .alloc_tracker(AllocTracker::with_limit(DECODER_MEMORY_LIMIT))
+        .build_uninit();
+    let mut image = loop {
+        read_more(&mut pending)?;
+        let used = uninit.feed_bytes(&pending).ok()?;
+        pending.drain(..used.min(pending.len()));
         match uninit.try_init().ok()? {
-            InitializeResult::Initialized(image) => return Some((image.width(), image.height())),
+            InitializeResult::Initialized(image) => break image,
             InitializeResult::NeedMoreData(more) => uninit = more,
         }
-    }
-}
-
-/// The TIFF bytes of the Exif box.
-pub fn exif(path: &Path) -> Option<Vec<u8>> {
-    let image = open(path).ok()?;
-    let AuxBoxData::Data(exif) = image.aux_boxes().first_exif().ok()? else {
-        return None;
     };
-    let start = usize::try_from(exif.tiff_header_offset()).ok()?;
-    exif.payload().get(start..).map(<[u8]>::to_vec)
-}
-
-fn open(path: &Path) -> io::Result<JxlImage> {
-    JxlImage::builder().open(path).map_err(invalid)
+    loop {
+        if let Some(value) = found(&image) {
+            return Some(value);
+        }
+        read_more(&mut pending)?;
+        let used = image.feed_bytes(&pending).ok()?;
+        pending.drain(..used.min(pending.len()));
+    }
 }
 
 fn invalid(error: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> io::Error {
