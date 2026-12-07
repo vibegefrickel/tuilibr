@@ -3,27 +3,21 @@
 ## Handoff
 
 - Date: 2026-12-07
-- Commit: b6c5682 (v0.2.0)
-- Done: tests for `kitty/placement.rs` and the recipe `just cov` (`ecfd305`). The line coverage
-  is 95 % with the ignored tests.
-- Done: `place_crop_under` for a crop under the cell grounds (`609a0b3`). glisr and schnattr use it.
-- Done (uncommitted): the 18 fixes of the audit of 2026-12-07 in 42 files. They include the window
-  of a one-row `TextField`, `next <weekday>`, the RGBA reserve of a grey image, the delete of the
-  `maybe_stored` pictures, `q=1` transfers with the self check and the job cap of the loop player.
-- Done (uncommitted): overlays can leave the pictures visible. The start asks OSC 11, and
-  `frame::ground()` holds the answer. `dialog_box` paints it. `cover()` puts the pictures of a
-  frame under the cells. Without an OSC 11 answer, `cover()` hides them. The same change adds
-  `Placements::places()` and `ThumbnailCache::take_parked_stamped`.
-- Done (uncommitted, apps): the call sites and tests for the audit fixes, and `cover()` for the
-  overlays of youtr, schnattr, glisr and phewr. All five apps pass `just check` on the main tree.
-- Done (uncommitted): the version is 0.2.0, `CHANGELOG.md` exists, and the docs match the code.
-- Open (user): commit tuilibr, then schnattr, youtr, phewr, glisr and agendr.
-- Done: tuilibr `b6c5682` has the tag `v0.2.0` on origin. The apps stay on the path (decision
-  16). The maintainer saw the youtr help box with thumbnails in Ghostty and herdr.
-- Done: the maintainer saw a crop under the cell grounds in Ghostty and in herdr (2026-12-07).
+- Commit: cf25e0e (the tag `v0.2.0` is on b6c5682 on origin)
+- Done: tests for `kitty/placement.rs` and `just cov` (`ecfd305`). The line coverage is 95 %.
+- Done: `place_crop_under` (`609a0b3`). glisr and schnattr use it.
+- Done: the 18 fixes of the audit of 2026-12-07, the overlay change (decision 15) and version
+  0.2.0 with `CHANGELOG.md` (`b6c5682`). The docs match the code.
+- Done: the maintainer saw a crop and the youtr help box over thumbnails in Ghostty and herdr.
+- Done: the apps stay on the path dependency, and a tag marks a version (decision 16).
+- Done (uncommitted, apps): the call sites for the audit fixes, `cover()` for the overlays and
+  serde_json 1.0.157. All five apps pass `just check`.
+- Open (agent): none.
+- Open (user): commit schnattr, youtr, phewr, glisr and agendr. Commit this handoff.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (893, 284 and 763 tests). The review found nothing to
-  fix. No worker runs.
+- Health on 2026-12-07: `just check` passes (893, 284 and 763 tests), and `cargo deny` reports
+  no advisory. The timing test `frame_probe_stays_in_the_budget_of_the_stream_probe` failed once
+  under the load of five app checks. No worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

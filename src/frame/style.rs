@@ -11,10 +11,36 @@ const NO_GROUND: u32 = u32::MAX;
 /// The background colour of the terminal as `0xRRGGBB`, or `NO_GROUND`.
 static GROUND: AtomicU32 = AtomicU32::new(NO_GROUND);
 
-/// Serializes the tests that set the shared ground: `cargo test` runs the tests as threads of one
-/// process.
-#[cfg(test)]
-pub(crate) static GROUND_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// The ground of one test, so the tests that set the ground also run under plain `cargo test`.
+///
+/// `cargo test` runs the tests as threads of one process, and the ground is one value of that
+/// process. The guard holds a lock until it drops, and the drop resets the ground to `None`.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+pub struct GroundGuard(
+    #[expect(dead_code, reason = "the guard holds the lock until its drop")]
+    std::sync::MutexGuard<'static, ()>,
+);
+
+#[cfg(any(test, feature = "test-support"))]
+impl Drop for GroundGuard {
+    /// The ground goes back to `None` before the lock opens.
+    fn drop(&mut self) {
+        set_ground(None);
+    }
+}
+
+/// Sets the ground for one test and returns its guard. A second test waits until the guard of
+/// the first one drops. A call while the guard lives can change the ground.
+#[cfg(any(test, feature = "test-support"))]
+pub fn test_ground(rgb: Option<[u8; 3]>) -> GroundGuard {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    set_ground(rgb);
+    GroundGuard(lock)
+}
 
 /// Sets the background colour of the terminal (OSC 11). The start query of `terminal` sets it,
 /// so an app calls this only when it asks the terminal itself.

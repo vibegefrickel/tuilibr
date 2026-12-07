@@ -67,7 +67,7 @@ turns on the ones that it needs:
 | `jxl` | JPEG XL in pure Rust (jxl-oxide) | none |
 | `sips` | Camera RAW, PSD, PDF, SVG and the other ImageIO formats through macOS `sips` | none |
 | `lottie` | TGS stickers through `tlottie` in pure Rust, a git source that `deny.toml` must allow | none |
-| `test-support` | `pictures::test_support` and the test getters, for example `Placements::places()`, for the tests of an app | none, dev-dependency only |
+| `test-support` | `pictures::test_support`, the test getters such as `Placements::places()`, and `frame::test_ground`, for the tests of an app | none, dev-dependency only |
 
 `just check` builds with every feature, so a checkout that runs it needs libjpeg-turbo and
 libheif. turbojpeg-sys finds libjpeg-turbo through pkgconf and never builds it from source. The

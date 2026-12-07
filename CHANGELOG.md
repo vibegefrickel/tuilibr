@@ -4,6 +4,18 @@ Each version of tuilibr has a git tag `vX.Y.Z`. The apps use the crate as a path
 the tag marks the version. Before 1.0.0, a breaking change raises the minor version, and a fix
 raises the patch version.
 
+## Unreleased
+
+### Breaking
+
+- `protocol::Keys::chunk` now holds the `q` key of each further chunk, for example `"a=f,q=2,"`.
+  `write_direct` no longer adds `q=2` itself.
+
+### Added
+
+- `frame::test_ground` (`test-support`) sets the ground for one test and resets it at the end.
+  Tests that set the ground then also run under plain `cargo test`.
+
 ## 0.2.0 (2026-12-07)
 
 The first tagged version.

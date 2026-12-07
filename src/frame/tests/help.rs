@@ -135,14 +135,11 @@ fn the_box_has_rounded_corners() {
 fn the_box_takes_the_ground_of_the_terminal_so_it_covers_a_picture_under_the_cells() {
     use ratatui::style::Color;
 
-    let _ground = super::super::GROUND_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    super::super::set_ground(Some([30, 30, 46]));
+    let ground = super::super::test_ground(Some([30, 30, 46]));
     let buffer = drawn(40, 8, |frame| {
         super::super::dialog_box(frame, frame.area(), "window", (30, 6), None);
     });
-    super::super::set_ground(None);
+    drop(ground);
     // The corner, a padding cell and a body cell of the box at columns 5 to 34, rows 1 to 6.
     for at in [(5, 1), (6, 2), (20, 4)] {
         assert_eq!(buffer[at].bg, Color::Rgb(30, 30, 46), "{at:?}");

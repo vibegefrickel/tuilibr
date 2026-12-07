@@ -1061,11 +1061,8 @@ fn a_crop_under_the_cells_places_with_the_z_index_and_a_layer_change_places_agai
 fn a_cover_puts_every_picture_of_the_frame_under_the_cells_or_hides_without_a_ground() {
     use super::Layer;
 
-    let _ground = crate::frame::GROUND_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _ground = crate::frame::test_ground(None);
     let cells = Rect::new(0, 0, 4, 2);
-    crate::frame::set_ground(None);
     let mut frame = Placements::default();
     frame.place(7, cells);
     frame.cover();
@@ -1081,15 +1078,11 @@ fn a_cover_puts_every_picture_of_the_frame_under_the_cells_or_hides_without_a_gr
     frame.place(8, Rect::new(0, 2, 4, 2));
     let layers: Vec<Layer> = frame.places().into_iter().map(|place| place.3).collect();
     assert_eq!(layers, [Layer::UnderCells, Layer::UnderCells]);
-    crate::frame::set_ground(None);
 }
 
 #[test]
 fn a_waiting_picture_under_a_cover_puts_its_earlier_form_under_the_cells_too() {
-    let _ground = crate::frame::GROUND_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    crate::frame::set_ground(Some([30, 30, 46]));
+    let _ground = crate::frame::test_ground(Some([30, 30, 46]));
     let mut screen = Screen::default().with_pass_bytes(4);
     let cells = |row| Rect::new(0, row, 4, 2);
     update(&mut screen, &[(10, cells(0)), (11, cells(2))], &[]);
@@ -1099,7 +1092,6 @@ fn a_waiting_picture_under_a_cover_puts_its_earlier_form_under_the_cells_too() {
     frame.place_over(21, 11, cells(2));
     frame.cover();
     let text = flush(&mut screen, &mut frame, &[], |_| Some(picture(&RGB, false)));
-    crate::frame::set_ground(None);
     assert_eq!(screen.waiting(), [21], "21 waits for the next pass");
     assert!(
         text.contains("i=11,p=1,c=4,r=2,z=-1073741825\x1b\\"),

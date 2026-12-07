@@ -46,7 +46,7 @@ pub(crate) fn transmit_in<W: Write + ?Sized>(
     with_opaque_as_rgb(pixels, transfer, |pixels| {
         let keys = Keys {
             first: &|format| header_keys(pixels, opts, format, errors),
-            chunk: "",
+            chunk: if errors { "q=1," } else { "q=2," },
         };
         write_pixels(out, pixels, &keys, transfer, temp_dir)
     })
@@ -75,7 +75,7 @@ pub fn transmit_frame_to<W: Write + ?Sized>(
         let hint = if transient { ",N=1" } else { "" };
         let keys = Keys {
             first: &|format| format!("a=f,q=2,f={format},s={w},v={h},i={id},z={gap}{hint}"),
-            chunk: "a=f,",
+            chunk: "a=f,q=2,",
         };
         write_pixels(out, pixels, &keys, transfer, &std::env::temp_dir())
     })
@@ -126,7 +126,9 @@ fn with_opaque_as_rgb<T>(
 pub struct Keys<'a> {
     /// The keys of the first escape code, for the format key of the medium.
     pub first: &'a dyn Fn(u32) -> String,
-    /// The keys before `m=` in each further chunk. A frame repeats `a=f` there.
+    /// The keys before `m=` in each further chunk, with the `q` of the first escape code. Some
+    /// terminals take `q` from the last chunk, else an `OK` answer arrives on stdin as keys. A
+    /// frame repeats `a=f` there too.
     pub chunk: &'static str,
 }
 
@@ -226,19 +228,13 @@ fn write_direct<W: Write + ?Sized>(
     let chunks: Vec<&[u8]> = b64.as_bytes().chunks(CHUNK_SIZE).collect();
     let total = chunks.len();
     let first = (keys.first)(format);
-    let quiet = first
-        .split(',')
-        .find(|key| key.starts_with("q="))
-        .unwrap_or("q=2");
 
     for (i, chunk) in chunks.iter().enumerate() {
         let more = i32::from(i + 1 < total);
         if i == 0 {
             apc(out, format_args!("{first},m={more}"), chunk)?;
         } else {
-            // Some terminals take `q` from the last chunk, so each chunk repeats the `q` of the
-            // first chunk. Else an `OK` answer can arrive on stdin as keys.
-            apc(out, format_args!("{}{quiet},m={more}", keys.chunk), chunk)?;
+            apc(out, format_args!("{}m={more}", keys.chunk), chunk)?;
         }
     }
 
