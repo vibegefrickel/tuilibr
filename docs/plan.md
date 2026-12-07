@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-07
-- Commit: 609a0b3
+- Commit: b6c5682 (v0.2.0)
 - Done: tests for `kitty/placement.rs` and the recipe `just cov` (`ecfd305`). The line coverage
   is 95 % with the ignored tests.
 - Done: `place_crop_under` for a crop under the cell grounds (`609a0b3`). glisr and schnattr use it.
@@ -18,11 +18,9 @@
   overlays of youtr, schnattr, glisr and phewr. All five apps pass `just check` on the main tree.
 - Done (uncommitted): the version is 0.2.0, `CHANGELOG.md` exists, and the docs match the code.
 - Open (user): commit tuilibr, then schnattr, youtr, phewr, glisr and agendr.
-- Open (user): after the commits, tag `v0.2.0` and push it. Then each app session moves to
-  the git dependency with a local `[patch]` (decision 16).
+- Done: tuilibr `b6c5682` has the tag `v0.2.0` on origin. The apps stay on the path (decision
+  16). The maintainer saw the youtr help box with thumbnails in Ghostty and herdr.
 - Done: the maintainer saw a crop under the cell grounds in Ghostty and in herdr (2026-12-07).
-- Open (user): open the help box of youtr in Ghostty and in herdr. The thumbnails must stay
-  around the box and must not show through it.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
 - Health on 2026-12-07: `just check` passes (893, 284 and 763 tests). The review found nothing to
   fix. No worker runs.
@@ -124,12 +122,12 @@ The work that waits, by the decision of the maintainer (2026-11-19):
     `hide()`. Each picture of the frame then goes under the cells, and the box covers it. Without
     an OSC 11 answer, `cover()` hides each picture. While an overlay shows, the app draws the
     selected row without its ground.
-16. **Versions and the git dependency** (2026-12-07). The first tag is `v0.2.0`. Each app then
-    names the crate as a git dependency with a tag. A local `[patch]` in the
-    `.cargo/config.toml` of an app points to `../tuilibr` for the work across the apps. A breaking
-    change raises the minor version (0.2 to 0.3), and a fix raises the patch version.
-    `CHANGELOG.md` names each version. Version 1.0.0 comes after some weeks without a breaking
-    change.
+16. **Versions** (2026-12-07). The first tag is `v0.2.0`. The apps keep the path dependency on
+    `../tuilibr`. A tag only marks a version. A breaking change raises the minor version (0.2 to
+    0.3), and a fix raises the patch version. `CHANGELOG.md` names each version. Version 1.0.0
+    comes after some weeks without a breaking change. A git dependency with a tag is possible
+    later. Then a local `[patch]` must not stay active, because it writes the path into
+    `Cargo.lock`.
 
 ## What exists
 

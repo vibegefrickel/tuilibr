@@ -1,11 +1,12 @@
 # Changelog
 
-Each version of tuilibr has a git tag `vX.Y.Z`. The apps name the tag in their git dependency.
-Before 1.0.0, a breaking change raises the minor version, and a fix raises the patch version.
+Each version of tuilibr has a git tag `vX.Y.Z`. The apps use the crate as a path dependency, and
+the tag marks the version. Before 1.0.0, a breaking change raises the minor version, and a fix
+raises the patch version.
 
 ## 0.2.0 (2026-12-07)
 
-The first tagged version. Before it, the apps used the crate as a path dependency only.
+The first tagged version.
 
 ### Breaking
 
