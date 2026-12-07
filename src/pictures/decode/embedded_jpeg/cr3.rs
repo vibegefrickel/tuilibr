@@ -47,14 +47,14 @@ pub(super) fn find_in_cr3<R: Read + Seek>(source: &mut Source<R>) -> Option<Embe
     })
 }
 
-/// The size, the header length and the tag of the box at `offset`. `None` for a box smaller
-/// than its header or past the end.
 /// The IFD0 orientation of a `CMT1` box. Only tag 0x112 counts: the Exif IFD lives in `CMT2`, so
 /// a pointer to it (0x8769) in `CMT1` lies outside the box and must not fail the read.
 fn cmt1_orientation(tiff: &[u8]) -> Option<u8> {
     ifd0_orientation(&mut Source::from_reader(std::io::Cursor::new(tiff)).ok()?)
 }
 
+/// The size, the header length and the tag of the box at `offset`. `None` for a box smaller
+/// than its header or past the end.
 fn cr3_box_at<R: Read + Seek>(source: &mut Source<R>, offset: u64) -> Option<(u64, u64, [u8; 4])> {
     let header = source.read_at(offset, 16).ok()?;
     let size = u64::from(ByteOrder::Big.u32(&header[0..4])?);

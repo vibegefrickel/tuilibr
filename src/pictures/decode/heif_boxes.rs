@@ -132,7 +132,7 @@ impl HeifItems {
                     for (kind, body) in boxes(body) {
                         match &kind {
                             b"ipco" => properties = boxes(body).collect(),
-                            b"ipma" => associations = parse_ipma(body)?,
+                            b"ipma" => associations.extend(parse_ipma(body)?),
                             _ => {}
                         }
                     }
@@ -587,6 +587,41 @@ mod tests {
             items.primary_size(),
             Some((4, 8)),
             "8x4, turned by 90 degrees"
+        );
+    }
+
+    /// A file can hold one `ipma` per version and flags. The second one adds its items.
+    #[test]
+    fn a_second_ipma_keeps_the_items_of_the_first() {
+        let ipco = [
+            full(*b"ispe", &[0, 0, 0, 8, 0, 0, 0, 4]),
+            bx(*b"irot", &[1]),
+        ]
+        .concat();
+        // One item each: item 1 with the properties 1 and 2, then item 2 with the property 1.
+        let first = [0, 0, 0, 1, 0, 1, 2, 1, 2];
+        let second = [0, 0, 0, 1, 0, 2, 1, 1];
+        let iprp = bx(
+            *b"iprp",
+            &[
+                bx(*b"ipco", &ipco),
+                full(*b"ipma", &first),
+                full(*b"ipma", &second),
+            ]
+            .concat(),
+        );
+        let data = [
+            vec![0, 0, 0, 0],
+            full(*b"hdlr", b"pict"),
+            full(*b"pitm", &[0, 1]),
+            iprp,
+        ]
+        .concat();
+        let items = HeifItems::parse_meta(&data).unwrap();
+        assert_eq!(
+            items.primary_size(),
+            Some((4, 8)),
+            "the turn of the first ipma"
         );
     }
 

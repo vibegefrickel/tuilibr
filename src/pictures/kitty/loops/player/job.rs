@@ -100,16 +100,14 @@ pub struct LoopTicket<K> {
     /// The box that the job decodes the loop for.
     pub key: K,
     number: u64,
-    generation: u32,
     cancel: Arc<AtomicBool>,
 }
 
 impl<K> LoopTicket<K> {
-    pub(super) const fn new(key: K, number: u64, generation: u32, cancel: Arc<AtomicBool>) -> Self {
+    pub(super) const fn new(key: K, number: u64, cancel: Arc<AtomicBool>) -> Self {
         Self {
             key,
             number,
-            generation,
             cancel,
         }
     }
@@ -124,7 +122,6 @@ impl<K> LoopTicket<K> {
         LoopResult {
             key: self.key,
             number: self.number,
-            generation: self.generation,
             outcome,
             _alive: self.cancel,
         }
@@ -136,7 +133,6 @@ impl<K> LoopTicket<K> {
 pub struct LoopResult<K> {
     pub(super) key: K,
     pub(super) number: u64,
-    pub(super) generation: u32,
     pub(super) outcome: LoopOutcome,
     /// The cancel flag of the job. While the ticket or the result holds it, the job counts as
     /// running. The player frees the place of a job whose ticket and result the app dropped.

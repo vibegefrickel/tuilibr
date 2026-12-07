@@ -119,8 +119,6 @@ fn png_chunks(
     }))
 }
 
-const MAX_ICC_BYTES: u32 = 16 * 1024 * 1024;
-
 /// Tag 34675 of the first image. The TIFF decoder of `image` 0.25 asks for the type BYTE, and
 /// the tag has the type UNDEFINED.
 pub fn tiff_icc_profile(path: &Path) -> Option<Vec<u8>> {
@@ -128,8 +126,9 @@ pub fn tiff_icc_profile(path: &Path) -> Option<Vec<u8>> {
     let (order, first) = tiff_order(&mut source, 0)?;
     let ifd = read_ifd(&mut source, 0, first, order)?;
     let entry = ifd.get(34_675)?;
-    // A profile has a 128-byte header and never fits into the entry.
-    if !(128..=MAX_ICC_BYTES).contains(&entry.count) {
+    // A profile has a 128-byte header and never fits into the entry. A profile at the cap
+    // converts as sRGB, so the read stops before its bytes.
+    if !(128..super::MAX_ICC_BYTES).contains(&usize::try_from(entry.count).ok()?) {
         return None;
     }
     source

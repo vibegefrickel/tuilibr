@@ -46,8 +46,8 @@ static HELD: AtomicBool = AtomicBool::new(false);
 
 /// The modes of the terminal that an app turns on for its run.
 ///
-/// Each one is off by default. The same value goes into `Session::enter`, `install_panic_hook` and
-/// `release_terminal_to`, so the pop matches the push.
+/// Each one is off by default. The same value goes into `Session::enter` and
+/// `install_panic_hook_with`, so the pop matches the push.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modes {
     /// Clicks, drags and the wheel (the modes 1000, 1002 and 1006), never a plain pointer move
@@ -399,33 +399,17 @@ pub fn repaint_on_next_draw<B: Backend>(terminal: &mut Terminal<B>) {
 /// terminal back before the message prints, else the alternate screen swallows the message.
 ///
 /// A panic on another thread (a decode worker, an async task) leaves the terminal to the UI, which
-/// goes on drawing, and runs the hook that was in place before, which prints the message on stderr,
-/// onto the alternate screen. An app that wants no print there uses `install_panic_hook_with`. The
-/// hook exits nowhere: the app decides what happens after the message.
+/// goes on drawing, and goes to `worker` in place of the hook that was in place before. The app
+/// logs the panic there and prints nothing onto its screen. The hook exits nowhere: the app
+/// decides what happens after the message.
 ///
-/// A panic of another thread inside the log writer of `log_file` skips the worker hook of
-/// `install_panic_hook_with`: that thread holds the lock of the log, so a log call in the hook
-/// waits for ever.
-pub fn install_panic_hook(modes: Modes) {
-    install_hook(modes, None);
-}
-
-/// `install_panic_hook`, with `worker` for a panic on another thread in place of the hook that
-/// was in place before. The app logs the panic there and prints nothing onto its screen.
-///
-/// The hook does not call `worker` while `log_file::writing` is true on the thread of the panic,
-/// so `worker` needs no guard of its own.
+/// The hook does not call `worker` while `log_file::writing` is true on the thread of the panic:
+/// that thread holds the lock of the log, so a log call in `worker` waits for ever. So `worker`
+/// needs no guard of its own.
 pub fn install_panic_hook_with(
     modes: Modes,
     worker: impl Fn(&PanicHookInfo<'_>) + Send + Sync + 'static,
 ) {
-    install_hook(modes, Some(Box::new(worker)));
-}
-
-/// The hook of a worker panic, or `None` for the hook that was in place before.
-type WorkerHook = Box<dyn Fn(&PanicHookInfo<'_>) + Send + Sync>;
-
-fn install_hook(modes: Modes, worker: Option<WorkerHook>) {
     let ui_thread = std::thread::current().id();
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -438,12 +422,8 @@ fn install_hook(modes: Modes, worker: Option<WorkerHook>) {
                 let _ = release_terminal_to(&mut io::stdout(), modes, disable_raw_mode);
             }
             previous(info);
-        } else if let Some(worker) = &worker {
-            if !in_log_writer() {
-                worker(info);
-            }
-        } else {
-            previous(info);
+        } else if !in_log_writer() {
+            worker(info);
         }
     }));
 }

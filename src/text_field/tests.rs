@@ -219,60 +219,43 @@ fn visible_with_no_columns_shows_nothing() {
 #[test]
 fn a_scrolled_window_stays_in_place_while_the_cursor_moves_left() {
     let mut field = TextField::from("Grüße aus Köln".to_owned());
-    assert!(field.scroll_into_view(6));
     assert_eq!(field.visible(6), (" Köln".to_owned(), 5));
 
     field.move_left();
-    assert!(!field.scroll_into_view(6));
     assert_eq!(field.visible(6), (" Köln".to_owned(), 4));
 }
 
 #[test]
 fn a_scrolled_window_moves_only_when_the_cursor_leaves_it() {
     let mut field = TextField::from("Grüße aus Köln".to_owned());
-    field.scroll_into_view(6);
-    for _ in 0..5 {
+    assert_eq!(field.visible(6).1, 5);
+    for column in (0..5).rev() {
         field.move_left();
-        field.scroll_into_view(6);
+        assert_eq!(field.visible(6), (" Köln".to_owned(), column));
     }
     // The cursor is on the space at index 9, the first visible character.
-    assert_eq!(field.visible(6), (" Köln".to_owned(), 0));
 
     field.move_left();
-    assert!(field.scroll_into_view(6));
     assert_eq!(field.visible(6), ("s Köln".to_owned(), 0));
 
     field.move_end();
-    assert!(field.scroll_into_view(6));
     assert_eq!(field.visible(6), (" Köln".to_owned(), 5));
 }
 
 #[test]
 fn a_scrolled_window_fills_its_free_columns_after_a_delete() {
     let mut field = TextField::from("Grüße aus Köln heute".to_owned());
-    field.scroll_into_view(8);
     assert_eq!(field.visible(8), ("n heute".to_owned(), 7));
 
     field.delete_word_before();
     field.delete_word_before();
-    assert!(field.scroll_into_view(8));
     assert_eq!(field.visible(8), ("ße aus ".to_owned(), 7));
-}
-
-#[test]
-fn visible_keeps_its_window_without_scroll_into_view() {
-    let mut field = TextField::from("Grüße aus Köln".to_owned());
-    assert_eq!(field.visible(6), (" Köln".to_owned(), 5));
-
-    field.move_left();
-
-    assert_eq!(field.visible(6), (" Köln".to_owned(), 4));
 }
 
 #[test]
 fn set_text_scrolls_back_to_the_start() {
     let mut field = TextField::from("Grüße aus Köln".to_owned());
-    field.scroll_into_view(6);
+    assert_eq!(field.visible(6).1, 5);
 
     field.set_text("Köln".to_owned());
 
@@ -730,4 +713,13 @@ fn delete_before_does_not_leave_the_cursor_inside_a_cluster() {
     field.delete_before();
     assert_eq!(field.text(), "e\u{301}");
     assert_eq!(field.cursor(), 2);
+}
+
+#[test]
+fn a_draw_does_not_change_the_equality() {
+    let drawn = TextField::from("a long text".to_owned());
+    let copy = drawn.clone();
+    drawn.visible(3);
+    assert_eq!(drawn, copy);
+    assert_ne!(drawn, field_at("a long text", 0));
 }

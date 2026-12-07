@@ -40,12 +40,7 @@ impl CappedLog {
     /// The app loses no line for a log that cannot rotate. Only a failed folder or a failed open
     /// is an error.
     pub fn open(path: PathBuf, cap: u64) -> io::Result<Self> {
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent)?;
-        }
+        make_parent(&path)?;
         let log = Self {
             file: Mutex::new(open_append(&path)?),
             path,
@@ -70,12 +65,24 @@ impl CappedLog {
     }
 
     /// Starts over before a write for a file at its cap. The size is the size of the file,
-    /// so the writes of the other processes count too.
+    /// so the writes of the other processes count too. A path that holds no file or another file
+    /// (the user removed the log or its folder) gets a new file, so no line goes into a removed
+    /// file and the cap still holds.
     fn keep_under_cap(&self, file: &mut File) -> io::Result<()> {
-        if file.metadata()?.len() < self.cap {
+        let open = file.metadata()?;
+        if !self.holds(&open) {
+            return self.reopen(file);
+        }
+        if open.len() < self.cap {
             return Ok(());
         }
         self.start_over(file)
+    }
+
+    /// Whether the path is still the file of `open`.
+    fn holds(&self, open: &fs::Metadata) -> bool {
+        fs::metadata(&self.path)
+            .is_ok_and(|current| (current.dev(), current.ino()) == (open.dev(), open.ino()))
     }
 
     /// Moves the log to `<name>.1` and opens a new log. Under the `flock`, only the first writer
@@ -86,22 +93,35 @@ impl CappedLog {
         let unlocked = file.unlock();
         moved?;
         unlocked?;
+        self.reopen(file)
+    }
+
+    /// Opens the path again, and makes its folder when it is gone.
+    fn reopen(&self, file: &mut File) -> io::Result<()> {
+        make_parent(&self.path)?;
         *file = open_append(&self.path)?;
         Ok(())
     }
 
     /// Renames the path to `<name>.1` while the path is still the file that `file` writes to.
     fn move_aside(&self, file: &File) -> io::Result<()> {
-        let open = file.metadata()?;
-        let Ok(current) = fs::metadata(&self.path) else {
-            return Ok(());
-        };
-        if (current.dev(), current.ino()) != (open.dev(), open.ino()) {
+        if !self.holds(&file.metadata()?) {
             return Ok(());
         }
         let mut old = self.path.clone().into_os_string();
         old.push(".1");
         fs::rename(&self.path, old)
+    }
+}
+
+/// Makes the folder of `path` with its parents.
+fn make_parent(path: &Path) -> io::Result<()> {
+    match path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        Some(parent) => fs::create_dir_all(parent),
+        None => Ok(()),
     }
 }
 

@@ -71,7 +71,11 @@ pub fn draw_header(
     let text = match (picture, size) {
         (Some(picture), Some((columns, rows))) => {
             let cells = Rect::new(header.x + 1, header.y, columns, rows);
-            picture.place(shade, cells);
+            if !picture.place(shade, cells) {
+                // No form for `shade` yet: the stand-in fills the box of the picture.
+                let stand_in = Rect::new(header.x + 1, header.y, columns, header.height);
+                place_stand_in_centered(picture, shade, stand_in);
+            }
             beside(header, columns + 2)
         }
         (Some(picture), None) => {

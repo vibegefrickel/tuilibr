@@ -117,17 +117,26 @@ pub(super) fn relative_days(words: &[&str]) -> Option<(i64, usize)> {
         .map(|(_, days)| (*days, 1))
 }
 
-/// Gives the weekday and the number of words of a weekday with an optional lead.
-pub(super) fn weekday_phrase(words: &[&str]) -> Option<(Weekday, usize)> {
+/// Gives the weekday and the number of words of a weekday with an optional lead. A name can end
+/// in a dot. A name of two letters counts only at the start of the line, after a lead or with a
+/// dot, because `so` and `do` are also words of a sentence: `Bern so gegen 11`.
+pub(super) fn weekday_phrase(words: &[&str], at_start: bool) -> Option<(Weekday, usize)> {
     let lead = usize::from(
         words
             .first()
             .is_some_and(|word| is_word_of(word, &WEEKDAY_LEADS)),
     );
     let word = words.get(lead)?;
+    let undotted = word.strip_suffix('.');
+    let short_counts = at_start || lead == 1 || undotted.is_some();
+    let name = undotted.unwrap_or(word);
     WEEKDAYS
         .iter()
-        .find(|(_, names)| is_word_of(word, names))
+        .find(|(_, names)| {
+            names
+                .iter()
+                .any(|known| same_word(name, known) && (known.len() > 2 || short_counts))
+        })
         .map(|(weekday, _)| (*weekday, lead + 1))
 }
 

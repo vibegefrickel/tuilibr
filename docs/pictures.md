@@ -61,7 +61,7 @@ tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
 ```
 
 Before the set, the name is `tuilibr`. The tests of the module run with that name, so the
-real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v24`.
+real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v25`.
 
 ## The features
 
@@ -154,7 +154,9 @@ These rules make the output fast and keep every picture on screen:
    send the pictures on screen again. The byte cap applies.
 7. **Self check.** The layer can place and transfer with `q=1`. Then the terminal answers an
    error for a picture that it does not hold (`ENOENT`) and for a refused transfer. The layer
-   reads an `ENOENT` and sends that picture again. The store notes a refusal for the app
+   reads an `ENOENT` and sends that picture again. After that transfer, an `ENOENT` counts only
+   after a new placement without pixels. An earlier `ENOENT` answers a placement before the
+   transfer, for example over the slow link of a multiplexer. The store notes a refusal for the app
    (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
    answers come as key events of crossterm, and `kitty::answers` finds them there.
 8. **No pixel offsets.** No `X=` or `Y=`, because herdr stretches such a picture. A box copy has
@@ -287,8 +289,8 @@ The rules of the player:
    job and moves its ids to the stale list. The call costs one hash lookup per loop and job, so
    it runs every frame.
 3. **The results.** A loop needs at least 2 frames. A loop with fewer frames fails, and its box
-   keeps the still. A result of a job that no longer runs goes away. `clear` starts a new
-   generation, and a result of an older generation goes away. A failure lasts one visit: a key can
+   keeps the still. A result of a job that no longer runs goes away. `clear` cancels each job,
+   so a result of a job before the clear goes away too. A failure lasts one visit: a key can
    name another file later (a grid index), and a missing program can come. So a corrupt or hostile
    video runs ffmpeg again at each visit of its box. The job cap and the cancel of a hidden box
    limit the cost. `clear` also forgets the boxes of the last frame, so a `start_jobs` before the
@@ -449,7 +451,7 @@ key is lost, and the start takes no longer than in plain Ghostty.
   size comes from the first 256 KB with the marker walk, a JXL size from the codestream header,
   a HEIC size from libheif with the crop of `clap`. `shape::shown_size` reads only the HEIF boxes
   for the grid sample, without the crop.
-- The thumbnail cache key hashes the version (`<app>-thumbnail-v24`), the path, the size, the
+- The thumbnail cache key hashes the version (`<app>-thumbnail-v25`), the path, the size, the
   mtime, the target size and the color target. A fixed FNV-1a hash over explicit bytes makes the
   key, so a new Rust release keeps the cache. If the thumbnail output changes, raise `v24` in
   `jobs/disk_cache/mod.rs`. The prune removes the oldest files first, loops and stills alike.

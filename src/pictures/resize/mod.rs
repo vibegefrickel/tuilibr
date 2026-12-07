@@ -91,8 +91,9 @@ pub fn scaled_down_size(size: (u32, u32), max: (u32, u32)) -> Option<(u32, u32)>
     if scale >= 1.0 {
         return None;
     }
-    let dst_w = ((f64::from(orig_w) * scale) as u32).max(1);
-    let dst_h = ((f64::from(orig_h) * scale) as u32).max(1);
+    // Round: `161.0 * (100.0 / 161.0)` is `99.999…` in f64, and a cut gives 99 for a box of 100.
+    let dst_w = ((f64::from(orig_w) * scale).round() as u32).clamp(1, max_w);
+    let dst_h = ((f64::from(orig_h) * scale).round() as u32).clamp(1, max_h);
     Some((dst_w, dst_h))
 }
 
@@ -178,7 +179,7 @@ pub(super) fn resize_region(
 
 #[cfg(test)]
 mod tests {
-    use super::{fit_deep_within, fit_rgba_within, load_and_resize_px};
+    use super::{fit_deep_within, fit_rgba_within, load_and_resize_px, scaled_down_size};
     use crate::pictures::decode::EmbeddedThumbnail;
     use crate::pictures::test_support::test_dir;
     use image::{DynamicImage, RgbaImage};
@@ -186,6 +187,12 @@ mod tests {
     /// `img` fitted without the color conversion of `Decoded::fit_within`.
     fn fit_decoded_within(img: &DynamicImage, max_w: u32, max_h: u32) -> RgbaImage {
         fit_rgba_within(img.to_rgba8(), max_w, max_h)
+    }
+
+    #[test]
+    fn the_side_that_fills_the_box_gets_the_full_box() {
+        assert_eq!(scaled_down_size((161, 50), (100, 100)), Some((100, 31)));
+        assert_eq!(scaled_down_size((50, 161), (100, 100)), Some((31, 100)));
     }
 
     #[test]

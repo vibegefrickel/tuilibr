@@ -84,6 +84,14 @@ fn the_root_variable_puts_the_folders_below_one_root() {
         Path::new("/home/me/.config/glisr"),
         "an empty root"
     );
+    let relative = AppDirs::from_vars(
+        "glisr",
+        Some("GLISR_HOME"),
+        lookup(&[("HOME", "/home/me"), ("GLISR_HOME", "profile")]),
+    )
+    .unwrap_err();
+    assert_eq!(relative.kind(), std::io::ErrorKind::InvalidInput);
+    assert_eq!(relative.to_string(), "GLISR_HOME is not an absolute path");
 }
 
 #[test]

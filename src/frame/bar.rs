@@ -1,5 +1,6 @@
 //! The status bar, as the status line of vim.
 
+use crate::cells::to_u16;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -7,9 +8,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
-use unicode_width::UnicodeWidthStr as _;
-
-use crate::cells::to_u16;
 
 use super::{
     split::NARROW_BELOW,
@@ -108,7 +106,7 @@ pub fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect, current: usize
     let block = mode_block(&view.mode, area.width);
     let cells = |spans: &[Span<'_>]| to_u16(spans_width(spans));
     let block_cells = cells(std::slice::from_ref(&block));
-    let time = padded(&view.time).width();
+    let time = display_width(&padded(&view.time));
     let mut groups = view.right;
     // An app without a clock has no time group, so the last right group ends at the icons.
     if !view.time.is_empty() {
@@ -134,22 +132,22 @@ pub fn draw_bar(frame: &mut Frame<'_>, view: BarView, area: Rect, current: usize
     let middle_full: usize = view
         .middle
         .iter()
-        .map(|text| padded(&text.parts.join(SEPARATOR)).width())
+        .map(|text| display_width(&padded(&text.parts.join(SEPARATOR))))
         .sum();
     let right = fit_right(
         groups,
         width.saturating_sub(middle_full).max(time).min(width),
     );
-    let mut room = width.saturating_sub(right.width());
+    let mut room = width.saturating_sub(display_width(&right));
     let mut middle = Vec::with_capacity(view.middle.len());
     for text in view.middle {
         let fitted = fit_parts(&text.parts, room, text.keep_end);
-        room = room.saturating_sub(fitted.width());
+        room = room.saturating_sub(display_width(&fitted));
         middle.push(Span::styled(fitted, text.style));
     }
     // The middle sits in the center of what the sides leave.
     let free = width
-        .saturating_sub(right.width())
+        .saturating_sub(display_width(&right))
         .saturating_sub(spans_width(&middle));
     spans.push(Span::raw(" ".repeat(free / 2)));
     spans.extend(middle);
@@ -236,7 +234,7 @@ fn mode_block(mode: &ModeView, width: u16) -> Span<'static> {
 pub(super) fn fit_parts(parts: &[String], room: usize, keep_end: bool) -> String {
     let inner = room.saturating_sub(2);
     let mut kept = parts;
-    while kept.len() > 1 && kept.join(SEPARATOR).width() > inner {
+    while kept.len() > 1 && display_width(&kept.join(SEPARATOR)) > inner {
         kept = if keep_end {
             &kept[1..]
         } else {
@@ -253,7 +251,7 @@ pub(super) fn fit_parts(parts: &[String], room: usize, keep_end: bool) -> String
 /// The groups at the right edge as they fit `room`: the first groups drop first. The last group
 /// (the time) stays and takes a cut if it does not fit.
 pub(super) fn fit_right(mut groups: Vec<String>, room: usize) -> String {
-    while groups.len() > 1 && padded(&groups.join(SEPARATOR)).width() > room {
+    while groups.len() > 1 && display_width(&padded(&groups.join(SEPARATOR))) > room {
         groups.remove(0);
     }
     let text = groups.join(SEPARATOR);

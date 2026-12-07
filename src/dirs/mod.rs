@@ -54,7 +54,9 @@ impl AppDirs {
     /// `<root>/state` and `<root>/data`, without the name of the app. Else each folder is
     /// `$XDG_<KIND>_HOME` or its fallback below `HOME` (`.config`, `.cache`, `.local/state`,
     /// `.local/share`), with the name of the app added. An empty or relative XDG value counts as
-    /// unset. An empty `HOME` is an error, because every fallback sits below it.
+    /// unset. An empty `HOME` is an error, because every fallback sits below it. A relative
+    /// value of `root_variable` is an error, because the folders then move with the working
+    /// folder.
     pub fn from_vars(
         name: &str,
         root_variable: Option<&str>,
@@ -65,9 +67,17 @@ impl AppDirs {
             .map(PathBuf::from)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "HOME is not set or empty"))?;
         let root = root_variable
-            .and_then(&lookup)
-            .filter(|root| !root.is_empty());
-        if let Some(root) = root {
+            .and_then(|variable| Some((variable, lookup(variable)?)))
+            .filter(|(_, root)| !root.is_empty());
+        if let Some((variable, root)) = root {
+            if !Path::new(&root).is_absolute() {
+                // A relative root moves with the working folder, and the fallback is the data
+                // of the user, not the separate root that the variable asks for.
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("{variable} is not an absolute path"),
+                ));
+            }
             return Ok(Self::below(Path::new(&root), home));
         }
         let base = |variable: &str, fallback: &str| {

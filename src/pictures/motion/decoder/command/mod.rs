@@ -106,7 +106,8 @@ fn build(
         args.extend(["-map", &stream].map(OsString::from));
     }
     if info.rate != Rate::Constant {
-        let rate = format!("{:.4}", info.fps);
+        // All the digits: a slow rate such as 1/30000 must not round to 0.
+        let rate = info.fps.to_string();
         args.extend(["-fps_mode", "cfr", "-r", &rate].map(OsString::from));
     }
     args.extend(["-an", "-sn"].map(OsString::from));
@@ -150,7 +151,8 @@ pub fn first_frame_args(
 /// The frames of one grid loop run.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LoopSampling {
-    /// Every keyframe and no other frame (`-skip_frame nokey`), up to the frame cap if any.
+    /// Every keyframe and no other frame (`-skip_frame nokey`), up to the frame cap if any, and
+    /// up to 1 s past a known length.
     Keyframes(Option<usize>),
     /// At most `count` frames at a constant `fps` from the start. An animation keeps its delays,
     /// and a short clip with few keyframes gets frames between them.
@@ -180,11 +182,16 @@ pub fn loop_args(
     }
     let mut seek = 0.0;
     let mut sample_fps = None;
+    // A header can claim 10 s for a file of 2 h, so a keyframe run reads 1 s past the length.
+    let read_limit = format!("{:.3}", info.duration + 1.0);
     // A loop runs in the background and takes at most 2 cores.
     let mut input_options: Vec<&str> = vec!["-threads", "2", "-filter_threads", "1"];
     let frames = match sampling {
         LoopSampling::Keyframes(cap) => {
             input_options.extend(["-skip_frame", "nokey"]);
+            if info.duration > 0.0 {
+                input_options.extend(["-t", &read_limit]);
+            }
             cap
         }
         LoopSampling::Fps { fps, count } => {

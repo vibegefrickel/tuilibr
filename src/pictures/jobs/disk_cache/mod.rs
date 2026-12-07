@@ -11,7 +11,7 @@ use std::time::SystemTime;
 /// When the thumbnail output changes, change the number. The app name keeps the keys of two apps
 /// apart.
 fn thumbnail_cache_version() -> String {
-    format!("{}-thumbnail-v24", crate::pictures::names::app_name())
+    format!("{}-thumbnail-v25", crate::pictures::names::app_name())
 }
 
 /// QOI decodes twice as fast as PNG at the same file size.

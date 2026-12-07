@@ -90,7 +90,7 @@ fn animation_maps_stream_in_software() {
             "-fps_mode",
             "cfr",
             "-r",
-            "12.5000",
+            "12.5",
             "-an",
             "-sn",
             "-vf",
@@ -174,7 +174,7 @@ fn variable_rate_gets_constant_output() {
             "-fps_mode",
             "cfr",
             "-r",
-            "60.0000"
+            "60"
         ]
     );
     assert!(args.contains(&"videotoolbox".to_owned()), "{args:?}");
@@ -188,6 +188,23 @@ fn variable_rate_gets_constant_output() {
         Pipeline::Gpu,
     ));
     assert!(!constant.contains(&"-r".to_owned()), "{constant:?}");
+}
+
+#[test]
+fn a_slow_rate_keeps_its_digits() {
+    let mut info = info(0, None, 8);
+    info.rate = Rate::Variable;
+    info.fps = 1.0 / 30000.0;
+    let args = strings(&args(
+        Path::new("/v/slow.png"),
+        &info,
+        (64, 36),
+        None,
+        0.0,
+        Pipeline::Software,
+    ));
+    let rate = args.iter().position(|arg| arg == "-r").unwrap();
+    assert_eq!(args[rate + 1].parse::<f64>().unwrap(), 1.0 / 30000.0);
 }
 
 fn graph(args: &[OsString]) -> String {

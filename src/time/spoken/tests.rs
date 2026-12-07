@@ -167,6 +167,27 @@ fn keeps_words_that_only_look_like_a_time() {
 }
 
 #[test]
+fn a_two_letter_weekday_in_a_sentence_needs_a_lead_or_a_dot() {
+    let sunday = date(2026, 11, 29);
+    let thursday = date(2026, 12, 3);
+    let eleven = Some(at(11, 0));
+    assert_eq!(
+        parse("Bern so gegen 11"),
+        spoken("Bern so", None, eleven, Anchor::Around),
+        "`so` is a word of the sentence"
+    );
+    assert_eq!(
+        parse("Bern am So gegen 11"),
+        spoken("Bern", Some(sunday), eleven, Anchor::Around)
+    );
+    assert_eq!(
+        parse("Bern Do. 11"),
+        spoken("Bern", Some(thursday), eleven, Anchor::At)
+    );
+    assert_eq!(parse("So 11"), spoken("", Some(sunday), eleven, Anchor::At));
+}
+
+#[test]
 fn reads_each_anchor() {
     let rows = [
         ("Bern around 11", Anchor::Around),
@@ -256,6 +277,19 @@ fn writes_a_text_that_parses_back() {
         (
             spoken("Zell an", None, Some(at(9, 0)), Anchor::At),
             "Zell an at 9",
+        ),
+        (
+            spoken(
+                "so Bern",
+                Some(date(2026, 11, 30)),
+                Some(at(11, 0)),
+                Anchor::Around,
+            ),
+            "tomorrow around 11 so Bern",
+        ),
+        (
+            spoken("do laundry", Some(date(2026, 11, 30)), None, Anchor::At),
+            "tomorrow do laundry",
         ),
         (spoken("", None, None, Anchor::At), ""),
     ];

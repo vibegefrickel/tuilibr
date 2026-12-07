@@ -87,7 +87,8 @@ pub trait Decoder {
     /// then runs no ffprobe.
     fn cached_probe(&self, video: &Path) -> Option<VideoInfo>;
     /// Probe `video` into the cache on a thread, and write the cube of its run. The receiver
-    /// gets `true` after a success.
+    /// gets `true` after a success. A thread that cannot start drops the sender, so the receiver
+    /// gets a disconnect.
     fn prepare_on_thread(&self, video: &Path, cube_dirs: Vec<PathBuf>) -> mpsc::Receiver<bool>;
     /// Start `program` with `args`. Each frame is `frame_bytes` long.
     fn start(

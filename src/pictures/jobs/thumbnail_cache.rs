@@ -268,14 +268,9 @@ impl<K: Clone + Eq + Hash> ThumbnailCache<K> {
         self.evicted_ids.push(old.image_id);
     }
 
-    /// The parked thumbnail of `path` for `key`, if its file did not change since the park.
-    pub fn take_parked(&mut self, path: &Path, key: ParkKey) -> Option<GridPicture> {
-        self.take_parked_stamped(path, key)
-            .map(|(picture, _)| picture)
-    }
-
-    /// [`Self::take_parked`] with the stamp of the decode, so the app stores the picture again
-    /// with [`Self::insert_stamped`] and a later park keeps that stamp.
+    /// The parked thumbnail of `path` for `key`, if its file did not change since the park, with
+    /// the stamp of the decode. The app stores the picture again with [`Self::insert_stamped`],
+    /// so a later park keeps that stamp.
     pub fn take_parked_stamped(
         &mut self,
         path: &Path,
@@ -559,13 +554,16 @@ mod tests {
         assert_eq!(cache.bytes(), 32, "a clear keeps the parked pictures");
 
         // Another key gives nothing: a picture for another size is of no use. The park stays.
-        assert!(cache.take_parked(&paths[0], other_key).is_none());
+        assert!(cache.take_parked_stamped(&paths[0], other_key).is_none());
         assert_eq!(cache.parked_count(), 2);
 
         // The same key gives the picture back once, with its cells.
-        let parked = cache.take_parked(&paths[0], key).unwrap();
+        let (parked, _) = cache.take_parked_stamped(&paths[0], key).unwrap();
         assert_eq!(parked.cells, (20, 4));
-        assert!(cache.take_parked(&paths[0], key).is_none(), "taken once");
+        assert!(
+            cache.take_parked_stamped(&paths[0], key).is_none(),
+            "taken once"
+        );
         assert_eq!(cache.bytes(), 16);
 
         // A second park adds to the set. Over the limit, the oldest parked pictures go before
@@ -652,9 +650,12 @@ mod tests {
 
         std::fs::write(&paths[1], b"another jpeg").unwrap();
         std::fs::remove_file(&paths[2]).unwrap();
-        assert!(cache.take_parked(&paths[0], key).is_some());
-        assert!(cache.take_parked(&paths[1], key).is_none(), "changed");
-        assert!(cache.take_parked(&paths[2], key).is_none(), "gone");
+        assert!(cache.take_parked_stamped(&paths[0], key).is_some());
+        assert!(
+            cache.take_parked_stamped(&paths[1], key).is_none(),
+            "changed"
+        );
+        assert!(cache.take_parked_stamped(&paths[2], key).is_none(), "gone");
         assert_eq!(cache.parked_count(), 0, "the stale pictures went too");
         assert_eq!(cache.bytes(), 0);
 
@@ -686,7 +687,7 @@ mod tests {
         // The copy ends after the decode and before the park.
         std::fs::write(&path, b"the whole jpeg").unwrap();
         cache.park(std::slice::from_ref(&path), key);
-        assert!(cache.take_parked(&path, key).is_none());
+        assert!(cache.take_parked_stamped(&path, key).is_none());
     }
 
     #[test]
@@ -709,6 +710,6 @@ mod tests {
         assert_eq!(returned, stamp);
         cache.insert_stamped(0, picture, returned);
         cache.park(std::slice::from_ref(&path), key);
-        assert!(cache.take_parked(&path, key).is_some());
+        assert!(cache.take_parked_stamped(&path, key).is_some());
     }
 }

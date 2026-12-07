@@ -6,6 +6,7 @@
 //! the text of a row has one character per cell.
 
 use ratatui::{Frame, Terminal, backend::TestBackend, buffer::Buffer};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Draws once on a test terminal of `width` x `height` cells and gives the buffer, so that a
 /// test needs no terminal of its own.
@@ -46,7 +47,8 @@ pub fn joined(buffer: &Buffer) -> String {
 /// The column counts cells, so that a wide glyph before the match does not move it. A needle
 /// with a wide glyph must hold the space of the second cell: `日 本` matches, `日本` does not.
 pub fn find(buffer: &Buffer, needle: &str) -> Option<(u16, u16)> {
-    let length = needle.chars().count();
+    // A cell holds one grapheme: `❤️` is two chars in one cell.
+    let length = needle.graphemes(true).count();
     if length == 0 {
         return None;
     }

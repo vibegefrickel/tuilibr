@@ -59,7 +59,7 @@ impl Spoken {
         while let Some(tail) = words.get(at..)
             && let Some(word) = tail.first()
         {
-            if let Some((date, taken)) = date_phrase(tail, today)? {
+            if let Some((date, taken)) = date_phrase(tail, today, at == 0)? {
                 if spoken.date.replace(date).is_some() {
                     return Err(format!("“{}” is a second date", phrase(tail, taken)));
                 }
@@ -84,9 +84,11 @@ impl Spoken {
 
     /// Writes the line that `parse` reads back to this value, as `Bern tomorrow around 11`, so
     /// that an app shows the field after a change of the date. The words are English. A rest
-    /// that starts with a clock word goes after the time.
-    // shortcut: a rest that ends in `arrive` or `day after` loses those words in a round trip.
-    // Change the order of the parts if a real place name ends so.
+    /// that starts with a clock word goes after the time. A rest that starts with a date, as
+    /// `so Bern`, goes after the date and the time.
+    // shortcut: a rest that ends in `arrive` or `day after` loses those words in a round trip,
+    // and a rest that starts with an hour (`10 Downing Street`) next to a date without a time
+    // reads back as a time. Change the written form if a real place name does so.
     #[must_use]
     pub fn text(&self, today: Date) -> String {
         let date = self.date.map(|date| date_text(date, today));
@@ -105,7 +107,11 @@ impl Spoken {
         // A rest such as `10 Downing Street` reads as a time at the start of the line, so it
         // goes after the time.
         let rest_words: Vec<&str> = self.rest.split_whitespace().collect();
-        let parts = if time.is_some() && !matches!(time_phrase(&rest_words, true), Ok(None)) {
+        let reads_as_time = time.is_some() && !matches!(time_phrase(&rest_words, true), Ok(None));
+        // A weekday of two letters (`so`, `do`) is a date at the start of the line only.
+        let reads_as_date = (date.is_some() || time.is_some())
+            && matches!(date_phrase(&rest_words, today, true), Ok(Some(_)));
+        let parts = if reads_as_time || reads_as_date {
             [date, time, rest]
         } else {
             [rest, date, time]
@@ -125,7 +131,12 @@ fn phrase(words: &[&str], taken: usize) -> String {
 }
 
 /// Reads the date phrase at the start of `words` and gives the date and the number of words.
-fn date_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, String> {
+/// `at_start` is true when `words` start the line.
+fn date_phrase(
+    words: &[&str],
+    today: Date,
+    at_start: bool,
+) -> Result<Option<(Date, usize)>, String> {
     let Some(first) = words.first() else {
         return Ok(None);
     };
@@ -135,7 +146,7 @@ fn date_phrase(words: &[&str], today: Date) -> Result<Option<(Date, usize)>, Str
             .map_err(|error| format!("“{}” is out of range: {error}", phrase(words, taken)))?;
         return Ok(Some((date, taken)));
     }
-    if let Some((weekday, taken)) = weekday_phrase(words) {
+    if let Some((weekday, taken)) = weekday_phrase(words, at_start) {
         // `next` on the same weekday means the day one week later. A plain weekday means today.
         let date = if today.weekday() == weekday && !same_word(first, "next") {
             Ok(today)

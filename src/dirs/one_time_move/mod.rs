@@ -38,9 +38,11 @@ pub enum Moved {
 /// its files.
 ///
 /// Nothing at `old` gives `NoOld`. An entry at `new` gives `NewExists`, also a link that points
-/// nowhere, and `old` stays. Else the parent of `new` comes first, then one rename. Across two
-/// volumes, a copy goes to `.<name>.part` beside `new` and keeps the modes, the file times and the
-/// links. A socket or a FIFO in a folder stays behind. Each copied file goes to the disk before
+/// nowhere, and `old` stays. Else the parent of `new` comes first. A link `old` with a relative
+/// target in another folder becomes a new link with the target from the folder of `old`, so it
+/// points to the same entry. A link inside a moved folder keeps its target. Else one rename.
+/// Across two volumes, a copy goes to `.<name>.part` beside `new` and keeps the modes, the file
+/// times and the links. A socket or a FIFO in a folder stays behind. Each copied file goes to the disk before
 /// the compare. After the compare, the part copy becomes `new`, and only then does `old` go. A
 /// failed copy removes the part copy, also a folder without write access in it, and leaves `old`
 /// as it was. A part copy of an earlier run that stopped goes first.
@@ -67,6 +69,14 @@ pub fn move_once_with(
         fs::create_dir_all(parent)
             .map_err(|error| context(&error, &format!("cannot create {}", parent.display())))?;
     }
+    if let Some(target) = moved_link_target(old, new)? {
+        std::os::unix::fs::symlink(&target, new)
+            .map_err(|error| context(&error, &format!("cannot create {}", new.display())))?;
+        return Ok(match remove_entry(old) {
+            Ok(()) => Moved::Renamed,
+            Err(error) => Moved::CopiedOldStays(error),
+        });
+    }
     match rename(old, new) {
         Ok(()) => return Ok(Moved::Renamed),
         Err(error) if error.kind() == io::ErrorKind::CrossesDevices => {}
@@ -82,6 +92,19 @@ pub fn move_once_with(
         Ok(()) => Moved::Copied,
         Err(error) => Moved::CopiedOldStays(error),
     })
+}
+
+/// The target for a link at `new` when `old` is a link with a relative target in another folder.
+/// The target then starts at the folder of `old`, so the moved link points to the same entry.
+fn moved_link_target(old: &Path, new: &Path) -> io::Result<Option<PathBuf>> {
+    if !fs::symlink_metadata(old)?.file_type().is_symlink() || old.parent() == new.parent() {
+        return Ok(None);
+    }
+    let target = fs::read_link(old)?;
+    if target.is_absolute() {
+        return Ok(None);
+    }
+    Ok(old.parent().map(|folder| folder.join(target)))
 }
 
 /// Whether an entry is at `path`, without a follow of a link. An error other than `NotFound` is

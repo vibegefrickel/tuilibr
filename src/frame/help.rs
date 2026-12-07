@@ -9,9 +9,8 @@ use ratatui::{
     widgets::{Block, BorderType, Borders, Clear, Padding, Paragraph},
 };
 
-use unicode_width::UnicodeWidthStr as _;
-
 use super::style::{dim, ground, heading};
+use super::text::display_width;
 use crate::cells::to_u16;
 
 /// A heading and its keys with what they do. The lifetime lets an app build rows at run time, on
@@ -82,13 +81,13 @@ pub fn first_misfit<'a>(
 ) -> Option<&'a str> {
     let (key_width, text_width) = (usize::from(key_width), usize::from(text_width));
     sections.iter().find_map(|(title, keys)| {
-        if title.width() > key_width + text_width {
+        if display_width(title) > key_width + text_width {
             return Some(*title);
         }
         keys.iter().find_map(|(key, text)| {
-            if key.width() >= key_width {
+            if display_width(key) >= key_width {
                 Some(*key)
-            } else if text.width() > text_width {
+            } else if display_width(text) > text_width {
                 Some(*text)
             } else {
                 None
@@ -247,7 +246,7 @@ pub fn section_lines<'a>(sections: &[Section<'a>], key_width: u16) -> Vec<Line<'
                 Span::styled(
                     format!(
                         "{name}{}",
-                        " ".repeat(usize::from(key_width).saturating_sub(name.width()))
+                        " ".repeat(usize::from(key_width).saturating_sub(display_width(name)))
                     ),
                     key,
                 ),

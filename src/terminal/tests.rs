@@ -8,8 +8,8 @@ use crossterm::event::KeyboardEnhancementFlags;
 use ratatui::{Terminal, backend::TestBackend};
 
 use super::{
-    LendError, Modes, Session, disable_mouse, enable_mouse, enter_to, install_panic_hook,
-    install_panic_hook_with, release_terminal_to, repaint_on_next_draw,
+    LendError, Modes, Session, disable_mouse, enable_mouse, enter_to, install_panic_hook_with,
+    release_terminal_to, repaint_on_next_draw,
 };
 
 /// Each part of `parts` appears in `text`, after the part before it.
@@ -762,7 +762,7 @@ fn the_panic_hook_releases_a_held_terminal_once() {
     let _lock = session_lock();
     // The hook acts on the thread that installs it, so the whole run happens in one thread.
     let ui = std::thread::spawn(|| {
-        install_panic_hook(Modes::default());
+        install_panic_hook_with(Modes::default(), |_| {});
         super::HELD.store(true, std::sync::atomic::Ordering::SeqCst);
         let panicked = std::panic::catch_unwind(|| panic!("a panic of the UI thread"));
         assert!(panicked.is_err());

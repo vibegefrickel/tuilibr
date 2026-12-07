@@ -316,11 +316,19 @@ fn read_answer(
         let remaining = deadline.checked_duration_since(Instant::now())?;
         let timeout = rustix::event::Timespec::try_from(remaining).ok()?;
         let mut fds = [PollFd::new(source, PollFlags::IN)];
-        if rustix::event::poll(&mut fds, Some(&timeout)).ok()? == 0 {
-            return None;
+        // A signal such as the SIGWINCH of a resize stops the wait: wait again to the deadline.
+        match rustix::event::poll(&mut fds, Some(&timeout)) {
+            Ok(0) => return None,
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(_) => return None,
         }
         let mut buf = [0_u8; 256];
-        let count = source.read(&mut buf).ok()?;
+        let count = match source.read(&mut buf) {
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
         if count == 0 {
             return None;
         }

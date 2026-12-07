@@ -109,7 +109,7 @@ screen and the modes of the app. `Modes` names the mouse without the plain move,
 reports, the bracketed paste and the keyboard enhancement flags. `suspend` and `resume` lend the
 terminal to a child process. `restore` or the drop of the session gives the terminal back. The
 session owns no `Terminal` of ratatui: the app builds its own, also on its own backend.
-`install_panic_hook` gives the terminal back before a panic message prints, on the installing
+`install_panic_hook_with` gives the terminal back before a panic message prints, on the installing
 thread only. If the feature `pictures` is on, `terminal::start::query` asks for the cell size, the
 16 palette colours, the background and the foreground colour, the Kitty protocol and the transfer
 medium in one write. It gives the background colour (OSC 11) to `frame::set_ground`. Then

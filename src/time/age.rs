@@ -32,11 +32,12 @@ pub fn age_in(then: Timestamp, now: Timestamp, zone: &TimeZone, style: AgeStyle)
         return "just now".to_owned();
     }
     if days == 1 && style == AgeStyle::Yesterday {
-        // An age of 24 to 48 hours spans one or two calendar days.
-        if is_day_before(then, now, zone) {
-            return "yesterday".to_owned();
+        // An age of 24 to 48 hours spans one or two calendar days, or none on a day of 25 hours.
+        match calendar_days(then, now, zone) {
+            0 => return format!("{hours} hours ago"),
+            1 => return "yesterday".to_owned(),
+            _ => days = 2,
         }
-        days = 2;
     }
     let (count, unit) = if hours < 24 {
         (hours, "hour")
@@ -53,9 +54,9 @@ pub fn age_in(then: Timestamp, now: Timestamp, zone: &TimeZone, style: AgeStyle)
     format!("{count} {unit}{plural} ago")
 }
 
-/// Whether the date of `then` in `zone` is the day before the date of `now`.
-fn is_day_before(then: Timestamp, now: Timestamp, zone: &TimeZone) -> bool {
+/// The calendar days from the date of `then` to the date of `now` in `zone`.
+fn calendar_days(then: Timestamp, now: Timestamp, zone: &TimeZone) -> i32 {
     let then = zone.to_datetime(then).date();
     let now = zone.to_datetime(now).date();
-    then.tomorrow().is_ok_and(|next| next == now)
+    then.until(now).map_or(2, |span| span.get_days())
 }

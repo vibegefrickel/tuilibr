@@ -53,6 +53,9 @@ pub fn header_dimensions(path: &Path) -> Option<(u32, u32)> {
     let reader = ImageReader::open(path).ok()?.with_guessed_format().ok()?;
     let mut decoder = reader.into_decoder().ok()?;
     let (width, height) = decoder.dimensions();
+    if width == 0 || height == 0 {
+        return None;
+    }
     // A broken EXIF block keeps the stored size.
     let turned = decoder.orientation().is_ok_and(turns_quarter);
     Some(if turned {
@@ -242,7 +245,7 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 mod tests {
     use super::{
         JPEG_HEAD_BYTES, add_file_color, decode_bytes, decode_oriented, decode_raster,
-        jpeg_head_size,
+        header_dimensions, jpeg_head_size,
     };
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
@@ -311,6 +314,7 @@ mod tests {
         std::fs::write(&path, EMPTY_GIF).unwrap();
         let error = decode_raster(&path, None).unwrap_err();
         assert!(error.to_string().contains("no pixels"), "{error}");
+        assert_eq!(header_dimensions(&path), None);
     }
 
     #[test]

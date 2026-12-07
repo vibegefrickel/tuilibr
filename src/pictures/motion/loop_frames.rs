@@ -227,6 +227,8 @@ impl Run<'_> {
                 {
                     return Err(error);
                 }
+                // A cut file ends before its length: each later point gives no frame either.
+                Err(_) if !frames.is_empty() => break,
                 Err(_) => {}
             }
         }
@@ -525,7 +527,7 @@ mod tests {
         assert_eq!(decoder.starts().len(), 1, "one ffmpeg run");
         let args = decoder.last_args();
         assert!(
-            args.contains("-threads 2 -filter_threads 1 -skip_frame nokey -i ./clip.mp4"),
+            args.contains("-threads 2 -filter_threads 1 -skip_frame nokey -t 31.000 -i ./clip.mp4"),
             "{args}"
         );
         assert!(args.contains("-fps_mode passthrough"), "{args}");
@@ -691,6 +693,52 @@ mod tests {
         assert_eq!(frames.frames.len(), VIDEO_LOOP_FRAMES);
     }
 
+    /// A cut file whose header gives the full length: the points after its end give no frame.
+    #[test]
+    fn a_cut_clip_stops_at_the_first_point_without_a_frame() {
+        let info = clip(120.0);
+        let decoder = fake_decoder(info.clone());
+        for frame in frames_for(&info, VIDEO_LOOP_FRAMES).into_iter().take(2) {
+            decoder.queue_run(vec![frame]);
+        }
+        for _ in 0..2 * VIDEO_LOOP_FRAMES {
+            decoder.queue_run(Vec::new());
+        }
+        let frames = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(
+            decoder.starts().len(),
+            4,
+            "two frames, one GPU and one software miss"
+        );
+        assert_eq!(frames.frames.len(), 2);
+    }
+
+    #[test]
+    fn known_length_limits_the_keyframe_read() {
+        let info = clip(10.0);
+        let decoder = fake_decoder(info.clone());
+        decoder.queue_run(frames_for(&info, VIDEO_LOOP_FRAMES));
+        decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.webm"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        let args = decoder.last_args();
+        assert!(args.contains("-skip_frame nokey -t 11.000"), "{args}");
+    }
+
     #[test]
     fn unknown_length_caps_keyframes() {
         let info = clip(0.0);
@@ -755,7 +803,7 @@ mod tests {
 
         let args = decoder.last_args();
         assert!(!args.contains("-hwaccel"), "{args}");
-        assert!(args.contains("-fps_mode cfr -r 12.0000"), "{args}");
+        assert!(args.contains("-fps_mode cfr -r 12"), "{args}");
         assert!(args.contains("fps=fps=12.000000,scale=w=64:h=48"), "{args}");
         assert!(
             args.contains(&format!("-frames:v {MAX_ANIMATION_FRAMES}")),

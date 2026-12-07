@@ -236,13 +236,20 @@ fn a_flush_releases_the_held_losses_of_the_screen() {
         id: 1,
         error: "ENOENT: image not found".to_owned(),
     };
+    // An `ENOENT` answers a move, so each loss follows a placement without pixels.
+    let moved = |store: &mut PictureStore<_>| {
+        store.place("a", Rect::new(0, 2, 2, 1));
+        assert!(flushed(store).contains("a=p"));
+    };
     for _ in 0..3 {
         store.place("a", Rect::new(0, 0, 2, 1));
         assert!(flushed(&mut store).contains("a=T"));
+        moved(&mut store);
         assert_eq!(store.answer(&missing), AnswerNote::Lost);
     }
     store.place("a", Rect::new(0, 0, 2, 1));
     assert!(flushed(&mut store).contains("a=T"));
+    moved(&mut store);
     assert_eq!(store.answer(&missing), AnswerNote::Ignored, "held");
     store.place("a", Rect::new(0, 0, 2, 1));
     assert!(!flushed(&mut store).contains("a=T"), "the loss is held");

@@ -321,6 +321,10 @@ pub struct Screen {
     /// The pictures whose `ENOENT` the loss limit ignored, with the end of their window. After
     /// that end, [`Screen::release_held_losses`] marks them lost, and the next flush sends them.
     held: BTreeMap<u32, Instant>,
+    /// The pictures that went out again after a loss or a clear and got no placement without
+    /// pixels since. An `ENOENT` for one of them answers a placement before the transfer. An id
+    /// stays also while its picture is off screen. `forget` removes it.
+    sent_again: BTreeSet<u32>,
 }
 
 impl Default for Screen {
@@ -345,6 +349,7 @@ impl Screen {
             lost_any: false,
             losses: BTreeMap::new(),
             held: BTreeMap::new(),
+            sent_again: BTreeSet::new(),
         }
     }
 
@@ -359,15 +364,20 @@ impl Screen {
 
     /// Reads an answer of the terminal. An `ENOENT` for a stored picture marks it lost, and the
     /// next flush that places it sends its pixels again. An answer for a picture that the screen
-    /// no longer stores changes nothing. Returns `true` when the screen lost a picture.
+    /// no longer stores changes nothing. After a new transfer of a lost picture, its `ENOENT`
+    /// counts again only after a placement without pixels: an earlier `ENOENT` answers an older
+    /// placement. Returns `true` when the screen lost a picture.
     pub fn answer(&mut self, answer: &Answer) -> bool {
         self.answer_at(answer, Instant::now())
     }
 
     /// `Screen::answer` with the clock of the loss limit. After `MAX_LOSSES` losses of a picture
     /// within `LOSS_WINDOW`, its next `ENOENT` changes nothing, so a test needs no sleep.
-    pub fn answer_at(&mut self, answer: &Answer, now: Instant) -> bool {
-        if !answer.is_missing() || !self.store.contains(answer.id) {
+    fn answer_at(&mut self, answer: &Answer, now: Instant) -> bool {
+        if !answer.is_missing()
+            || !self.store.contains(answer.id)
+            || self.sent_again.contains(&answer.id)
+        {
             return false;
         }
         self.losses.retain(|_, times| {
@@ -431,6 +441,7 @@ impl Screen {
         // pixels have no use. The delete goes before each transfer of this frame.
         for id in std::mem::take(&mut self.maybe_stored) {
             protocol::delete_image_to(update, id)?;
+            self.sent_again.insert(id);
         }
         for &id in deleted {
             if self.forget(id) {
@@ -651,6 +662,10 @@ impl Screen {
                 below_backgrounds,
                 self.self_check,
             )?;
+            // The `a=p` of a crop after its own transfer is not a placement without pixels.
+            if send.is_none() {
+                self.sent_again.remove(&id);
+            }
         }
         self.store.touch(id);
         self.placed.insert((id, placement), shown);
@@ -716,6 +731,7 @@ impl Screen {
         self.store.clear();
         self.maybe_stored.clear();
         self.resend.clear();
+        self.sent_again.clear();
         self.placed.clear();
         self.waiting.clear();
     }
@@ -726,6 +742,7 @@ impl Screen {
         self.placed.retain(|&(placed, _), _| placed != id);
         self.resend.remove(&id);
         self.held.remove(&id);
+        self.sent_again.remove(&id);
         let stored = self.store.contains(id);
         self.store.remove(id);
         stored

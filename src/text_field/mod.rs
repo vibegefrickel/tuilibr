@@ -14,7 +14,7 @@
 //! A field that is wider than its input scrolls. The field keeps the first visible character,
 //! so that the cursor moves inside the window and the text stays in place. The draw of an app
 //! reads the field through a shared reference, so the first visible character is a `Cell` and
-//! `visible` stores it. `scroll_into_view` does the same step before the draw.
+//! `visible` stores it.
 //!
 //! The key map of readline is `keys::edit_for_key`, and `apply` runs an `Edit`. Enter, Esc and
 //! Tab stay with the app: it decides whether Enter sends or breaks the line. Ctrl-G is
@@ -52,14 +52,23 @@ fn editor_app_name() -> &'static str {
     }
 }
 
-/// The text of an input and the cursor in it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// The text of an input and the cursor in it. Two fields are equal with the same text and
+/// cursor: the scroll window of the last draw does not count.
+#[derive(Debug, Clone, Default)]
 pub struct TextField {
     text: String,
     cursor: usize,
-    /// The first visible character after the last `visible` or `scroll_into_view`.
+    /// The first visible character after the last `visible`.
     scroll: Cell<usize>,
 }
+
+impl PartialEq for TextField {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text && self.cursor == other.cursor
+    }
+}
+
+impl Eq for TextField {}
 
 impl From<String> for TextField {
     fn from(text: String) -> Self {
@@ -301,17 +310,6 @@ impl TextField {
             .map(shown)
             .collect();
         (window, columns.between(start, self.cursor))
-    }
-
-    /// Keeps the window of `visible`, so that the text stays in place while the cursor moves.
-    /// `visible` does the same step, so a caller needs this only to learn about a change.
-    pub fn scroll_into_view(&self, width: usize) -> bool {
-        let start = self.window_start(
-            &ColumnOffsets::of(&self.text),
-            &self.cluster_starts(),
-            width,
-        );
-        self.scroll.replace(start) != start
     }
 
     /// Breaks the text into rows of at most `width` columns: at each line break, and before a

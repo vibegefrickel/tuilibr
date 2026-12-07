@@ -200,6 +200,29 @@ fn the_dimmed_header_places_the_dimmed_form_in_the_same_boxes() {
 }
 
 #[test]
+fn a_dimmed_header_without_the_dark_form_shows_the_dimmed_stand_in() {
+    let mut pictures = FakePictures {
+        size: Some((6, 4)),
+        no_dimmed_form: true,
+        ..FakePictures::default()
+    };
+    let mut areas = None;
+    drawn(40, 10, |frame| {
+        let picture: &mut dyn Pictures = &mut pictures;
+        areas = draw_header(frame, Some(picture), frame.area(), 6, true);
+    });
+    assert_eq!(
+        areas.unwrap().text,
+        Rect::new(8, 0, 32, 4),
+        "the text keeps its place"
+    );
+    assert_eq!(
+        pictures.placed,
+        vec![("stand-in", Shade::Dimmed, Rect::new(2, 1, 4, 2))]
+    );
+}
+
+#[test]
 fn the_header_centers_the_stand_in_in_its_box_while_there_is_no_picture() {
     let mut pictures = FakePictures::default();
     let mut areas = None;

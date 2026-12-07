@@ -99,6 +99,12 @@ fn the_right_edge_drops_its_first_groups_and_keeps_the_time() {
     assert_eq!(fit_right(groups, 10), " Thu 16… ");
 }
 
+/// A control character takes no cell on the screen, so it takes no room in the bar either.
+#[test]
+fn a_control_character_takes_no_room_at_the_right_edge() {
+    assert_eq!(fit_right(parts(&["x", "ab\tc"]), 8), " x  ab\tc ");
+}
+
 #[test]
 fn a_text_that_keeps_its_end_drops_the_first_parts_and_cuts_at_the_start() {
     use super::super::text::truncate_start;
@@ -126,6 +132,7 @@ fn a_byte_size_scales_its_unit() {
     assert_eq!(byte_size(512), "512 B");
     assert_eq!(byte_size(1023), "1023 B");
     assert_eq!(byte_size(2048), "2.0 KB");
+    assert_eq!(byte_size(1_048_575), "1.0 MB");
     assert_eq!(byte_size(5 * 1024 * 1024), "5.0 MB");
     assert_eq!(byte_size(3 * 1024 * 1024 * 1024), "3.0 GB");
     assert_eq!(byte_size(2048 * 1024 * 1024 * 1024 * 1024), "2048.0 TB");

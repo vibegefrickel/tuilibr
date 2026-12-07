@@ -51,7 +51,11 @@ impl Decoder for SystemDecoder {
         let (sender, receiver) = mpsc::channel();
         let program = self.ffprobe.clone();
         let video = video.to_path_buf();
-        thread::spawn(move || {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "a failed thread start drops the sender, and the caller sees the disconnect"
+        )]
+        let _ = thread::Builder::new().spawn(move || {
             let info = program.and_then(|program| {
                 crate::pictures::motion::probe::probe_cached(&program, &video).ok()
             });
@@ -91,8 +95,13 @@ impl Decoder for SystemDecoder {
         let (frame_tx, frame_rx) = mpsc::sync_channel(FRAME_QUEUE);
         let (recycle_tx, recycle_rx) = mpsc::channel();
         let pool = FramePool::new(recycle_rx, frame_bytes, FRAME_POOL);
-        thread::spawn(move || read_frames(stdout, pool, &frame_tx));
-        Ok(FrameStream::new(frame_rx, Some(child)).with_recycling(recycle_tx))
+        // The stream owns ffmpeg first: if the reader thread does not start, its drop kills and
+        // reaps ffmpeg.
+        let stream = FrameStream::new(frame_rx, Some(child)).with_recycling(recycle_tx);
+        thread::Builder::new()
+            .name("ffmpeg frames".to_owned())
+            .spawn(move || read_frames(stdout, pool, &frame_tx))?;
+        Ok(stream)
     }
 }
 

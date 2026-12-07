@@ -90,3 +90,17 @@ fn the_open_makes_the_missing_folders() {
     (&log).write_all(b"line\n").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"line\n");
 }
+
+#[test]
+fn a_removed_log_or_folder_gets_a_new_file_at_the_next_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("state").join("daemon.log");
+    let log = CappedLog::open(path.clone(), DEFAULT_CAP).unwrap();
+    (&log).write_all(b"a").unwrap();
+    fs::remove_file(&path).unwrap();
+    (&log).write_all(b"b").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"b");
+    fs::remove_dir_all(dir.path().join("state")).unwrap();
+    (&log).write_all(b"c").unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"c");
+}

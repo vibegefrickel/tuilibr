@@ -80,6 +80,23 @@ fn a_future_time_is_just_now() {
     }
 }
 
+#[test]
+fn a_time_on_the_same_day_of_25_hours_is_not_yesterday() {
+    let zone = TimeZone::get("Europe/Berlin").expect("the zone database knows Berlin");
+    // 2026-10-25 has 25 hours in Berlin: the clock goes back from 03:00 to 02:00.
+    let at = |hour, minute| {
+        date(2026, 10, 25)
+            .at(hour, minute, 0, 0)
+            .in_tz("Europe/Berlin")
+            .expect("a valid time")
+            .timestamp()
+    };
+    assert_eq!(
+        age_in(at(0, 10), at(23, 50), &zone, AgeStyle::Yesterday),
+        "24 hours ago"
+    );
+}
+
 /// The `day` of November 2026 at `hour`:`minute` in Berlin.
 fn berlin(day: i8, hour: i8, minute: i8) -> ZonedDateTime {
     date(2026, 11, day)

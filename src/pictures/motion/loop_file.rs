@@ -5,7 +5,7 @@ use crate::pictures::jobs::disk_cache::{
     CACHE_FORMAT, LOOP_EXTENSION, cache_file_path, no_cache_key, touch_if_old, write_cache_file,
 };
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// If the loop output changes, raise the number. The app name keeps the keys of two apps apart,
@@ -17,14 +17,23 @@ fn loop_cache_version() -> String {
 /// The first bytes of a loop file. The name of the first app stays, so its cache files stay valid.
 const LOOP_MAGIC: &[u8; 8] = b"PHEWRLP1";
 
-/// The loop frames of `path` for a grid picture of `target` pixels. The call removes a broken file.
-fn try_load_loop(cache_dir: &Path, path: &Path, target: (u32, u32)) -> Option<LoopFrames> {
-    let version = loop_cache_version();
-    let cache_path = cache_file_path(cache_dir, path, target, &version, LOOP_EXTENSION)?;
-    let bytes = std::fs::read(&cache_path).ok()?;
+/// The path of the loop file of `path` for a grid picture of `target` pixels.
+fn loop_file_path(cache_dir: &Path, path: &Path, target: (u32, u32)) -> Option<PathBuf> {
+    cache_file_path(
+        cache_dir,
+        path,
+        target,
+        &loop_cache_version(),
+        LOOP_EXTENSION,
+    )
+}
+
+/// The loop frames in the loop file `cache_path`. The call removes a broken file.
+fn try_load_loop(cache_path: &Path) -> Option<LoopFrames> {
+    let bytes = std::fs::read(cache_path).ok()?;
     let frames = decode_loop_file(&bytes);
     if frames.is_some() {
-        touch_if_old(&cache_path);
+        touch_if_old(cache_path);
     } else {
         #[expect(
             clippy::let_underscore_must_use,
@@ -42,16 +51,19 @@ pub fn try_save_loop(
     target: (u32, u32),
     frames: &LoopFrames,
 ) -> io::Result<()> {
-    let version = loop_cache_version();
-    let cache_path = cache_file_path(cache_dir, path, target, &version, LOOP_EXTENSION)
-        .ok_or_else(no_cache_key)?;
+    let cache_path = loop_file_path(cache_dir, path, target).ok_or_else(no_cache_key)?;
+    save_loop(&cache_path, frames)
+}
+
+/// Writes `frames` to the loop file `cache_path`.
+fn save_loop(cache_path: &Path, frames: &LoopFrames) -> io::Result<()> {
     let bytes = encode_loop_file(frames).ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             "the loop does not fit the loop file",
         )
     })?;
-    write_cache_file(&cache_path, |temp_path| std::fs::write(temp_path, &bytes))
+    write_cache_file(cache_path, |temp_path| std::fs::write(temp_path, &bytes))
 }
 
 /// The loop frames of `path` from the loop file, else from `decode`, whose frames go into a new
@@ -59,17 +71,23 @@ pub fn try_save_loop(
 ///
 /// A failed save costs only a new decode at the next visit, so the app logs it and goes on. An
 /// error of `decode` returns as it is, so an `Interrupted` stays a cancel.
+///
+/// The key comes from the file stamp before the decode. A file that changes during the decode
+/// gets a new key at the next visit, so the frames of the old content never show for the new one.
 pub fn load_or_decode(
     cache_dir: &Path,
     path: &Path,
     target: (u32, u32),
     decode: impl FnOnce() -> io::Result<LoopFrames>,
 ) -> io::Result<(LoopFrames, io::Result<()>)> {
-    if let Some(frames) = try_load_loop(cache_dir, path, target) {
+    let cache_path = loop_file_path(cache_dir, path, target);
+    if let Some(frames) = cache_path.as_deref().and_then(try_load_loop) {
         return Ok((frames, Ok(())));
     }
     let frames = decode()?;
-    let saved = try_save_loop(cache_dir, path, target, &frames);
+    let saved = cache_path
+        .ok_or_else(no_cache_key)
+        .and_then(|cache_path| save_loop(&cache_path, &frames));
     Ok((frames, saved))
 }
 
@@ -130,12 +148,39 @@ fn take_u32(rest: &mut &[u8]) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LoopFrames, decode_loop_file, try_load_loop, try_save_loop};
+    use super::{LoopFrames, decode_loop_file, loop_file_path, try_load_loop, try_save_loop};
     use crate::pictures::jobs::disk_cache::get_cache_file_path;
     use crate::pictures::test_support::test_dir;
     use image::RgbaImage;
     use std::fs;
+    use std::path::Path;
     use std::time::Duration;
+
+    fn load(cache: &Path, source: &Path, target: (u32, u32)) -> Option<LoopFrames> {
+        loop_file_path(cache, source, target)
+            .as_deref()
+            .and_then(try_load_loop)
+    }
+
+    #[test]
+    fn a_file_that_changes_during_the_decode_keeps_no_loop_for_its_new_content() {
+        let dir = test_dir();
+        let cache = dir.path().join("cache");
+        let source = dir.path().join("clip.mp4");
+        fs::write(&source, b"old").unwrap();
+        let frames = LoopFrames {
+            frames: vec![RgbaImage::new(4, 2), RgbaImage::new(4, 2)],
+            delays: vec![Duration::from_millis(333); 2],
+            shown: (8, 4),
+        };
+        let (_, saved) = super::load_or_decode(&cache, &source, (8, 4), || {
+            fs::write(&source, b"new and longer").unwrap();
+            Ok(frames.clone())
+        })
+        .unwrap();
+        saved.unwrap();
+        assert!(load(&cache, &source, (8, 4)).is_none());
+    }
 
     #[test]
     fn fewer_than_two_frames_miss() {
@@ -171,13 +216,10 @@ mod tests {
             delays: vec![Duration::from_millis(333), Duration::from_micros(83_333)],
             shown: (8, 4),
         };
-        assert!(try_load_loop(&cache, &source, (8, 4)).is_none());
+        assert!(load(&cache, &source, (8, 4)).is_none());
         try_save_loop(&cache, &source, (8, 4), &frames).unwrap();
-        assert_eq!(try_load_loop(&cache, &source, (8, 4)), Some(frames));
-        assert!(
-            try_load_loop(&cache, &source, (16, 8)).is_none(),
-            "another size"
-        );
+        assert_eq!(load(&cache, &source, (8, 4)), Some(frames));
+        assert!(load(&cache, &source, (16, 8)).is_none(), "another size");
         let thumbnail = get_cache_file_path(&cache, &source, (8, 4)).unwrap();
         assert!(!thumbnail.exists(), "the loop has its own key");
 
@@ -190,7 +232,7 @@ mod tests {
             .path();
         let bytes = fs::read(&file).unwrap();
         fs::write(&file, &bytes[..bytes.len() - 5]).unwrap();
-        assert!(try_load_loop(&cache, &source, (8, 4)).is_none());
+        assert!(load(&cache, &source, (8, 4)).is_none());
         assert!(!file.exists());
     }
 
@@ -251,6 +293,6 @@ mod tests {
         frames.delays[1] = Duration::from_secs(5000);
         let error = try_save_loop(&cache, &source, (8, 4), &frames).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-        assert!(try_load_loop(&cache, &source, (8, 4)).is_none());
+        assert!(load(&cache, &source, (8, 4)).is_none());
     }
 }

@@ -14,7 +14,7 @@
 //! 2. **On screen only.** A box that the frame does not show is hidden. [`LoopPlayer::drop_hidden`]
 //!    cancels its job and moves its ids to the stale list.
 //! 3. **The results.** A loop needs at least 2 frames, else the box fails. A result of a job that
-//!    no longer runs, or of an older generation, goes away.
+//!    no longer runs goes away.
 //! 4. **The budget.** A loop above the budget of the terminal moves its ids to the stale list,
 //!    and its box keeps the still until it leaves the screen.
 //! 5. **The wake.** [`LoopPlayer::next_wake`] gives the exact time of the next frame change on
@@ -107,10 +107,9 @@ pub struct LoopPlayer<K> {
     /// The playing boxes whose transfer the last `send_frames` held back because stills waited.
     /// `begin_frame` empties it, so it holds the hold of this frame only.
     held: HashSet<K>,
-    /// The number of the last job, so a result lands only for the job that still runs.
+    /// The number of the last job, so a result lands only for the job that still runs. It only
+    /// goes up, so a job of the time before a [`LoopPlayer::clear`] has an old number too.
     jobs: u64,
-    /// Goes up at each [`LoopPlayer::clear`], so a result of an older job goes away.
-    generation: u32,
 }
 
 impl<K> fmt::Debug for LoopPlayer<K> {
@@ -127,7 +126,6 @@ impl<K> fmt::Debug for LoopPlayer<K> {
             .field("shown", &self.shown.len())
             .field("stale", &self.stale.len())
             .field("held", &self.held.len())
-            .field("generation", &self.generation)
             .finish_non_exhaustive()
     }
 }
@@ -167,7 +165,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             stale: Vec::new(),
             held: HashSet::new(),
             jobs: 0,
-            generation: 0,
         }
     }
 
@@ -256,7 +253,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         let LoopResult {
             key,
             number,
-            generation,
             outcome,
             ..
         } = result;
@@ -265,7 +261,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             .running
             .get(&key)
             .is_some_and(|job| job.number == number);
-        if generation != self.generation || !runs {
+        if !runs {
             return;
         }
         self.running.remove(&key);
@@ -429,7 +425,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.shown.clear();
         self.play.clear();
         self.held.clear();
-        self.generation = self.generation.wrapping_add(1);
     }
 
     /// The loops, the jobs and the marks of the keys where `forget` is true go, for example when
@@ -545,7 +540,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
                 cancel: Arc::clone(&cancel),
             },
         );
-        LoopTicket::new(key, self.jobs, self.generation, cancel)
+        LoopTicket::new(key, self.jobs, cancel)
     }
 
     /// A loop of `frames` under a free run of ids. The run skips the ids of the loops and the

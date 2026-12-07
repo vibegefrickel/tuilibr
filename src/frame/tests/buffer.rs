@@ -37,3 +37,15 @@ fn find_counts_cells_after_a_wide_glyph() {
     assert_eq!(row(&buffer, 0), "日 本 ab");
     assert_eq!(find(&buffer, "日 本"), Some((0, 0)));
 }
+
+#[test]
+fn find_counts_a_grapheme_of_several_chars_as_one_cell() {
+    let buffer = two_rows("❤️ x", "");
+    assert_eq!(row(&buffer, 0), "❤️  x  ");
+    assert_eq!(
+        find(&buffer, "❤️  x"),
+        Some((0, 0)),
+        "the wide glyph and its second cell"
+    );
+    assert_eq!(find(&buffer, "x"), Some((3, 0)));
+}

@@ -197,7 +197,7 @@ fn a_result_of_an_old_job_goes_away() {
     player.ready(loop_of(new, 2), Loops::Ticks);
     assert_eq!(player.ids_of(&1).len(), 2);
 
-    // A clear starts a new generation: the flag of the new job stays its own.
+    // A result of a job before a clear goes away: the flag of the new job stays its own.
     show(&mut player, &[2], epoch);
     let before = start(&mut player).pop().unwrap();
     player.clear();

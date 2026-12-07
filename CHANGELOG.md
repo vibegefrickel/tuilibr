@@ -10,11 +10,58 @@ raises the patch version.
 
 - `protocol::Keys::chunk` now holds the `q` key of each further chunk, for example `"a=f,q=2,"`.
   `write_direct` no longer adds `q=2` itself.
+- `TextField::scroll_into_view` is gone. `TextField::visible` does the same step.
+- `ThumbnailCache::take_parked` is gone. Call `take_parked_stamped`, and store the picture again
+  with `insert_stamped`.
+- A relative value of the root variable of `AppDirs::from_vars` is an error
+  (`<VARIABLE> is not an absolute path`). Before, the folders moved with the working folder.
+- After a new transfer of a lost picture, `Screen::answer` ignores each `ENOENT` for it until a
+  placement without pixels goes out. A test that sends an `ENOENT` after a new transfer must
+  move the picture first.
+- A weekday name of two letters (`so`, `do`, `mo`) counts in `Spoken::parse` only at the start
+  of the line, after a lead word (`am So`) or with a dot (`So.`). Each weekday name can end in a
+  dot.
+- `scaled_down_size` rounds each side. The thumbnail cache key is now `thumbnail-v25`.
+- `terminal::install_panic_hook` is gone. Call `install_panic_hook_with` with the worker hook
+  of the app. No app called it.
+- `Screen::answer_at` is private. No app called it.
+- Two `TextField` values with the same text and cursor are equal, also after a draw of one of
+  them.
 
 ### Added
 
 - `frame::test_ground` (`test-support`) sets the ground for one test and resets it at the end.
   Tests that set the ground then also run under plain `cargo test`.
+
+### Fixed
+
+- `scaled_down_size` cut each side down, so a 161 x 50 picture in a box of 100 got 99 pixels.
+- The header did not show the stand-in when `place` returned `false`.
+- A keyframe run of a clip with a known length read to the end of the file. It now stops 1 s
+  after the length.
+- A failed start of the frame reader thread panicked and left ffmpeg as a zombie.
+- On a day of 25 hours, `age` wrote `2 days ago` for a time of the same day.
+- `byte_size(1_048_575)` gave `1024.0 KB`.
+- ffmpeg got `-r 0.0000` for an animation slower than 1 frame in 10000 s.
+- A signal during a start query, for example the SIGWINCH of a resize, ended the wait early.
+- `buffer::find` counted the chars of the needle, not its graphemes.
+- A file that changed during the decode of its loop kept the frames of the old content under
+  the key of the new content.
+- After a crop transfer or a frame off screen, a stale `ENOENT` of a lost picture still counted
+  as a new loss.
+- `prepare_on_thread` panicked when no thread could start. The receiver now gets a disconnect.
+- A clip that ends before the length in its header ran two ffmpeg starts for each later seek
+  point. The run now stops at the first point without a frame.
+- A log whose file or folder the user removed got each line in the removed file until the cap.
+  The next write now makes a new file.
+- `move_once_with` moved a link with a relative target into another folder as it was, so the
+  link broke.
+- `Spoken::text` wrote a rest such as `so Bern` before the date, and `parse` read it back as a
+  weekday.
+- The bar and the help box counted a control character as one cell.
+- `header_dimensions` gave a size with a zero side.
+- A HEIF file with two `ipma` boxes lost the properties of the first one.
+- A TIFF ICC profile between 10 MB and 16 MB was read in full and then not used.
 
 ## 0.2.0 (2026-12-07)
 
