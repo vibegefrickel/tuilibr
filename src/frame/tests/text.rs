@@ -25,6 +25,23 @@ fn a_control_character_takes_no_cell_as_ratatui_drops_it() {
 }
 
 #[test]
+fn a_halfwidth_sound_mark_takes_one_cell_as_ratatui_draws_it() {
+    use ratatui::{buffer::Buffer, layout::Rect};
+    // ratatui adds one cell for each mark to the width of `unicode-width`. The cell of the `x`
+    // in a drawn buffer is the measure, whatever the two crates count.
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 8, 1));
+    buffer.set_string(0, 0, "ｶﾞx", ratatui::style::Style::default());
+    let drawn = (0..8).find(|&x| buffer[(x, 0)].symbol() == "x").unwrap();
+    assert_eq!(display_width("ｶﾞ"), usize::from(drawn));
+    assert_eq!(display_width("ｶﾞx"), usize::from(drawn) + 1);
+    assert_ne!(
+        display_width("ｶﾞ"),
+        unicode_width::UnicodeWidthStr::width("ｶﾞ"),
+        "the rule of ratatui, not of unicode-width alone"
+    );
+}
+
+#[test]
 fn truncation_counts_terminal_cells_not_chars() {
     assert_eq!(display_width("ab"), 2);
     assert_eq!(display_width("日本"), 4);

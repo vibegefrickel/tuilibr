@@ -217,28 +217,25 @@ pub fn temp_target(file_name: &str) -> Option<&str> {
 /// that is still at work, for example in a second process. A file that the sweep cannot read or
 /// remove stays for the next sweep. Only a folder that the sweep cannot list is an error.
 pub fn remove_stale_temps(dir: &Path, max_age: Duration) -> io::Result<usize> {
-    remove_stale_temps_where(dir, max_age, |_| true)
+    remove_stale_where(dir, max_age, |name| temp_target(name).is_some())
 }
 
 /// `remove_stale_temps` for the temp files of `file_name` only, so that a module removes its own
 /// temp files and leaves those of another module in the same folder.
 pub fn remove_stale_temps_of(dir: &Path, file_name: &str, max_age: Duration) -> io::Result<usize> {
-    remove_stale_temps_where(dir, max_age, |target| target == file_name)
+    remove_stale_where(dir, max_age, |name| temp_target(name) == Some(file_name))
 }
 
-/// The sweep of `remove_stale_temps` for the temp files whose final name passes `wanted`.
-fn remove_stale_temps_where(
+/// Removes the files in `dir` whose name passes `ours` and that are older than `max_age`, and
+/// returns their count. The one sweep of the crate for the files that a crash left.
+pub(crate) fn remove_stale_where(
     dir: &Path,
     max_age: Duration,
-    wanted: impl Fn(&str) -> bool,
+    ours: impl Fn(&str) -> bool,
 ) -> io::Result<usize> {
     let mut removed = 0;
     for entry in fs::read_dir(dir)?.flatten() {
-        let is_temp = entry
-            .file_name()
-            .to_str()
-            .and_then(temp_target)
-            .is_some_and(&wanted);
+        let is_temp = entry.file_name().to_str().is_some_and(&ours);
         let is_stale = || {
             entry
                 .metadata()

@@ -1121,6 +1121,30 @@ fn a_held_picture_goes_out_again_after_the_window() {
 }
 
 #[test]
+fn a_picture_that_the_screen_forgets_is_held_no_longer() {
+    // The budget holds two pictures of 16 bytes.
+    let mut screen = Screen::with_budget(40).with_self_check(true);
+    let cells = Rect::new(0, 0, 4, 2);
+    update(&mut screen, &[(7, cells)], &[]);
+    let start = Instant::now();
+    let last = lose_to_the_limit(&mut screen, cells, start);
+    assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
+    assert!(screen.next_held_release().is_some());
+    // Two other pictures push picture 7 out of the budget.
+    update(&mut screen, &[(1, cells), (2, away(cells))], &[]);
+    assert_eq!(screen.next_held_release(), None, "the trim ends the hold");
+    screen.release_held_losses(start + LOSS_WINDOW);
+    assert!(!screen.has_lost());
+
+    let mut screen = Screen::default().with_self_check(true);
+    update(&mut screen, &[(7, cells)], &[]);
+    let last = lose_to_the_limit(&mut screen, cells, start);
+    assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
+    screen.cleared();
+    assert_eq!(screen.next_held_release(), None, "a clear ends the hold");
+}
+
+#[test]
 fn a_retired_form_after_a_clear_still_gets_its_delete() {
     let mut screen = Screen::default();
     let cells = Rect::new(0, 0, 4, 2);

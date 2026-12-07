@@ -82,7 +82,7 @@ pub(crate) fn reserve_pixels(bytes: u64) -> io::Result<()> {
 pub fn dimensions(path: &Path) -> Option<(u32, u32)> {
     #[cfg(feature = "heic")]
     if decodes_with_libheif(path) {
-        return libheif::libheif_dimensions(path);
+        return libheif::libheif_dimensions(path).or_else(|| raster::header_dimensions(path));
     }
     match Route::for_path(path) {
         Route::Raster => raster::header_dimensions(path),
@@ -236,7 +236,10 @@ pub fn decode_image(
     #[cfg(feature = "heic")]
     if decodes_with_libheif(path) {
         // libheif applies irot, imir and clap itself. The EXIF orientation must not apply again.
-        return decode_with_libheif(path, target, embedded);
+        // A file of another format with this extension, as a renamed JPEG, decodes by its
+        // content. The libheif error stays: it says what the name of the file promises.
+        return decode_with_libheif(path, target, embedded)
+            .or_else(|error| decode_raster(path, target).or(Err(error)));
     }
     #[cfg(not(feature = "heic"))]
     let _ = embedded;

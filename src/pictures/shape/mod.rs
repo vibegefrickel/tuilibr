@@ -38,7 +38,7 @@ pub fn folder_aspect(paths: &[impl AsRef<Path>]) -> f64 {
 }
 
 /// The nearest bucket on a log scale: 3:4 and 4:3 are the same distance from 1:1.
-pub fn bucket(aspect: f64) -> f64 {
+fn bucket(aspect: f64) -> f64 {
     let distance = |bucket: f64| (bucket.ln() - aspect.ln()).abs();
     BUCKETS
         .into_iter()

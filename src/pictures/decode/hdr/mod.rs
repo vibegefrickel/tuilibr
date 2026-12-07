@@ -331,9 +331,9 @@ pub fn to_8bit(sample: u16) -> u8 {
     u8::try_from((u32::from(sample) * 255 + 32_767) / 65_535).unwrap_or(u8::MAX)
 }
 
-/// The two targets of the tone map tests of the module and of an app.
-#[cfg(any(test, feature = "test-support"))]
-pub const TARGETS: [ColorTarget; 2] = [ColorTarget::DisplayP3, ColorTarget::Srgb];
+/// The two targets of the tone map tests.
+#[cfg(test)]
+pub(crate) const TARGETS: [ColorTarget; 2] = [ColorTarget::DisplayP3, ColorTarget::Srgb];
 
 /// The exact output from 0 to 1 for one signal value per channel, for a test.
 #[cfg(any(test, feature = "test-support"))]

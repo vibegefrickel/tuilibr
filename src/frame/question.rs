@@ -2,6 +2,7 @@
 //! that reads the answer from a key. The row is the status row of the app (the last row under the
 //! bar, the message row, the footer). The question stays until an answer key or Esc comes.
 
+use crate::text_field::keys::SHORTCUT_MODIFIERS;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use ratatui::{
     Frame,
@@ -47,7 +48,7 @@ pub enum Choice {
 /// `Picked` for an answer key, `Cancel` for Esc, and `None` for every other key and for every key
 /// release. On `None`, the question stays and the app decides what the key does.
 ///
-/// An answer key matches as it is, with no Ctrl and no Alt, so Ctrl-y picks nothing. The character
+/// An answer key matches as it is, with no Ctrl, Alt, Super, Hyper or Meta, so Ctrl-y picks nothing. The character
 /// already holds Shift. An app that treats every other key as no maps `None` to its no. An app with
 /// a guard, for example the focus on the part that the question is about, tests the guard before
 /// `Picked` counts.
@@ -55,7 +56,7 @@ pub fn question_answer(key: &KeyEvent, view: &QuestionView<'_>) -> Option<Choice
     if key.kind == KeyEventKind::Release
         || key
             .modifiers
-            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT | SHORTCUT_MODIFIERS)
     {
         return None;
     }

@@ -169,21 +169,6 @@ fn dialog_outer(area: Rect, (width, height): (u16, u16)) -> (Rect, Padding) {
 pub fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) {
     let column = view.key_width + view.text_width;
     let size = help_size(area, view);
-    if size.0 == column + DIALOG_FRAME_COLUMNS {
-        let inner = dialog_box(
-            frame,
-            area,
-            view.title,
-            size,
-            Some(view.hint.unwrap_or(HINT)),
-        );
-        let sections = view.columns.concat();
-        frame.render_widget(
-            Paragraph::new(section_lines(&sections, view.key_width)),
-            inner,
-        );
-        return;
-    }
     let inner = dialog_box(
         frame,
         area,
@@ -191,6 +176,14 @@ pub fn draw_help(frame: &mut Frame<'_>, area: Rect, view: &HelpView<'_>) {
         size,
         Some(view.hint.unwrap_or(HINT)),
     );
+    if size.0 == column + DIALOG_FRAME_COLUMNS {
+        let sections = view.columns.concat();
+        frame.render_widget(
+            Paragraph::new(section_lines(&sections, view.key_width)),
+            inner,
+        );
+        return;
+    }
     let [left, _, right] = Layout::horizontal([
         Constraint::Length(column),
         Constraint::Length(COLUMN_GAP),

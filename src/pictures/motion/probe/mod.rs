@@ -307,8 +307,9 @@ pub fn remember_software(path: &Path) {
     PROBES.mark_software(path);
 }
 
-/// The time after which a timed-out probe runs again. A disk that wakes up or a busy machine
-/// can stall one probe of a good file.
+/// The time after which a probe without an answer of ffprobe runs again: a timeout or a failed
+/// start. A disk that wakes up or a busy machine can stall one probe of a good file, and ffprobe
+/// can fail to start once, as during an update of the program.
 const TIMEOUT_RETRY: Duration = Duration::from_secs(60);
 
 /// The probes of the session, keyed by path. A changed mtime or length probes again.
@@ -356,7 +357,7 @@ impl ProbeCache {
     }
 
     /// A success and a failure both go into the cache, so that a stalled file holds the UI
-    /// thread for one time limit only. After `timeout_retry`, a timeout probes again. A second
+    /// thread for one time limit only. After `timeout_retry`, a timeout or a failed start probes again. A second
     /// caller for the same path waits for the running probe, and the lock stays free while
     /// ffprobe runs. When that probe panics, the waiter fails and starts no second ffprobe. When
     /// that probe ends for another stamp, as for a file that still grows, the waiter probes
@@ -418,9 +419,11 @@ impl ProbeCache {
         result
     }
 
-    /// Whether `probed` is a timeout older than `timeout_retry`.
+    /// Whether `probed` is older than `timeout_retry` and tells nothing about the file: ffprobe
+    /// gave no answer. `InvalidData` is the answer of ffprobe for a file that it cannot read.
     fn timed_out_before(&self, probed: &Probed, at: Instant) -> bool {
-        matches!(probed, Err((io::ErrorKind::TimedOut, _))) && at.elapsed() >= self.timeout_retry
+        matches!(probed, Err((kind, _)) if *kind != io::ErrorKind::InvalidData)
+            && at.elapsed() >= self.timeout_retry
     }
 
     /// The success of `path` for a file that still has the stamp of the entry. The cache keeps

@@ -241,6 +241,11 @@ fn the_list_key_is_ctrl_b_only() {
     let key = |code, modifiers| KeyEvent::new(code, modifiers);
     assert!(is_list_key(&key(KeyCode::Char('b'), KeyModifiers::CONTROL)));
     assert!(!is_list_key(&key(KeyCode::Char('b'), KeyModifiers::NONE)));
+    assert!(!is_list_key(&KeyEvent::new_with_kind(
+        KeyCode::Char('b'),
+        KeyModifiers::CONTROL,
+        crossterm::event::KeyEventKind::Release
+    )));
     assert!(!is_list_key(&key(KeyCode::Char('B'), KeyModifiers::SHIFT)));
     assert!(!is_list_key(&key(
         KeyCode::Char('b'),

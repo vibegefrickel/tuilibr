@@ -210,6 +210,18 @@ fn visible_counts_wide_characters_as_two_columns() {
 }
 
 #[test]
+fn visible_counts_the_cells_that_ratatui_draws() {
+    // ratatui has its own width for a halfwidth katakana with a sound mark.
+    let field = TextField::from("ｶﾞx".to_owned());
+    let cells = crate::frame::display_width("ｶﾞx");
+    assert_eq!(field.visible(10), ("ｶﾞx".to_owned(), cells));
+    assert_ne!(cells, unicode_width::UnicodeWidthStr::width("ｶﾞx"));
+    // ratatui drops a tab, so it takes no column.
+    let field = TextField::from("a\tb".to_owned());
+    assert_eq!(field.visible(10).1, 2);
+}
+
+#[test]
 fn visible_with_no_columns_shows_nothing() {
     let field = TextField::from("text".to_owned());
 
@@ -515,6 +527,18 @@ mod keys {
         assert_eq!(edit_for_key(&control('u')), Some(Edit::Clear));
         assert_eq!(after(control('u'), "one two", 4), (String::new(), 0));
         assert_eq!(after(control('u'), "one two", 0), (String::new(), 0));
+    }
+
+    #[test]
+    fn a_key_with_super_hyper_or_meta_is_no_edit() {
+        for modifiers in [KeyModifiers::SUPER, KeyModifiers::HYPER, KeyModifiers::META] {
+            assert_eq!(edit_for_key(&with(KeyCode::Char('a'), modifiers)), None);
+            assert_eq!(edit_for_key(&with(KeyCode::Left, modifiers)), None);
+            assert_eq!(
+                edit_for_key(&with(KeyCode::Char('a'), modifiers | KeyModifiers::CONTROL)),
+                None
+            );
+        }
     }
 
     #[test]

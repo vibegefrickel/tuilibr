@@ -6,7 +6,7 @@
 use std::fmt;
 use std::str::FromStr;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 /// How an app frames its two panes. The key `B` of each app switches the frame for one run.
 /// `Panes` holds it with the left pane.
@@ -135,7 +135,9 @@ impl Panes {
 }
 
 /// True for `Ctrl-B`, the key of `Panes::toggle_list` in every app. Alt or Shift on top give
-/// another key.
+/// another key. A release is no key: the press already did the toggle.
 pub fn is_list_key(key: &KeyEvent) -> bool {
-    key.code == KeyCode::Char('b') && key.modifiers == KeyModifiers::CONTROL
+    key.code == KeyCode::Char('b')
+        && key.modifiers == KeyModifiers::CONTROL
+        && key.kind != KeyEventKind::Release
 }

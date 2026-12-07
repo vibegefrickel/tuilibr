@@ -75,7 +75,7 @@ pub struct ThumbnailCache<K = usize> {
     /// The padded pixel bytes of every entry, the parked ones included.
     bytes: usize,
     /// A test sets a small limit.
-    pub byte_limit: usize,
+    byte_limit: usize,
     limits: CacheLimits,
     /// The byte limit never evicts these cells.
     visible: HashSet<K>,
@@ -312,7 +312,8 @@ impl ThumbnailCache<usize> {
     /// Keep the sharp thumbnails by their path for the way back to this folder. `key` is their
     /// decode size. Each picture keeps the stamp of its file at the decode, else at the park.
     pub fn park(&mut self, paths: &[PathBuf], key: ParkKey) {
-        let indices: Vec<usize> = self.cache.iter().map(|(index, _)| *index).collect();
+        // From the oldest to the newest: the newest picture is then the last that the trim drops.
+        let indices: Vec<usize> = self.cache.iter().rev().map(|(index, _)| *index).collect();
         for index in indices {
             let Some(path) = paths.get(index) else {
                 continue;
@@ -508,6 +509,40 @@ mod tests {
         assert!(cache.is_sharp(&0), "a late preview keeps the sharp image");
         assert_eq!(cache.peek(&0).unwrap().1, sharp_id);
     }
+    #[test]
+    fn the_trim_drops_the_oldest_parked_picture_of_one_park() {
+        use super::{GridPicture, ParkKey};
+        use std::path::PathBuf;
+
+        let key = ParkKey {
+            target: (160, 96),
+            cell_px: (8, 16),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let paths: Vec<PathBuf> = (0..3)
+            .map(|i| dir.path().join(format!("{i}.jpg")))
+            .collect();
+        for path in &paths {
+            std::fs::write(path, b"jpeg").unwrap();
+        }
+        let picture = || GridPicture {
+            image: image::RgbaImage::new(2, 2),
+            cells: (20, 6),
+        };
+        let mut cache = ThumbnailCache::new(LIMITS);
+        cache.byte_limit = 64;
+        // Index 2 is the newest entry: the user saw it last.
+        for index in 0..3 {
+            cache.insert(index, picture());
+        }
+        cache.park(&paths, key);
+        cache.insert(5, picture());
+        cache.insert(6, picture());
+        assert_eq!(cache.parked_count(), 2, "one parked picture went");
+        assert!(cache.take_parked_stamped(&paths[0], key).is_none());
+        assert!(cache.take_parked_stamped(&paths[2], key).is_some());
+    }
+
     #[test]
     fn parked_pictures_return_and_go_first() {
         use super::{GridPicture, ParkKey};

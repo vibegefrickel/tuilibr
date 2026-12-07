@@ -115,7 +115,8 @@ impl LateAnswerFilter {
     }
 
     /// The answers that are still owed.
-    pub const fn owed(&self) -> LateAnswers {
+    #[cfg(test)]
+    pub(crate) const fn owed(&self) -> LateAnswers {
         self.owed
     }
 

@@ -70,9 +70,11 @@ impl Edit {
 }
 
 /// The edit that `key` means, or `None` for a key outside the map: Enter, Esc, Tab, a key with
-/// Ctrl and Alt together, a release, and every key that the app handles itself.
+/// Ctrl and Alt together, a key with Super, Hyper or Meta, a release, and every key that the app
+/// handles itself.
 pub fn edit_for_key(key: &KeyEvent) -> Option<Edit> {
-    if key.kind == KeyEventKind::Release {
+    // With the keyboard protocol of Kitty, Cmd-A arrives as `a` with Super. It types nothing.
+    if key.kind == KeyEventKind::Release || key.modifiers.intersects(SHORTCUT_MODIFIERS) {
         return None;
     }
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -103,15 +105,16 @@ pub fn edit_for_key(key: &KeyEvent) -> Option<Edit> {
     Some(edit)
 }
 
+/// The modifiers of a shortcut of the system or of the terminal. A key with one of them is no
+/// text and no answer.
+pub(crate) const SHORTCUT_MODIFIERS: KeyModifiers = KeyModifiers::SUPER
+    .union(KeyModifiers::HYPER)
+    .union(KeyModifiers::META);
+
 /// The edit that `key` means in a field of one line, so that Up, Down and Ctrl-G stay with the app.
 ///
-/// It is `edit_for_key` without Up, Down, the line break and the editor of Ctrl-G. The app then
+/// It is `edit_for_key` without Up, Down and the editor of Ctrl-G. The app then
 /// uses Up and Down for example to pick a match of a search.
 pub fn line_edit_for_key(key: &KeyEvent) -> Option<Edit> {
-    edit_for_key(key).filter(|edit| {
-        !matches!(
-            edit,
-            Edit::Up | Edit::Down | Edit::Newline | Edit::OpenEditor
-        )
-    })
+    edit_for_key(key).filter(|edit| !matches!(edit, Edit::Up | Edit::Down | Edit::OpenEditor))
 }

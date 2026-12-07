@@ -59,8 +59,8 @@ pub fn ground() -> Option<Color> {
     (value != NO_GROUND).then_some(Color::Rgb(r, g, b))
 }
 
-/// The accent of the frame: the colour of everything active, the ground of the selected row, the
-/// box of the pane with the focus and the pill.
+/// The accent of the frame: the colour of everything active, the ground of the selected row and
+/// the box of the pane with the focus.
 ///
 /// It is the bright white of the palette (slot 15). On a dark theme, the block is the brightest
 /// thing on the screen, and the dark text on it has full contrast. The terminal multiplexer draws

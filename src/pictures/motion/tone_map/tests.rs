@@ -388,6 +388,23 @@ fn a_new_cube_removes_the_cubes_of_an_older_version() {
 }
 
 #[test]
+fn the_first_cube_of_a_session_removes_the_old_cubes_one_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let cube = hdr_cube(Hdr::Pq, ColorTarget::DisplayP3);
+    // Another app wrote the cube of this version. No write runs here.
+    cube_file(&[dir.path()], cube).unwrap();
+    let old = dir.path().join("color-bt709-srgb-v1.cube");
+    std::fs::write(&old, "old").unwrap();
+
+    let swept = Once::new();
+    cube_file_swept(dir.path(), cube, &swept).unwrap();
+    assert!(!old.exists(), "the first cube of the session sweeps");
+    std::fs::write(&old, "old").unwrap();
+    cube_file_swept(dir.path(), cube, &swept).unwrap();
+    assert!(old.exists(), "one sweep per session");
+}
+
+#[test]
 fn cube_file_written_once() {
     let dir = tempfile::tempdir().unwrap();
     let cache = dir.path().join("cache");

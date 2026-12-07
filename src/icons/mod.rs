@@ -134,7 +134,8 @@ pub enum Weight {
 
 impl Weight {
     /// Every weight, in the order of the SVG table.
-    pub const ALL: [Self; 3] = [Self::Regular, Self::Fill, Self::Duotone];
+    #[cfg(test)]
+    pub(crate) const ALL: [Self; 3] = [Self::Regular, Self::Fill, Self::Duotone];
 }
 
 /// How an icon shows: its weight, the colour of its lines and the colour of its square.

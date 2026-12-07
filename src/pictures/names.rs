@@ -32,28 +32,13 @@ pub fn app_name() -> &'static str {
 /// are older than `max_age`. A quit or a crash can leave such a file: a sips TIFF of a decode, or
 /// a Kitty pixel file that the terminal did not read.
 pub(crate) fn remove_stale_files(dir: &Path, prefix: &str, suffix: &str, max_age: Duration) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let ours = entry
-            .file_name()
-            .to_str()
-            .is_some_and(|name| name.starts_with(prefix) && name.ends_with(suffix));
-        let stale = || {
-            entry
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > max_age))
-        };
-        if ours && stale() {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "a file that stays goes with the sweep of the next run"
-            )]
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a folder that the sweep cannot list keeps its files for the next run"
+    )]
+    let _ = crate::files::remove_stale_where(dir, max_age, |name| {
+        name.starts_with(prefix) && name.ends_with(suffix)
+    });
 }
 
 /// The environment variable of the real-file test `name`: `<APP>_TEST_JPEG` for `JPEG`, with the

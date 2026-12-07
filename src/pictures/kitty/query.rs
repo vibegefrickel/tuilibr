@@ -140,20 +140,13 @@ fn start_sequence(probe: &[u8]) -> Vec<u8> {
     sequence
 }
 
-/// The length of the start answers once all are complete, in any order. The DA1 answer ends
-/// the first read. When an answer is still missing after DA1, the length is every byte so far,
-/// so that the grace read continues with the complete start of each late answer. Before DA1,
-/// the read waits for the OSC 10 answer too, so that it cannot come after the end of the read.
+/// The length of the start answers once the DA1 answer is complete. Before that, the read goes
+/// on: an end before DA1 can cut a DA1 answer in two, and its second half then arrives as key
+/// presses. When an answer is still missing after DA1, the length is every byte so far, so that
+/// the grace read continues with the complete start of each late answer.
 fn start_answers_end(answer: &[u8], answers: usize) -> Option<usize> {
-    if device_attributes_end(answer).is_some() {
-        return Some(all_answers_end(answer, answers).unwrap_or(answer.len()));
-    }
-    let required = [
-        cell_size_report_end(answer)?,
-        foreground_end(answer)?,
-        string_terminators_end(answer, answers)?,
-    ];
-    Some(required.into_iter().fold(0, usize::max))
+    device_attributes_end(answer)?;
+    Some(all_answers_end(answer, answers).unwrap_or(answer.len()))
 }
 
 /// The end of the last start answer once DA1, the OSC 10 answer and `answers` Kitty answers are
@@ -291,6 +284,10 @@ fn string_terminators_end(answer: &[u8], count: usize) -> Option<usize> {
 }
 
 /// Open the tty and send `sequence`. The tty stays open, so that several reads take the answers.
+///
+/// After the write, the tty does not block. On macOS, `poll` does not wait on `/dev/tty`
+/// (`POLLNVAL` at once), and a read that blocks then has no time limit. The mode belongs to this
+/// open file only, not to the stdin of the app.
 fn send_to_tty(sequence: &[u8]) -> Option<std::fs::File> {
     let mut tty = std::fs::File::options()
         .read(true)
@@ -299,8 +296,12 @@ fn send_to_tty(sequence: &[u8]) -> Option<std::fs::File> {
         .ok()?;
     tty.write_all(sequence).ok()?;
     tty.flush().ok()?;
+    rustix::io::ioctl_fionbio(&tty, true).ok()?;
     Some(tty)
 }
+
+/// The wait between two reads of a source that `poll` does not wait for.
+const READ_RETRY: Duration = Duration::from_millis(1);
 
 /// Read into `answer` until `end` finds the complete answer. `None` at `deadline` or at the end
 /// of the input, and `answer` keeps the bytes that came.
@@ -327,6 +328,11 @@ fn read_answer(
         let count = match source.read(&mut buf) {
             Ok(count) => count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            // `poll` did not wait (macOS on `/dev/tty`): wait here, to the deadline.
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(READ_RETRY);
+                continue;
+            }
             Err(_) => return None,
         };
         if count == 0 {
@@ -518,9 +524,10 @@ mod tests {
     fn start_read_takes_any_order() {
         let cell = b"\x1b[6;43;18t".as_slice();
         let probe = b"\x1b_Gi=31;OK\x1b\\".as_slice();
+        let da1 = b"\x1b[?62;22;52c".as_slice();
         for answer in [
-            [cell, FOREGROUND, probe].concat(),
-            [probe, cell, FOREGROUND].concat(),
+            [cell, FOREGROUND, probe, da1].concat(),
+            [probe, cell, FOREGROUND, da1].concat(),
         ] {
             assert_eq!(start_answers_end(&answer, 1), Some(answer.len()));
             let answers = start_answers(&answer);
@@ -529,23 +536,69 @@ mod tests {
             let probe_answer = answers.probe.unwrap();
             assert!(probe_answer.ends_with(probe), "{probe_answer:?}");
         }
-        let typed = [cell, FOREGROUND, probe, b"j"].concat();
+        let typed = [cell, FOREGROUND, probe, da1, b"j"].concat();
         assert_eq!(start_answers_end(&typed, 1), Some(typed.len() - 1));
+    }
+
+    #[test]
+    fn a_cut_da1_answer_does_not_end_the_read() {
+        let cell = b"\x1b[6;43;18t".as_slice();
+        let probe = b"\x1b_Gi=31;OK\x1b\\".as_slice();
+        // The read of 256 bytes ended inside the DA1 answer. An end here leaves `2;52c` in the
+        // tty, and the app gets it as key presses.
+        let cut = [cell, FOREGROUND, probe, b"\x1b[?62;2"].concat();
+        assert_eq!(start_answers_end(&cut, 1), None);
         assert_eq!(
-            start_answers_end(&[cell, probe].concat(), 1),
-            None,
-            "the OSC 10 answer is missing"
+            start_answers_end(&[cell, FOREGROUND, probe].concat(), 1),
+            None
         );
+        let whole = [cut.as_slice(), b"2;52c"].concat();
+        assert_eq!(start_answers_end(&whole, 1), Some(whole.len()));
+    }
+
+    /// A source as `/dev/tty` on macOS: `poll` returns at once, and the read does not block.
+    struct NoWaitTty {
+        tty: UnixStream,
+        always_ready: std::fs::File,
+    }
+
+    impl std::io::Read for NoWaitTty {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.tty.read(buf)
+        }
+    }
+
+    impl std::os::fd::AsFd for NoWaitTty {
+        fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+            self.always_ready.as_fd()
+        }
+    }
+
+    #[test]
+    fn a_poll_that_does_not_wait_keeps_the_deadline() {
+        let (mut terminal, tty) = UnixStream::pair().unwrap();
+        tty.set_nonblocking(true).unwrap();
+        let always_ready = std::fs::File::open("/dev/null").unwrap();
+        let mut tty = NoWaitTty { tty, always_ready };
+        let mut answer = Vec::new();
+        let start = Instant::now();
+        let soon = start + Duration::from_millis(30);
         assert_eq!(
-            start_answers_end(cell, 1),
-            None,
-            "the probe answer is missing"
+            read_answer(&mut tty, &mut answer, soon, cell_size_report_end),
+            None
         );
-        assert_eq!(
-            start_answers_end(probe, 1),
-            None,
-            "the cell size is missing"
-        );
+        assert!(start.elapsed() >= Duration::from_millis(30));
+
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            terminal.write_all(b"\x1b[6;16;8t").unwrap();
+            terminal
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let read = read_answer(&mut tty, &mut answer, deadline, cell_size_report_end);
+        assert_eq!(read, Some(()));
+        assert_eq!(answer, b"\x1b[6;16;8t");
+        drop(writer.join().unwrap());
     }
 
     #[test]
@@ -553,17 +606,21 @@ mod tests {
         let cell = b"\x1b[6;43;18t".as_slice();
         let transfer = b"\x1b_Gi=31;OK\x1b\\".as_slice();
         let animation = b"\x1b_Gi=32;OK\x1b\\".as_slice();
-        let answer = [transfer, cell, FOREGROUND, animation].concat();
+        let da1 = b"\x1b[?62c".as_slice();
+        let answer = [transfer, cell, FOREGROUND, animation, da1].concat();
         assert_eq!(start_answers_end(&answer, 2), Some(answer.len()));
         let answers = start_answers(&answer);
         assert_eq!(answers.late_answers, LateAnswers::default());
-        assert_eq!(answers.probe.as_deref(), Some(answer.as_slice()));
+        assert_eq!(
+            answers.probe.as_deref(),
+            Some(&answer[..answer.len() - da1.len()])
+        );
 
         let first_only = [cell, transfer].concat();
         assert_eq!(start_answers_end(&first_only, 2), None);
         let answers = start_answers(&first_only);
         assert_eq!(answers.probe.as_deref(), Some(first_only.as_slice()));
-        let no_kitty = [cell, FOREGROUND].concat();
+        let no_kitty = [cell, FOREGROUND, da1].concat();
         assert_eq!(
             start_answers_end(&no_kitty, 0),
             Some(no_kitty.len()),
@@ -700,7 +757,7 @@ mod tests {
             b"\x1b]10;rgb:ff/80/00\x1b\\",
             b"\x1b]10;rgb:f/8/0\x07",
         ] {
-            let answer = [cell, color, probe].concat();
+            let answer = [cell, color, probe, b"\x1b[?62c"].concat();
             assert_eq!(start_answers_end(&answer, 1), Some(answer.len()));
             let answers = start_answers(&answer);
             let foreground = answers.foreground.unwrap();
@@ -710,7 +767,10 @@ mod tests {
             assert_eq!(answers.late_answers, LateAnswers::default());
         }
         assert_eq!(
-            start_answers_end(&[cell, b"\x1b]10;rgb:ff/ff/ff\x1b\\"].concat(), 1),
+            all_answers_end(
+                &[cell, b"\x1b]10;rgb:ff/ff/ff\x1b\\", b"\x1b[?62c"].concat(),
+                1
+            ),
             None,
             "an OSC answer is no Kitty answer"
         );

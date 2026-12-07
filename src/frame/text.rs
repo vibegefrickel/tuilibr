@@ -51,13 +51,16 @@ pub(super) fn truncate_start(text: &str, max: usize) -> String {
     cut
 }
 
-/// The terminal cells that `text` occupies. The measure is per grapheme, as ratatui draws it. A
-/// grapheme with a control character, as a tab or a line break, takes no cell: ratatui drops it.
+/// The terminal cells that `text` occupies, per grapheme, with the width rule of ratatui.
+///
+/// ratatui adds one cell for each halfwidth katakana sound mark. A grapheme with a control
+/// character, as a tab or a line break, takes no cell: ratatui drops it.
 pub fn display_width(text: &str) -> usize {
+    use ratatui::buffer::CellWidth as _;
     use unicode_segmentation::UnicodeSegmentation as _;
     text.graphemes(true)
         .filter(|grapheme| !grapheme.contains(char::is_control))
-        .map(unicode_width::UnicodeWidthStr::width)
+        .map(|grapheme| usize::from(grapheme.cell_width()))
         .sum()
 }
 

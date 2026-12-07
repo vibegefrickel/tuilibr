@@ -24,7 +24,6 @@
 use std::cell::Cell;
 
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
-use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 #[cfg(unix)]
 pub mod editor;
@@ -685,11 +684,7 @@ fn cluster_width(cluster: &str) -> usize {
     if cluster == "\n" {
         return 1;
     }
-    let mut characters = cluster.chars();
-    match (characters.next(), characters.next()) {
-        (Some(character), None) => character.width().unwrap_or(0),
-        _ => cluster.width(),
-    }
+    crate::frame::display_width(cluster)
 }
 
 /// Gives the text that the row shows for a cluster, so that a line break of a multi-line text

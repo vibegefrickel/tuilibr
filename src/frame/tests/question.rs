@@ -76,6 +76,7 @@ fn an_answer_key_picks_esc_cancels_and_every_other_key_leaves_the_question() {
         press(KeyCode::Down),
         KeyEvent::new(KeyCode::Char('y'), KeyModifiers::CONTROL),
         KeyEvent::new(KeyCode::Char('y'), KeyModifiers::ALT),
+        KeyEvent::new(KeyCode::Char('y'), KeyModifiers::SUPER),
     ] {
         assert_eq!(question_answer(&other, &CONFIRM), None, "{other:?}");
     }

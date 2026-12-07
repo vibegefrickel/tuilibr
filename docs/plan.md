@@ -13,12 +13,15 @@
   sips, steady probe budget tests, a 200 ms frame wait in the loop tests, strict screen fixtures,
   tests that check what they claim, test files that a failed test removes, one copy of each test
   helper, and the sRGB note of the JXL reference in `docs/pictures.md`.
+- Done (uncommitted, on `667e956`): the fifth audit. 13 fixes with tests and 4 small fixes, rows
+  in `CHANGELOG.md` ("Unreleased / Breaking" and "Fixed"). The new fixture is
+  `tests/fixtures/hdr/pq-alpha.avif`. Nine unused public items are private or test-only now.
 - Open (agent): none.
-- Open (user): commit the uncommitted work, see `git status`. phewr and agendr pass `just check`
-  against it with no change.
+- Open (user): commit the uncommitted work, see `git status`. Start an app in Terminal.app one
+  time: the start must not wait for a key press. No app session ran `just check` against the
+  fifth audit yet.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (926, 296 and 793 tests), and plain `cargo test`
-  passes too. No worker runs.
+- Health on 2026-12-07: `just check` passes (938, 299 and 803 tests). No worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

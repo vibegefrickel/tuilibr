@@ -12,6 +12,15 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 /// A folder of one camera needs one or two.
 const MAX_CACHED_TRANSFORMS: usize = 64;
 
+/// The largest profile that the cache keeps as a key. A display profile has some KB. A larger
+/// profile builds its transform for each picture, so the cache holds 64 MB of keys at most.
+const MAX_CACHED_ICC_BYTES: usize = 1024 * 1024;
+
+/// Whether the cache keeps the transform of `source`.
+pub(super) fn is_cached(source: &SourceColor) -> bool {
+    !matches!(source, SourceColor::Icc(data) if data.len() > MAX_CACHED_ICC_BYTES)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Channels {
     Rgb,
@@ -71,6 +80,9 @@ fn cached_transform(
     target: ColorTarget,
     channels: Channels,
 ) -> Option<Arc<Transform8BitExecutor>> {
+    if !is_cached(source) {
+        return build_transform(source, target, channels);
+    }
     let cache = TRANSFORMS.get_or_init(Mutex::default);
     let key = (source.clone(), target, channels);
     let cached = cache

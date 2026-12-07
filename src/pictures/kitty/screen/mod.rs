@@ -482,6 +482,8 @@ impl Screen {
         for id in self.store.over_budget(&keep) {
             self.placed.retain(|&(placed, _), _| placed != id);
             self.resend.remove(&id);
+            self.held.remove(&id);
+            self.sent_again.remove(&id);
             protocol::delete_image_to(update, id)?;
         }
         Ok(())
@@ -736,6 +738,7 @@ impl Screen {
         self.maybe_stored.clear();
         self.resend.clear();
         self.sent_again.clear();
+        self.held.clear();
         self.placed.clear();
         self.waiting.clear();
     }
@@ -756,8 +759,8 @@ impl Screen {
 impl Screen {
     /// The same screen with a byte cap of `bytes` new pixel bytes per flush.
     #[must_use]
-    #[cfg(any(test, feature = "test-support"))]
-    pub const fn with_pass_bytes(mut self, bytes: usize) -> Self {
+    #[cfg(test)]
+    pub(crate) const fn with_pass_bytes(mut self, bytes: usize) -> Self {
         self.pass_bytes = bytes;
         self
     }

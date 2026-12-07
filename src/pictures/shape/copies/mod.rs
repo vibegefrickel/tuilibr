@@ -19,7 +19,7 @@ pub const DIMMED_ALPHA: f32 = 0.5;
 
 /// The longest side of a message picture or a tile copy. The terminal scales a smaller copy into
 /// its cells, so a large box on a dense screen sends far fewer bytes.
-pub const MESSAGE_MAX_PX: u32 = 1024;
+const MESSAGE_MAX_PX: u32 = 1024;
 
 /// The transparent pixels around a chat picture on each side, so two pictures in a list do not
 /// touch.

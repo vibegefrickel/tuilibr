@@ -144,7 +144,11 @@ fn decode_deep(
         .planes()
         .interleaved
         .map_or(16, |plane| plane.bits_per_pixel);
-    let ((w, h), bytes) = heif_plane_pixels(&image, target, layout)?;
+    // The resize multiplies each color by alpha with 65535 as full alpha. A sample of 10 bits
+    // then keeps about 17 levels. So an image with alpha stays at its full size here, and
+    // `Decoded::tone_mapped` fits the wide samples.
+    let fit = target.filter(|_| !alpha);
+    let ((w, h), bytes) = heif_plane_pixels(&image, fit, layout)?;
     // libheif writes little-endian samples, and `fast_image_resize` keeps the machine byte order,
     // little-endian on each target of the module.
     let samples: Vec<u16> = bytes

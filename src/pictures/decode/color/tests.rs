@@ -8,6 +8,22 @@ use crate::pictures::decode::{EmbeddedThumbnail, decode_image};
 use crate::pictures::test_support::{fixture, patch_means};
 use image::{Rgba, RgbaImage};
 
+#[test]
+fn a_large_profile_stays_out_of_the_transform_cache() {
+    use super::transform::is_cached;
+    let profile = |bytes: usize| SourceColor::Icc(vec![0_u8; bytes].into());
+    assert!(is_cached(&profile(1024 * 1024)));
+    assert!(
+        !is_cached(&profile(1024 * 1024 + 1)),
+        "the key holds the bytes"
+    );
+    assert!(is_cached(&SourceColor::Srgb));
+    // A profile that `moxcms` cannot read still converts as sRGB.
+    let p3 = ColorTarget::DisplayP3;
+    let large = pixel([10, 128, 200, 255], &profile(2 * 1024 * 1024), p3);
+    assert_eq!(large, pixel([10, 128, 200, 255], &SourceColor::Srgb, p3));
+}
+
 const P3_ICC: &str = "/System/Library/ColorSync/Profiles/Display P3.icc";
 
 fn pixel(rgba: [u8; 4], source: &SourceColor, target: ColorTarget) -> [u8; 4] {

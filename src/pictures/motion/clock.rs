@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 ///
 /// A tick is the shortest time that a frame shows: a screen of loops wakes the run loop at most
 /// 12 times per second.
-pub const TICKS_PER_SECOND: u64 = 12;
+const TICKS_PER_SECOND: u64 = 12;
 
 /// The ticks of a video frame (333 ms). Each loop starts at a multiple of it, and all video
 /// cells change frames in the same tick.

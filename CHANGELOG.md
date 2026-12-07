@@ -35,6 +35,12 @@ raises the patch version.
   (`1 pm Bern` is 13:00). A separate `am` still counts only at the end of the line.
 - The editor of Ctrl-G runs through `sh -c '<command> "$@"'`, as in git. A quoted path and `~`
   in `$VISUAL` or `$EDITOR` work. A shell exit of 126 or 127 gives `EditorError::Start`.
+- These items are private or test-only now. No app called them: `ThumbnailCache::byte_limit`,
+  `clock::TICKS_PER_SECOND`, `Weight::ALL`, `LateAnswerFilter::owed`, `Screen::with_pass_bytes`,
+  `shape::bucket`, `corners::CORNER_RADIUS`, `copies::MESSAGE_MAX_PX` and `hdr::TARGETS`.
+- `edit_for_key` and `question_answer` give `None` for a key with Super, Hyper or Meta.
+- `display_width` and the columns of `TextField` use the cell width of ratatui
+  (`ratatui::buffer::CellWidth`). The width of a halfwidth katakana with a sound mark changes.
 
 ### Added
 
@@ -106,6 +112,23 @@ raises the patch version.
   `delete_all` now send them.
 - `detect_backend` removes the Kitty pixel files of the app that are older than 1 h. A crash
   before the terminal read left them in `$TMPDIR`.
+- The start read had no time limit on macOS: `poll` does not wait on `/dev/tty`. In a terminal
+  without a Kitty answer, the app waited for a key press. The tty of the read does not block now.
+- A 10-bit HEIF or AVIF with alpha kept about 17 colour levels after the downscale.
+- The start read ended before the DA1 answer when the other answers were complete. A DA1 answer
+  that a read cut in two then arrived as key presses.
+- The probe cache kept a failed start of ffprobe until the file changed. It probes again after
+  60 s, as after a timeout.
+- `ThumbnailCache::park` put the newest pictures first in line for the trim.
+- Cmd with a letter typed the letter in a text field and picked an answer of a question, in a
+  terminal with the keyboard protocol of Kitty.
+- The transform cache kept each ICC profile up to 10 MB as a key. A profile above 1 MB stays
+  out of the cache now.
+- The budget trim and a clear of `Screen` kept the held loss of a picture. The picture then went
+  to the terminal two times.
+- The cubes of an older version stayed when each cube of the new version was there already.
+- A file of another format with a HEIF name, for example a renamed JPEG, did not decode.
+- `is_list_key` took the release of Ctrl-B as a second key.
 
 ## 0.2.0 (2026-12-07)
 

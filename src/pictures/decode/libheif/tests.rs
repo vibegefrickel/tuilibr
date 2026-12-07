@@ -76,6 +76,26 @@ fn routes_heic_and_avif() {
 }
 
 #[test]
+fn another_format_with_a_heif_name_decodes_by_its_content() {
+    let dir = test_dir();
+    let path = dir.path().join("renamed.heic");
+    std::fs::copy(crate::pictures::test_support::fixture("still.png"), &path).unwrap();
+    let size = crate::pictures::decode::dimensions(&path).unwrap();
+    let decoded = decode_image(&path, None, EmbeddedThumbnail::Deny).unwrap();
+    assert_eq!(decoded.image.dimensions(), size);
+
+    std::fs::write(&path, b"no picture").unwrap();
+    let error = decode_image(&path, None, EmbeddedThumbnail::Deny).unwrap_err();
+    let heif = super::decode_with_libheif(&path, None, EmbeddedThumbnail::Deny).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        heif.to_string(),
+        "the libheif error stays"
+    );
+    assert_eq!(crate::pictures::decode::dimensions(&path), None);
+}
+
+#[test]
 fn thumbnail_covers_primary_and_shape() {
     // iPhone: a 320x240 thumbnail of a 4032x3024 photo. A Retina grid cell of 18x6 cells of
     // 17x37 px fits the photo as 296x222.
@@ -421,4 +441,22 @@ fn a_header_above_the_cap_is_refused() {
     let error = reserve_pixels(huge).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
     reserve_pixels(decoded_bytes(6000, 4000, 8)).unwrap();
+}
+
+#[test]
+fn a_deep_image_with_alpha_keeps_its_levels() {
+    // A 10-bit PQ ramp from black to white, 256x64, opaque in the 8 rows at the bottom only.
+    let path = crate::pictures::test_support::fixture("hdr/pq-alpha.avif");
+    let decoded = decode_image(&path, Some((64, 16)), EmbeddedThumbnail::Deny).unwrap();
+    assert!(!decoded.opaque);
+    assert!(
+        matches!(decoded.image, image::DynamicImage::ImageRgba16(_)),
+        "the deep route"
+    );
+    let fitted = decoded.fit_within(64, 16);
+    assert_eq!(fitted.dimensions(), (64, 16));
+    // A resize of the 10-bit samples with alpha keeps 17 levels at most.
+    let levels: std::collections::BTreeSet<u8> =
+        (0..64).map(|x| fitted.get_pixel(x, 15).0[0]).collect();
+    assert!(levels.len() > 30, "{} levels: {levels:?}", levels.len());
 }

@@ -5,7 +5,7 @@ use image::RgbaImage;
 
 /// The radius of a corner as a part of the shorter side of the bitmap. A fixed pixel radius does
 /// not work, because the boxes of a list and of a header have different sizes.
-pub const CORNER_RADIUS: f32 = 0.1;
+const CORNER_RADIUS: f32 = 0.1;
 
 /// `pixels` with the alpha of each pixel outside the four quarter circles set to 0.
 ///

@@ -165,6 +165,36 @@ fn a_timeout_probes_again_after_the_retry_time() {
     );
 }
 
+/// ffprobe that does not start says nothing about the file, so the error does not stay.
+#[test]
+fn a_failed_start_probes_again_after_the_retry_time() {
+    let mut cache = ProbeCache::new(8);
+    let file = tempfile::NamedTempFile::new().unwrap();
+    let runs = Cell::new(0);
+    let no_program = || {
+        runs.set(runs.get() + 1);
+        Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+    };
+    cache.get_or_probe(file.path(), no_program).unwrap_err();
+    cache.get_or_probe(file.path(), no_program).unwrap_err();
+    assert_eq!(runs.get(), 1, "a fresh failure is a hit");
+    cache.timeout_retry = Duration::ZERO;
+    let ok = || {
+        runs.set(runs.get() + 1);
+        Ok(crate::pictures::test_support::video::clip_info())
+    };
+    cache.get_or_probe(file.path(), ok).unwrap();
+    assert_eq!(runs.get(), 2, "an old failed start probes again");
+    let unreadable = || {
+        runs.set(runs.get() + 1);
+        Err(std::io::Error::from(std::io::ErrorKind::InvalidData))
+    };
+    let other = tempfile::NamedTempFile::new().unwrap();
+    cache.get_or_probe(other.path(), unreadable).unwrap_err();
+    cache.get_or_probe(other.path(), unreadable).unwrap_err();
+    assert_eq!(runs.get(), 3, "the answer of ffprobe stays");
+}
+
 #[test]
 fn cache_probes_until_file_changes() {
     let cache = ProbeCache::new(8);

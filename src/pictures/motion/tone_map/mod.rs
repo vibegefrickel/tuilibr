@@ -19,6 +19,7 @@ use math::{convert_sdr, tone_map};
 use moxcms::ColorProfile;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Once;
 
 impl Hdr {
     /// `None` for an SDR `color_transfer` name.
@@ -256,6 +257,12 @@ pub(in crate::pictures::motion) fn cube_file(dirs: &[&Path], cube: Cube) -> Opti
 }
 
 fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
+    static SWEPT: Once = Once::new();
+    cube_file_swept(dir, cube, &SWEPT)
+}
+
+/// `cube_file_in` with the mark `swept` of the one sweep of a session, so that a test has its own.
+fn cube_file_swept(dir: &Path, cube: Cube, swept: &Once) -> Option<PathBuf> {
     let file = dir.join(cube.file_name());
     // The filter graph of ffmpeg reads these characters as syntax.
     let safe = file.to_str()?.chars().all(|character| {
@@ -267,7 +274,11 @@ fn cube_file_in(dir: &Path, cube: Cube) -> Option<PathBuf> {
     }
     // The atomic write: a second app process or a parallel thumbnail job never reads half a cube.
     // The app reuses each file that exists, so the write syncs: a power loss leaves no cut cube.
-    if !file.is_file() {
+    if file.is_file() {
+        // A build with a new version can find all its cubes there, from another app. The old
+        // cubes then go with the first cube of the session.
+        swept.call_once(|| remove_old_cubes(dir));
+    } else {
         crate::files::write_atomic(&file, cube.text().as_bytes(), None).ok()?;
         remove_old_cubes(dir);
     }
