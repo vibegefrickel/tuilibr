@@ -16,8 +16,20 @@ fn byte(value: u32) -> u8 {
     u8::try_from(value).unwrap()
 }
 
-/// Every checked-in SDR still that the build decodes. The HDR files resize in 16 bit before the
-/// tone map, and `decode::hdr` tests them.
+/// Whether the build has a decoder for the format of `path`.
+fn decoder_built(path: &Path) -> bool {
+    match path.extension().and_then(|extension| extension.to_str()) {
+        Some("jxl") => cfg!(feature = "jxl"),
+        Some("heic" | "avif") => {
+            cfg!(feature = "heic") || cfg!(all(feature = "sips", target_os = "macos"))
+        }
+        _ => true,
+    }
+}
+
+/// Every checked-in SDR still of a format that the build decodes. Each one must decode: a fixture
+/// that fails is a broken decoder, not a fixture to skip. The HDR files resize in 16 bit before
+/// the tone map, and `decode::hdr` tests them.
 fn still_fixtures() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = ["color", "png", "jxl"]
         .iter()
@@ -25,9 +37,11 @@ fn still_fixtures() -> Vec<PathBuf> {
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.is_file() && path.extension().is_none_or(|e| e != "sh"))
         .chain(["still.png", "still.gif", "still.webp", "still.avif"].map(fixture))
+        .filter(|path| decoder_built(path))
         .filter(|path| {
-            decode_image(path, None, EmbeddedThumbnail::Deny)
-                .is_ok_and(|decoded| !crate::pictures::decode::hdr::is_hdr(&decoded.color))
+            let decoded = decode_image(path, None, EmbeddedThumbnail::Deny)
+                .unwrap_or_else(|error| panic!("{path:?}: {error}"));
+            !crate::pictures::decode::hdr::is_hdr(&decoded.color)
         })
         .collect();
     paths.sort();

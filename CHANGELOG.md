@@ -95,8 +95,13 @@ raises the patch version.
 - `Spoken::parse` read no time from `Bern 3 pm`. A separate `pm` now marks a bare hour after
   other words too.
 - `Spoken::parse` refused `29.2.` when the next 29 Feb was more than one year away.
+- `Spoken::parse` read `Freitag, 4.12.` as the rest `Freitag,` and the date. A weekday name can
+  now end in a comma.
+- `decode::dimensions` gave `None` for a Panasonic G9 RW2 after a sips wait of 5 s. The size of
+  an RW2 now comes from the sensor borders in its header, without sips.
 - A keyframe run that stalled for 5 s dropped the keyframes that came before. A short clip
-  without keyframes now gets the constant-rate run.
+  without keyframes now gets the constant-rate run. A run that gives no frame in 5 s still ends
+  the job.
 - A failed write of a frame lost the pending deletes of Kitty pictures. The next flush and
   `delete_all` now send them.
 - `detect_backend` removes the Kitty pixel files of the app that are older than 1 h. A crash

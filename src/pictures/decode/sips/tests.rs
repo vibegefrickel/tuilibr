@@ -18,6 +18,28 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+#[test]
+fn an_rw2_gives_its_size_from_the_sensor_borders_without_sips() {
+    // IFD0 with the borders top 10, left 18, bottom 7786 and right 10386, as SHORT values.
+    let mut bytes = b"IIU\0".to_vec();
+    bytes.extend(8_u32.to_le_bytes());
+    bytes.extend(4_u16.to_le_bytes());
+    for (tag, value) in [(4_u16, 10_u16), (5, 18), (6, 7786), (7, 10386)] {
+        bytes.extend(tag.to_le_bytes());
+        bytes.extend(3_u16.to_le_bytes());
+        bytes.extend(1_u32.to_le_bytes());
+        bytes.extend(value.to_le_bytes());
+        bytes.extend([0, 0]);
+    }
+    bytes.extend(0_u32.to_le_bytes());
+    let dir = test_dir();
+    let path = dir.path().join("P1000475.RW2");
+    std::fs::write(&path, &bytes).unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(dimensions(&path), Some((10368, 7776)));
+    assert!(started.elapsed() < Duration::from_secs(1), "no sips run");
+}
+
 fn sips_file(dir: &Path, format: &str) -> PathBuf {
     let png = dir.join("source.png");
     red_left_blue_right(64, 32).save(&png).unwrap();
@@ -604,9 +626,10 @@ fn decodes_real_file(name: &str) {
     }
     let stored = dimensions(path).expect("dimensions");
     let rotated = (stored.1, stored.0);
-    // Only a black develop gives way to the embedded JPEG.
+    // Only a develop that fails or comes out black gives way to the embedded JPEG. sips develops
+    // no RW2 of the high-resolution mode of a Panasonic G9.
     let preview = find(path).map(|jpeg| jpeg.shown_size());
-    let black_develop = || is_all_black(&decode(path, None).expect("sips develop").image);
+    let black_develop = || decode(path, None).map_or(true, |develop| is_all_black(&develop.image));
     let size = (full.width(), full.height());
     assert!(
         size == stored || size == rotated || (Some(size) == preview && black_develop()),

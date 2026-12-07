@@ -101,6 +101,7 @@ fn reads_each_date_word() {
         ("24. Dezember", date(2026, 12, 24)),
         ("29.2.", date(2028, 2, 29)),
         ("Fr. 4.12.", date(2026, 12, 4)),
+        ("Freitag, 4.12.", date(2026, 12, 4)),
         ("Fri 4 Dec", date(2026, 12, 4)),
         ("next friday 4.12.", date(2026, 12, 4)),
     ];
@@ -390,4 +391,98 @@ fn text_of_a_rest_that_starts_with_a_number_parses_back() {
         assert_eq!(parse(&value.text(today())), value, "{line}");
     }
     assert_eq!(parse("at 9 Bern").text(today()), "Bern at 9");
+}
+
+/// Each order of a place, a date phrase and a time phrase gives the three parts, and its text reads
+/// back to the same value. A bare hour is not in the list: in the middle of a line it stays text.
+#[test]
+fn realistic_lines_parse_and_read_back() {
+    let places = [
+        "Zell am See",
+        "Raum 3",
+        "Bus 7 nach Bern",
+        "42 Wall Street",
+        "Café am Markt",
+    ];
+    let dates = [
+        ("", None),
+        ("tomorrow", Some(date(2026, 11, 30))),
+        ("morgen", Some(date(2026, 11, 30))),
+        ("on friday", Some(date(2026, 12, 4))),
+        ("am Freitag", Some(date(2026, 12, 4))),
+        ("Fr.", Some(date(2026, 12, 4))),
+        ("next mo", Some(date(2026, 11, 30))),
+        ("18.5.", Some(date(2027, 5, 18))),
+        ("am 18.5.", Some(date(2027, 5, 18))),
+        ("18 May", Some(date(2027, 5, 18))),
+        ("on 18 May", Some(date(2027, 5, 18))),
+        ("18 May 2028", Some(date(2028, 5, 18))),
+        ("29.2.", Some(date(2028, 2, 29))),
+        ("in 3 days", Some(date(2026, 12, 2))),
+        ("in 3 Tagen", Some(date(2026, 12, 2))),
+        ("Übermorgen", Some(date(2026, 12, 1))),
+        ("day after tomorrow", Some(date(2026, 12, 1))),
+        ("Fr. 4.12.", Some(date(2026, 12, 4))),
+        ("Freitag, 4.12.", Some(date(2026, 12, 4))),
+        ("2026-12-04", Some(date(2026, 12, 4))),
+    ];
+    let times = [
+        ("", None, Anchor::At),
+        ("at 9", Some(at(9, 0)), Anchor::At),
+        ("um 9", Some(at(9, 0)), Anchor::At),
+        ("9 Uhr", Some(at(9, 0)), Anchor::At),
+        ("um 9 Uhr", Some(at(9, 0)), Anchor::At),
+        ("9:30", Some(at(9, 30)), Anchor::At),
+        ("around 9", Some(at(9, 0)), Anchor::Around),
+        ("~9", Some(at(9, 0)), Anchor::Around),
+        ("by 18", Some(at(18, 0)), Anchor::By),
+        ("3pm", Some(at(15, 0)), Anchor::At),
+        ("3 pm", Some(at(15, 0)), Anchor::At),
+        ("15:00", Some(at(15, 0)), Anchor::At),
+        ("gegen 9", Some(at(9, 0)), Anchor::Around),
+        ("bis 18 Uhr", Some(at(18, 0)), Anchor::By),
+    ];
+    let mut bad = Vec::new();
+    let mut count = 0;
+    for place in places {
+        for (date_text, want_date) in dates {
+            for (time_text, want_time, anchor) in times {
+                let orders = [
+                    [place, date_text, time_text],
+                    [place, time_text, date_text],
+                    [date_text, time_text, place],
+                    [time_text, date_text, place],
+                    [date_text, place, time_text],
+                    [time_text, place, date_text],
+                ];
+                for order in orders {
+                    let line = order
+                        .iter()
+                        .filter(|p| !p.is_empty())
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    count += 1;
+                    let want = spoken(place, want_date, want_time, anchor);
+                    match Spoken::parse(&line, today()) {
+                        Ok(value) if value == want => {
+                            let text = value.text(today());
+                            match Spoken::parse(&text, today()) {
+                                Ok(back) if back == value => {}
+                                back => bad.push(format!("TRIP {line:?} -> {text:?} -> {back:?}")),
+                            }
+                        }
+                        got => bad.push(format!("PARSE {line:?} -> {got:?}")),
+                    }
+                }
+            }
+        }
+    }
+    assert!(count > 8_000, "{count} lines");
+    assert!(
+        bad.is_empty(),
+        "{} of {count} lines:\n{}",
+        bad.len(),
+        bad.join("\n")
+    );
 }

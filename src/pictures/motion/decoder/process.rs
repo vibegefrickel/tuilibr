@@ -384,9 +384,10 @@ mod tests {
         let pid = stream.child.as_ref().unwrap().id().to_string();
         let started = std::time::Instant::now();
         drop(stream);
+        // A drop that waits for the sleep takes 30 s. The reap of the exit runs on a thread.
         assert!(
-            started.elapsed() < Duration::from_millis(100),
-            "the drop waits neither for the sleep nor for the exit"
+            started.elapsed() < Duration::from_secs(5),
+            "the drop does not wait for the sleep"
         );
         // `kill -0` finds a process until its parent reaps it, a zombie too.
         crate::pictures::test_support::video::wait_until(|| {

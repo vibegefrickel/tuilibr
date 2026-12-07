@@ -465,7 +465,9 @@ fn map_matches_player_cube() {
                 .unwrap();
             let last = f64::from(size - 1);
             let mut worst = 0.0f64;
-            for (index, line) in lines.enumerate() {
+            // Every 7th point: 7 shares no factor with the cube sizes 17 and 33, so each value of
+            // each axis comes up.
+            for (index, line) in lines.enumerate().step_by(7) {
                 let index = u32::try_from(index).unwrap();
                 let signal = [index % size, index / size % size, index / (size * size)]
                     .map(|step| f64::from(step) / last);

@@ -6,43 +6,17 @@ use ratatui::style::Color;
 
 use super::super::{Icon, Look, Weight};
 
-/// The Nerd Font code point of each icon, from the table of `docs/icons.md`.
-const CODE_POINTS: [(Icon, u32); 34] = [
-    (Icon::FlowerTulip, 0xF09F1),
-    (Icon::Sun, 0xF0599),
-    (Icon::Leaf, 0xF032A),
-    (Icon::Snowflake, 0xF0717),
-    (Icon::Backpack, 0xF0E10),
-    (Icon::CookingPot, 0xF065A),
-    (Icon::Wrench, 0xF05B7),
-    (Icon::FirstAidKit, 0xF06EF),
-    (Icon::TShirt, 0xF0A7B),
-    (Icon::Bicycle, 0xF109C),
-    (Icon::PersonSimpleHike, 0xF0D7F),
-    (Icon::PersonSimpleRun, 0xF046E),
-    (Icon::PersonSimpleWalk, 0xF0583),
-    (Icon::Train, 0xF052C),
-    (Icon::Bus, 0xF00E7),
-    (Icon::Path, 0xF0D3D),
-    (Icon::CoatHanger, 0xF02C8),
-    (Icon::ListChecks, 0xF0756),
-    (Icon::User, 0xF0004),
-    (Icon::Users, 0xF000E),
-    (Icon::Video, 0xF040B),
-    (Icon::FolderSimple, 0xF024B),
-    (Icon::ArrowElbowLeftUp, 0xF17BD),
-    (Icon::Image, 0xF02E9),
-    (Icon::Play, 0xF040A),
-    (Icon::Moon, 0xF0594),
-    (Icon::Cloud, 0xF0590),
-    (Icon::CloudSun, 0xF0595),
-    (Icon::CloudMoon, 0xF0F31),
-    (Icon::CloudRain, 0xF0597),
-    (Icon::CloudSnow, 0xF0598),
-    (Icon::CloudFog, 0xF0591),
-    (Icon::CloudLightning, 0xF0593),
-    (Icon::Question, 0xF0625),
-];
+/// The rows of the icon table of `docs/icons.md`: the variant and the Nerd Font code point.
+fn documented_code_points() -> Vec<(String, u32)> {
+    include_str!("../../../docs/icons.md")
+        .lines()
+        .filter_map(|line| {
+            let variant = line.strip_prefix("| `")?.split('`').next()?;
+            let point = line.trim_end().strip_suffix(" |")?.rsplit("U+").next()?;
+            Some((variant.to_owned(), u32::from_str_radix(point, 16).ok()?))
+        })
+        .collect()
+}
 
 #[test]
 fn every_icon_has_a_unique_name() {
@@ -75,9 +49,14 @@ fn every_glyph_is_unique_and_in_the_private_use_area() {
 
 #[test]
 fn the_glyphs_have_the_code_points_of_the_table() {
-    assert_eq!(Icon::ALL.len(), CODE_POINTS.len());
-    for ((icon, point), listed) in CODE_POINTS.iter().zip(Icon::ALL) {
-        assert_eq!(icon, listed, "the table and `Icon::ALL` share the order");
+    let rows = documented_code_points();
+    assert_eq!(Icon::ALL.len(), rows.len(), "{rows:?}");
+    for ((variant, point), icon) in rows.iter().zip(Icon::ALL) {
+        assert_eq!(
+            *variant,
+            format!("{icon:?}"),
+            "the table and `Icon::ALL` share the order"
+        );
         assert_eq!(u32::from(icon.glyph()), *point, "{icon:?}");
     }
 }

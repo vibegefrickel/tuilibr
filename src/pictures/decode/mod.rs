@@ -12,6 +12,8 @@ pub mod heif_boxes;
 pub mod jxl;
 #[cfg(feature = "heic")]
 pub mod libheif;
+#[cfg(test)]
+mod mutations;
 pub mod raster;
 pub mod screen;
 #[cfg(all(feature = "sips", target_os = "macos"))]

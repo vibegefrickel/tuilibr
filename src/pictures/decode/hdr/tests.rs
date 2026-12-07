@@ -186,7 +186,7 @@ fn reference(name: &str, target: ColorTarget) -> RgbaImage {
 }
 
 /// The mean of each patch center of the 8x4 chart. The center skips the resize edges.
-fn patch_means(image: &RgbaImage) -> Vec<[f32; 3]> {
+fn chart_means(image: &RgbaImage) -> Vec<[f32; 3]> {
     let (width, height) = image.dimensions();
     let (patch_w, patch_h) = (width / 8, height / 4);
     let mut means = Vec::new();
@@ -209,9 +209,9 @@ fn patch_means(image: &RgbaImage) -> Vec<[f32; 3]> {
 
 /// The largest channel difference in levels per patch.
 fn differences(image: &RgbaImage, reference: &RgbaImage) -> Vec<f32> {
-    patch_means(image)
+    chart_means(image)
         .iter()
-        .zip(patch_means(reference))
+        .zip(chart_means(reference))
         .map(|(ours, theirs)| {
             ours.iter()
                 .zip(theirs)
@@ -273,8 +273,8 @@ fn clli_fixtures_use_own_peak() {
         .unwrap();
         assert_eq!(image.peak, Some(4000.0), "{name}");
         let mapped = image.tone_mapped(None, ColorTarget::Srgb).image.to_rgba8();
-        let default = patch_means(&reference("pq.avif", ColorTarget::Srgb));
-        let own = patch_means(&mapped);
+        let default = chart_means(&reference("pq.avif", ColorTarget::Srgb));
+        let own = chart_means(&mapped);
         // The gray patch at the signal 0.75 holds about 1000 nits.
         assert!(own[6][1] + 10.0 < default[6][1], "{name}: {own:?}");
     }
@@ -285,7 +285,7 @@ fn clli_fixtures_use_own_peak() {
 /// The PNG `cLLI` chunk and the JPEG XL `intensity_target` move the roll-off like `clli` does.
 #[test]
 fn png_and_jxl_use_own_peak() {
-    let default = patch_means(&reference("pq.png", ColorTarget::Srgb));
+    let default = chart_means(&reference("pq.png", ColorTarget::Srgb));
     let decodes = |name: &&str| {
         cfg!(feature = "jxl")
             || std::path::Path::new(name)
@@ -304,7 +304,7 @@ fn png_and_jxl_use_own_peak() {
         .unwrap();
         assert_eq!(image.peak, Some(4000.0), "{name}");
         let mapped = image.tone_mapped(None, ColorTarget::Srgb).image.to_rgba8();
-        assert!(patch_means(&mapped)[6][1] + 10.0 < default[6][1], "{name}");
+        assert!(chart_means(&mapped)[6][1] + 10.0 < default[6][1], "{name}");
     }
     for name in ["pq.png", "pq.jxl", "pq-icc.jxl", "hlg.png", "hlg.jxl"]
         .into_iter()
@@ -387,7 +387,7 @@ fn fixture_gray_ramps_stay_neutral() {
     for name in fixtures() {
         let path = fixture(&format!("hdr/{name}"));
         let image = decode_image(&path, None, EmbeddedThumbnail::Deny).unwrap();
-        let ramp = &patch_means(&image.tone_mapped(None, ColorTarget::Srgb).image.to_rgba8())[..8];
+        let ramp = &chart_means(&image.tone_mapped(None, ColorTarget::Srgb).image.to_rgba8())[..8];
         for gray in ramp {
             let spread = gray.iter().copied().fold(0.0, f32::max)
                 - gray.iter().copied().fold(255.0, f32::min);

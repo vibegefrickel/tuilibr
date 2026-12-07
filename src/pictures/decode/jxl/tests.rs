@@ -411,7 +411,7 @@ fn box_header_across_a_read_keeps_its_bytes() {
     assert_eq!(super::exif(&path).as_deref(), Some(&tiff[..]));
 }
 
-/// Compare a real file with a djxl rendering into 8-bit sRGB:
+/// Compare a real file with a djxl rendering into 8-bit sRGB pixels (`docs/pictures.md`):
 /// `<APP>_TEST_JXL=a.jxl <APP>_TEST_JXL_REF=a.png`. The test prints the differences in levels
 /// and fails above 4 levels. `<APP>_TEST_JXL_MAX` sets another limit. `<APP>_TEST_JXL_OUT`
 /// writes the decode.

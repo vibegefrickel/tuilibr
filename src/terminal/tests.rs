@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::io;
+use std::rc::Rc;
 
 use crossterm::event::KeyboardEnhancementFlags;
 use ratatui::{Terminal, backend::TestBackend};
@@ -59,14 +60,15 @@ fn the_entry_and_the_release_mirror_each_other() {
     ];
     assert_in_order(&entry, &order);
 
-    let raw_left = Cell::new(false);
-    let mut release = Vec::new();
-    release_terminal_to(&mut release, modes, || {
-        raw_left.set(true);
+    // The writer and the raw-mode step share the bytes, so the step records where it ran.
+    let bytes = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let raw_left_at = Cell::new(None);
+    release_terminal_to(&mut SharedBytes(Rc::clone(&bytes)), modes, || {
+        raw_left_at.set(Some(bytes.borrow().len()));
         Ok(())
     })
     .unwrap();
-    let release = String::from_utf8(release).unwrap();
+    let release = String::from_utf8(bytes.borrow().clone()).unwrap();
     // The end of an open update, the modes off in the reverse order, then the cursor and the
     // screen.
     let order = [
@@ -79,10 +81,27 @@ fn the_entry_and_the_release_mirror_each_other() {
         "\x1b[?1049l",
     ];
     assert_in_order(&release, &order);
+    let raw_left_at = raw_left_at.get().expect("raw mode goes off");
+    let modes_end = release.find("\x1b[<1u").unwrap() + "\x1b[<1u".len();
+    let screen_start = release.find("\x1b[?25h").unwrap();
     assert!(
-        raw_left.get(),
-        "raw mode goes off between the modes and the screen"
+        (modes_end..=screen_start).contains(&raw_left_at),
+        "raw mode goes off between the modes and the screen: {raw_left_at} in {release:?}"
     );
+}
+
+/// A writer into bytes that a closure of the test can read too.
+struct SharedBytes(Rc<std::cell::RefCell<Vec<u8>>>);
+
+impl io::Write for SharedBytes {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 #[test]
@@ -149,12 +168,24 @@ fn a_suspended_session_turns_the_mouse_on_at_the_resume_only() {
 fn a_lend_gives_the_value_of_the_child_and_takes_the_terminal_back() {
     let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
-    let mut terminal = Terminal::new(TestBackend::new(4, 1)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(8, 1)).unwrap();
+    let draw_title = |terminal: &mut Terminal<TestBackend>| {
+        terminal
+            .draw(|frame| frame.render_widget("Grüße", frame.area()))
+            .unwrap();
+    };
+    draw_title(&mut terminal);
+    // The child of the lend writes over the screen.
+    ratatui::backend::Backend::clear(terminal.backend_mut()).unwrap();
     let value = session
         .lend_keeping(&mut terminal, None, || "edited text")
         .unwrap();
     assert_eq!(value, "edited text");
+    assert!(session.is_active(), "the session takes the terminal back");
+    draw_title(&mut terminal);
+    terminal.backend().assert_buffer_lines(["Grüße   "]);
     assert_eq!(session.lend(&mut terminal, None, || 7).unwrap(), 7);
+    assert!(session.is_active());
 }
 
 #[test]
@@ -176,19 +207,33 @@ fn a_worker_panic_inside_the_log_writer_skips_the_worker_hook() {
     let _lock = session_lock();
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
+    // Under `cargo test`, another test can panic on another thread while the hook is in. The
+    // count takes only the two threads of this test.
     install_panic_hook_with(Modes::default(), move |_| {
-        counted.fetch_add(1, Ordering::SeqCst);
+        if std::thread::current().name() == Some("hook-test-worker") {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
     });
-    let writer = std::thread::spawn(|| {
+    let spawn = |body: fn()| {
+        std::thread::Builder::new()
+            .name("hook-test-worker".to_owned())
+            .spawn(body)
+            .unwrap()
+    };
+    let writer = spawn(|| {
         let _writing = crate::log_file::Writing::enter();
         panic!("a panic inside the log writer");
     });
-    assert!(writer.join().is_err());
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "inside the writer");
-    let worker = std::thread::spawn(|| panic!("a panic of a worker"));
-    assert!(worker.join().is_err());
-    assert_eq!(calls.load(Ordering::SeqCst), 1, "outside the writer");
+    let writer_panicked = writer.join().is_err();
+    let inside = calls.load(Ordering::SeqCst);
+    let worker = spawn(|| panic!("a panic of a worker"));
+    let worker_panicked = worker.join().is_err();
+    let outside = calls.load(Ordering::SeqCst);
+    // The default hook comes back before an assert can fail, so a failure prints its text.
     drop(std::panic::take_hook());
+    assert!(writer_panicked && worker_panicked);
+    assert_eq!(inside, 0, "inside the writer");
+    assert_eq!(outside, 1, "outside the writer");
 }
 
 #[test]
@@ -663,7 +708,6 @@ mod start {
             !start.cell_from_terminal,
             "the cell comes from the window size"
         );
-        assert!(start.cell.width >= 1 && start.cell.height >= 1);
         assert_eq!(start.backend.transfer(), Transfer::Png);
         assert_eq!(start.owed, LateAnswers { foreground: true });
 

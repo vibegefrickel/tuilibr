@@ -8,9 +8,7 @@
 
 use super::Tools;
 use super::decoder::{Decoder, LoopSampling, Pipeline, loop_args, with_fallback};
-use super::first_frame::{
-    FIRST_FRAME_TIMEOUT, convert_first_frame, cube_dirs, decoder_of, first_frame_cube,
-};
+use super::first_frame::{convert_first_frame, cube_dirs, decoder_of, first_frame_cube};
 use super::frame_box::{frame_box, rgba_bytes};
 use super::probe::VideoInfo;
 use crate::pictures::decode::color;
@@ -96,6 +94,13 @@ const KEPT_KEYFRAMES: usize = 4 * VIDEO_LOOP_FRAMES;
 pub(super) const MIN_ANIMATION_FPS: f64 = 1.0 / 60.0;
 
 const CANCEL_POLL: Duration = Duration::from_millis(20);
+
+/// The wait of a run for its next frame. The tests wait 200 ms: their fake streams stall on
+/// purpose, and the real wait costs 5 s per test.
+#[cfg(not(test))]
+const FRAME_TIMEOUT: Duration = super::first_frame::FIRST_FRAME_TIMEOUT;
+#[cfg(test)]
+const FRAME_TIMEOUT: Duration = Duration::from_millis(200);
 
 /// [`decode_loop`] with the programs of `tools` and the cube folders below `cache_dir`.
 pub fn loop_of(
@@ -190,9 +195,16 @@ impl Run<'_> {
         // A clip with no length can run for hours: cap its frames.
         let cap = (duration <= 0.0).then_some(KEPT_KEYFRAMES);
         let short = duration > 0.0 && duration <= SHORT_CLIP_SECONDS;
-        // A short clip without keyframes still has the constant-rate run.
+        // A short clip without keyframes still has the constant-rate run. A run that gave no
+        // frame in time ends the job: a second run waits the same time.
         let keyframes = match self.frames(LoopSampling::Keyframes(cap)) {
-            Err(error) if !short || error.kind() == io::ErrorKind::Interrupted => {
+            Err(error)
+                if !short
+                    || matches!(
+                        error.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::TimedOut
+                    ) =>
+            {
                 return Err(error);
             }
             keyframes => keyframes,
@@ -262,7 +274,7 @@ impl Run<'_> {
         Ok(frames)
     }
 
-    /// A frame that does not come within `FIRST_FRAME_TIMEOUT` kills the run with `TimedOut`.
+    /// A frame that does not come within [`FRAME_TIMEOUT`] kills the run with `TimedOut`.
     /// The cancel flag kills it within [`CANCEL_POLL`] with `Interrupted`.
     fn run(&self, sampling: LoopSampling, pipeline: Pipeline) -> io::Result<Vec<RgbaImage>> {
         if self.cancel.load(Ordering::Relaxed) {
@@ -297,7 +309,7 @@ impl Run<'_> {
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     waited += CANCEL_POLL;
-                    if waited >= FIRST_FRAME_TIMEOUT {
+                    if waited >= FRAME_TIMEOUT {
                         // A stall after some keyframes keeps them, as a slow seek point does.
                         if matches!(sampling, LoopSampling::Keyframes(_)) && !spread.kept.is_empty()
                         {
@@ -785,6 +797,22 @@ mod tests {
         assert_eq!(frames.frames.len(), VIDEO_LOOP_FRAMES);
     }
 
+    /// A short clip whose keyframe run gives no frame in time gets no second run.
+    #[test]
+    fn a_short_clip_stops_at_timeout() {
+        let decoder = fake_decoder(clip(4.0));
+        let result = decode_loop(
+            decoder.as_ref(),
+            Path::new("ffmpeg"),
+            Path::new("clip.mp4"),
+            TARGET,
+            &[],
+            &AtomicBool::new(false),
+        );
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert_eq!(decoder.starts().len(), 1, "no constant-rate run");
+    }
+
     /// A long clip that ffmpeg cannot decode: the first point fails in both pipelines.
     #[test]
     fn a_clip_without_frames_stops_after_the_first_point() {
@@ -956,6 +984,8 @@ mod tests {
             &[],
             &AtomicBool::new(false),
         );
-        result.unwrap_err();
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{error}");
+        assert_eq!(decoder.starts().len(), 1, "one keyframe run");
     }
 }

@@ -3,24 +3,22 @@
 ## Handoff
 
 - Date: 2026-12-07
-- Commit: 3cdca8f (the tag `v0.2.0` is on b6c5682 on origin)
-- Done: `frame::test_ground` and `GroundGuard` for the app tests. Each further Kitty chunk takes
-  the `q` key from `Keys::chunk` (`b3fb306`).
-- Done: two rounds of audit fixes (`fb75ff7`, `3cdca8f`). The rows are in `CHANGELOG.md` under
-  "Unreleased". The changes break `Keys::chunk`, `Spoken::parse`, `AppDirs::from_vars` and the
-  thumbnail key (`thumbnail-v25`).
-- Done: `probe_cached` keeps a failed probe too (`f81c29b`). A timeout probes again after 60 s
-  (uncommitted).
-- Done: agendr, youtr and schnattr pass `just check` against the audit fixes. agendr changes its
-  own am/pm guard, so that `1 pm Bern` gives 13:00 there too. schnattr changes one context text
-  in `src/paths.rs:133`, because the error of tuilibr now names the cause.
+- Commit: 4c0a396 (the tag `v0.2.0` is on b6c5682 on origin)
+- Done: the third audit (`4c0a396`): eight fixes with tests, rows in `CHANGELOG.md`
+  ("Unreleased / Fixed"). The five apps pass `just check` against it with no change.
+- Done (uncommitted): a keyframe run without a frame in 5 s ends the job.
+- Done (uncommitted): the fourth round. Two new checks: `decode/mutations.rs` (damaged files, no
+  panic in 400 copies of each fixture) and 8,400 realistic `Spoken` lines. A run of the
+  real-file tests on `~/Pictures/phewr-test`. Its fixes: `Freitag, 4.12.`, the RW2 size without
+  sips, steady probe budget tests, a 200 ms frame wait in the loop tests, strict screen fixtures,
+  tests that check what they claim, test files that a failed test removes, one copy of each test
+  helper, and the sRGB note of the JXL reference in `docs/pictures.md`.
 - Open (agent): none.
-- Open (user): commit the probe retry and this handoff, the agendr guard fix and the schnattr `paths.rs` edit. Make
-  sure that phewr and glisr pass `just check` against 3cdca8f.
+- Open (user): commit the uncommitted work, see `git status`. phewr and agendr pass `just check`
+  against it with no change.
 - Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (918, 295 and 786 tests). The review of
-  cf25e0e..3cdca8f found no "Must fix" item. Its one "Should fix" item (the probe timeout) is
-  fixed. No worker runs.
+- Health on 2026-12-07: `just check` passes (926, 296 and 793 tests), and plain `cargo test`
+  passes too. No worker runs.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This

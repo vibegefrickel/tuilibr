@@ -200,7 +200,12 @@ mod tests {
     #[test]
     fn a_pause_without_a_reader_gives_up_and_resume_ends_it() {
         let pause = ReaderPause::default();
+        let started = std::time::Instant::now();
         pause.pause();
+        assert!(
+            started.elapsed() >= super::PAUSE_WAIT,
+            "the pause waits for an idle reader first"
+        );
         assert!(pause.is_paused());
         pause.resume();
         assert!(!pause.is_paused());

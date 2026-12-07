@@ -267,7 +267,7 @@ pub fn write_raf(path: &Path, orientation: Option<u32>) {
 }
 
 /// `write_raf` with the JPEG `jpeg` instead of the red one.
-pub fn write_raf_with_jpeg(path: &Path, jpeg: &[u8], orientation: Option<u32>) {
+fn write_raf_with_jpeg(path: &Path, jpeg: &[u8], orientation: Option<u32>) {
     let jpeg = match orientation {
         Some(orientation) => with_exif_orientation(jpeg, orientation),
         None => jpeg.to_vec(),

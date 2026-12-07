@@ -27,8 +27,26 @@ fn variables(values: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
     move |name| values.get(name).cloned()
 }
 
+/// The tests that make an edit file share `FILE_SEQUENCE`. Under `cargo test` they run as threads
+/// of one process, so each one holds this lock, and the sequence test sees its own numbers.
+fn edit_files() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// A kept edit file that the drop erases, also after a failed assert.
+struct KeptFile(std::path::PathBuf);
+
+impl Drop for KeptFile {
+    fn drop(&mut self) {
+        drop(fs::remove_file(&self.0));
+    }
+}
+
 #[test]
 fn edit_text_with_returns_the_text_that_the_editor_writes() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(
         directory.path(),
@@ -41,6 +59,7 @@ fn edit_text_with_returns_the_text_that_the_editor_writes() {
 /// The shell reads the command as git does: a quoted path with a space is one word.
 #[test]
 fn edit_text_with_reads_a_quoted_path_with_a_space() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let folder = directory.path().join("my editor");
     fs::create_dir(&folder).unwrap();
@@ -52,6 +71,7 @@ fn edit_text_with_reads_a_quoted_path_with_a_space() {
 
 #[test]
 fn edit_text_with_keeps_a_text_that_is_not_utf8() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(directory.path(), "printf 'Gr\\374\\337e\\n' > \"$1\"\n");
     let edited = edit_text_with(&command, "old", true).unwrap();
@@ -66,6 +86,7 @@ fn edit_text_with_keeps_a_text_that_is_not_utf8() {
 
 #[test]
 fn edit_text_with_joins_the_lines_for_a_one_line_field() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(
         directory.path(),
@@ -77,25 +98,30 @@ fn edit_text_with_joins_the_lines_for_a_one_line_field() {
 
 #[test]
 fn the_editor_gets_the_text_in_an_owner_only_file_that_the_edit_erases_after() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let record = directory.path().join("record");
+    // `cp -p` keeps the mode of the file on BSD and on GNU systems, unlike `stat -f`.
+    let copy = directory.path().join("copy");
     let script = format!(
-        "printf '%s\\n' \"$1\" > '{record}'\nstat -f %Lp \"$1\" >> '{record}'\ncat \"$1\" >> '{record}'\n",
-        record = record.display()
+        "printf '%s\\n' \"$1\" > '{record}'\ncp -p \"$1\" '{copy}'\n",
+        record = record.display(),
+        copy = copy.display()
     );
     let command = fake_editor(directory.path(), &script);
     let edited = edit_text_with(&command, "Grüße 🎉", true).unwrap();
     let recorded = fs::read_to_string(&record).unwrap();
-    let mut lines = recorded.lines();
-    let file_path = lines.next().unwrap();
-    assert_eq!(lines.next(), Some("600"));
-    assert_eq!(lines.next(), Some("Grüße 🎉"));
+    let file_path = recorded.lines().next().unwrap();
+    let mode = fs::metadata(&copy).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), "Grüße 🎉");
     assert_eq!(edited, "Grüße 🎉");
     assert!(!Path::new(file_path).exists());
 }
 
 #[test]
 fn edit_text_with_reports_a_non_zero_exit_and_erases_the_unchanged_file() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let record = directory.path().join("record");
     let script = format!(
@@ -114,12 +140,14 @@ fn edit_text_with_reports_a_non_zero_exit_and_erases_the_unchanged_file() {
 
 #[test]
 fn edit_text_with_keeps_a_changed_file_after_a_non_zero_exit() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let command = fake_editor(directory.path(), "printf 'new draft' > \"$1\"\nexit 1\n");
     let result = edit_text_with(&command, "text", true);
     let Err(EditorError::Kept(status, path)) = &result else {
         panic!("expected a kept file, got {result:?}");
     };
+    let _kept = KeptFile(path.clone());
     assert_eq!(status.code(), Some(1));
     assert_eq!(fs::read_to_string(path).unwrap(), "new draft");
     let message = result.as_ref().unwrap_err().to_string();
@@ -127,11 +155,11 @@ fn edit_text_with_keeps_a_changed_file_after_a_non_zero_exit() {
         message.ends_with(&format!("1: your text is in {}", path.display())),
         "{message}"
     );
-    fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn edit_text_with_reports_a_program_that_does_not_start() {
+    let _files = edit_files();
     let directory = tempfile::tempdir().unwrap();
     let missing = directory.path().join("no-editor");
     let result = edit_text_with(&missing.display().to_string(), "text", true);
@@ -140,6 +168,7 @@ fn edit_text_with_reports_a_program_that_does_not_start() {
 
 #[test]
 fn edit_text_with_an_empty_command_reports_no_editor() {
+    let _files = edit_files();
     assert!(matches!(
         edit_text_with("", "text", true),
         Err(EditorError::NoEditor)
@@ -208,6 +237,7 @@ fn test_terminal() -> Terminal<TestBackend> {
 
 #[test]
 fn edit_field_puts_the_edited_text_into_the_field() {
+    let _files = edit_files();
     let mut field = TextField::from("old");
     let edit = edit_field(
         &mut test_terminal(),
@@ -229,6 +259,7 @@ fn edit_field_puts_the_edited_text_into_the_field() {
 
 #[test]
 fn edit_field_keeps_the_field_when_the_editor_fails() {
+    let _files = edit_files();
     let mut field = TextField::from("old");
     let edit = edit_field(
         &mut test_terminal(),
@@ -250,6 +281,7 @@ fn edit_field_keeps_the_field_when_the_editor_fails() {
 
 #[test]
 fn edit_field_starts_no_editor_when_the_release_fails() {
+    let _files = edit_files();
     let mut field = TextField::from("old");
     let mut started = false;
     let edit = edit_field(
@@ -280,6 +312,7 @@ fn edit_field_starts_no_editor_when_the_release_fails() {
 
 #[test]
 fn edit_field_keeps_the_edited_text_when_the_take_back_fails() {
+    let _files = edit_files();
     let mut field = TextField::from("old");
     let edit = edit_field(
         &mut test_terminal(),
@@ -305,6 +338,7 @@ fn edit_field_keeps_the_edited_text_when_the_take_back_fails() {
 
 #[test]
 fn edit_field_gives_the_editor_the_text_and_multi_line_unchanged() {
+    let _files = edit_files();
     for multi_line in [true, false] {
         let mut field = TextField::from("Grüße\naus Köln");
         let mut seen = None;
@@ -329,7 +363,8 @@ fn a_leftover_file_with_the_same_name_makes_the_next_sequence_number_run() {
 
     use super::{FILE_SEQUENCE, TemporaryFile};
 
-    // Other tests share the sequence, so the leftovers cover a block of numbers.
+    // The lock of `edit_files` keeps the other tests of this process away from the sequence.
+    let _files = edit_files();
     let first = FILE_SEQUENCE.load(Ordering::Relaxed);
     let leftovers: Vec<_> = (first..first + 4)
         .map(|sequence| {
@@ -353,4 +388,9 @@ fn a_leftover_file_with_the_same_name_makes_the_next_sequence_number_run() {
     }
     let path = path.unwrap();
     assert!(!leftovers.contains(&path));
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        name.ends_with(&format!("-{}.txt", first + 4)),
+        "the create skips the 4 leftovers: {name}"
+    );
 }

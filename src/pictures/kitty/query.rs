@@ -405,10 +405,10 @@ fn cell_pixel_size(ws: &crossterm::terminal::WindowSize) -> (u32, u32) {
 mod tests {
     use super::{
         BACKGROUND_QUERY, CELL_SIZE_QUERY, DEVICE_ATTRIBUTES_QUERY, FOREGROUND_QUERY,
-        LATE_ANSWER_GRACE, LateAnswers, PALETTE_QUERY, PROBE_TIMEOUT, all_answers_end,
-        cell_pixel_size, cell_size_report_end, foreground_end, parse_background,
-        parse_cell_size_report, parse_foreground, parse_palette, read_answer, read_start_answers,
-        start_and_palette, start_answers, start_answers_end, start_sequence,
+        LATE_ANSWER_GRACE, LateAnswers, PALETTE_QUERY, all_answers_end, cell_pixel_size,
+        cell_size_report_end, foreground_end, parse_background, parse_cell_size_report,
+        parse_foreground, parse_palette, read_answer, read_start_answers, start_and_palette,
+        start_answers, start_answers_end, start_sequence,
     };
     use crossterm::terminal::WindowSize;
     use std::io::Write;
@@ -867,14 +867,12 @@ mod tests {
         terminal.write_all(attributes).unwrap();
         let mut answer = Vec::new();
         let start = Instant::now();
-        read_start_answers(&mut tty, &mut answer, 1, start + PROBE_TIMEOUT);
+        // A far deadline: a read that waits for it, not for the grace, takes 2 s.
+        read_start_answers(&mut tty, &mut answer, 1, start + Duration::from_secs(2));
         let waited = start.elapsed();
         assert_eq!(answer, attributes);
         assert!(waited >= LATE_ANSWER_GRACE, "{waited:?}");
-        assert!(
-            waited + Duration::from_millis(50) < PROBE_TIMEOUT,
-            "{waited:?}"
-        );
+        assert!(waited < Duration::from_secs(1), "{waited:?}");
     }
 
     #[test]
@@ -939,13 +937,10 @@ mod tests {
         terminal.write_all(answer).unwrap();
         let mut read = Vec::new();
         let start = Instant::now();
-        read_start_answers(&mut tty, &mut read, 1, start + PROBE_TIMEOUT);
+        read_start_answers(&mut tty, &mut read, 1, start + Duration::from_secs(2));
         let waited = start.elapsed();
         assert_eq!(read, answer);
-        assert!(
-            waited + Duration::from_millis(50) < PROBE_TIMEOUT,
-            "{waited:?}"
-        );
+        assert!(waited < Duration::from_secs(1), "{waited:?}");
         let answers = start_answers(&read);
         assert_eq!(answers.foreground, None);
         assert_eq!(answers.late_answers, LateAnswers { foreground: true });

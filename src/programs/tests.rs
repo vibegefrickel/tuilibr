@@ -12,8 +12,8 @@ use super::output_within;
 use super::{Reaper, copy, find_on_path, is_openable_link, launch, open};
 use std::process::Command;
 
-/// An executable shell script `name` in `dir` with `body`.
-fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
+/// An executable shell script `name` in `dir` with `body`. The tests of `picker` take it too.
+pub(crate) fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
     fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
@@ -160,8 +160,10 @@ fn only_web_and_mail_links_open() {
 
 #[test]
 fn hanging_program_times_out_and_pipes_are_read() {
-    let mut command = Command::new("/bin/sh");
-    command.args(["-c", "sleep 30"]);
+    // `sleep` itself, not a shell: the kill reaches the direct child only, and a shell that forks
+    // leaves `sleep` alive with the pipes open.
+    let mut command = Command::new("sleep");
+    command.arg("30");
     let started = std::time::Instant::now();
     let error = output_within(command, Duration::from_millis(50)).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);

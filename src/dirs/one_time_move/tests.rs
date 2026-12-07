@@ -14,6 +14,14 @@ fn two_volumes(_: &Path, _: &Path) -> io::Result<()> {
     Err(io::ErrorKind::CrossesDevices.into())
 }
 
+/// True when the tests run as root, for example in a container. A mode then denies nothing, and
+/// a test of a denied access has nothing to test.
+fn runs_as_root() -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let probe = tempfile::tempdir().unwrap();
+    fs::metadata(probe.path()).unwrap().uid() == 0
+}
+
 fn write(path: &Path, text: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
@@ -163,6 +171,9 @@ fn across_volumes_a_file_moves_with_its_mode() {
 
 #[test]
 fn a_failed_copy_removes_the_part_copy_and_leaves_the_old_folder_whole() {
+    if runs_as_root() {
+        return;
+    }
     let (_root, old, new) = old_and_new();
     let locked = old.join("deep/locked");
     write(&locked, "locked");
@@ -226,6 +237,9 @@ fn a_rename_error_of_another_kind_copies_nothing_and_names_both_paths() {
 
 #[test]
 fn an_old_entry_that_cannot_go_gives_the_copy_and_the_error() {
+    if runs_as_root() {
+        return;
+    }
     let (_root, old, new) = old_and_new();
     let old_file = old.join("a.txt");
     let new_file = new.join("a.txt");

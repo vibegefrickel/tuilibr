@@ -100,14 +100,17 @@ fn stalled_full_walk_and_retry_stay_in_one_budget() {
     let start = std::time::Instant::now();
     let error = super::probe_within(&program, &clip, Duration::from_millis(2000)).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    // The retry gets a quarter of the budget. A retry with the whole budget ends after 3.5 s.
+    assert!(error.to_string().contains("500ms"), "{error}");
     assert!(
-        start.elapsed() < Duration::from_millis(2600),
+        start.elapsed() < Duration::from_millis(3000),
         "{:?}",
         start.elapsed()
     );
 }
 
-/// A PQ clip without HDR10 metadata starts a frame probe. It gets only the rest of the budget.
+/// A PQ clip without HDR10 metadata starts a frame probe. It gets only the rest of the budget:
+/// after a stream probe of 1 s, the frame probe has 2 s, not a fresh 3 s.
 #[cfg(unix)]
 #[test]
 fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
@@ -116,7 +119,7 @@ fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("ffprobe");
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n  *'%+#1 '*) exec sleep 30 ;;\nesac\ncat <<'EOF'\n{json}\nEOF\n"
+        "#!/bin/sh\ncase \"$*\" in\n  *'%+#1 '*) exec sleep 30 ;;\nesac\nsleep 1\ncat <<'EOF'\n{json}\nEOF\n"
     );
     std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -124,11 +127,12 @@ fn frame_probe_stays_in_the_budget_of_the_stream_probe() {
     std::fs::write(&clip, "mov").unwrap();
 
     let start = std::time::Instant::now();
-    let info = super::probe_within(&program, &clip, Duration::from_millis(2000)).unwrap();
+    let info = super::probe_within(&program, &clip, Duration::from_millis(3000)).unwrap();
     assert_eq!(info.hdr, Some(Hdr::Pq), "{info:?}");
     assert_eq!(info.hdr_peak, None);
+    // The whole budget ends at 3 s. A fresh budget for the frame probe ends after 4 s.
     assert!(
-        start.elapsed() < Duration::from_millis(2600),
+        start.elapsed() < Duration::from_millis(3500),
         "{:?}",
         start.elapsed()
     );
@@ -252,45 +256,13 @@ fn software_mark_lasts_until_file_changes() {
     assert!(cache.get_or_probe(unprobed.path(), run).unwrap().hardware);
 }
 
-/// The first probe holds until the second caller had 100 ms to start its own ffprobe.
+/// The first probe holds until the second caller waits behind it or runs its own ffprobe.
 #[test]
 fn second_caller_waits_for_running_probe() {
-    let cache = ProbeCache::new(8);
-    let file = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(file.path(), "clip").unwrap();
-    let second_runs = AtomicUsize::new(0);
-    let (started_tx, started_rx) = mpsc::channel();
-    let (release_tx, release_rx) = mpsc::channel::<()>();
-    let (cache, path) = (&cache, file.path());
-    std::thread::scope(|scope| {
-        scope.spawn(move || {
-            cache.get_or_probe(path, || {
-                started_tx.send(()).unwrap();
-                release_rx.recv().unwrap();
-                Ok(crate::pictures::test_support::video::clip_info())
-            })
-        });
-        started_rx.recv().unwrap();
-        let second = scope.spawn(|| {
-            cache.get_or_probe(path, || {
-                second_runs.fetch_add(1, Ordering::SeqCst);
-                Ok(crate::pictures::test_support::video::clip_info())
-            })
-        });
-        for _ in 0..10 {
-            if second_runs.load(Ordering::SeqCst) > 0 {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        release_tx.send(()).unwrap();
-        second.join().unwrap().unwrap();
-    });
-    assert_eq!(
-        second_runs.load(Ordering::SeqCst),
-        0,
-        "one ffprobe per path"
-    );
+    let info = crate::pictures::test_support::video::clip_info();
+    let (result, runs) = second_caller_behind(Ok(info), false, false);
+    result.unwrap();
+    assert_eq!(runs, 0, "one ffprobe per path");
 }
 
 /// A second caller that waits behind a first probe that gives `first`. With `seeded`, the cache
@@ -331,8 +303,9 @@ fn second_caller_behind(
                 Ok(crate::pictures::test_support::video::clip_info())
             })
         });
-        // The first probe holds, so the second caller waits behind it.
-        while cache.lock().waiters == 0 {
+        // The first probe holds until the second caller waits behind it. A cache without the
+        // wait runs a second ffprobe at once, and the count shows it.
+        while cache.lock().waiters == 0 && second_runs.load(Ordering::SeqCst) == 0 {
             std::thread::sleep(Duration::from_millis(1));
         }
         release_tx.send(()).unwrap();

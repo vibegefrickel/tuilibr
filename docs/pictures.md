@@ -62,6 +62,12 @@ tuilibr::pictures::names::set_app_name(env!("CARGO_PKG_NAME"));
 
 Before the set, the name is `tuilibr`. The tests of the module run with that name, so the
 real-file tests read the variables `TUILIBR_TEST_*`. The cache key hashes `<app>-thumbnail-v25`.
+The reference PNG of `TUILIBR_TEST_JXL_REF` must hold sRGB pixels, as `djxl` writes them. The
+test reads no ICC profile: a PNG of `sips` keeps Display P3 and differs by up to 58 levels.
+Without `djxl`, convert the PNG first:
+`sips -m "/System/Library/ColorSync/Profiles/sRGB Profile.icc" a.png`.
+`TUILIBR_TEST_MUTATIONS=<count>` sets the damaged copies of each fixture in
+`decode/mutations.rs` (12 by default). A run with 400 copies takes about 80 s.
 
 ## The features
 

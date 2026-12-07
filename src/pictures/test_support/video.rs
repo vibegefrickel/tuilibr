@@ -1,4 +1,5 @@
-//! The fake decoder and the video helpers of the motion tests. No test starts a real ffmpeg.
+//! The fake decoder and the video helpers of the motion tests. The fake starts no ffmpeg.
+//! `real_ffmpeg`, `real_ffprobe` and `write_clip` serve the tests that run the real programs.
 #![expect(
     clippy::expect_used,
     reason = "the fake panics on a test without a run. `test-support` builds it outside cfg(test)"

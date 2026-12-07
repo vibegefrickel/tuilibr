@@ -324,14 +324,34 @@ pub fn shown_dimensions(path: &Path) -> Option<(u32, u32)> {
     Some(if turns { (size.1, size.0) } else { size })
 }
 
+/// The size of a Panasonic RW2: the sensor borders of IFD0 (tags 4 to 7: top, left, bottom and
+/// right). `None` for another file.
+fn rw2_size(path: &Path) -> Option<(u32, u32)> {
+    use crate::pictures::decode::tiff_ifd::{Source, read_ifd, tiff_order};
+    if !extensions::has_extension(path, &["rw2"]) {
+        return None;
+    }
+    let mut source = Source::open(path).ok()?;
+    let (order, offset) = tiff_order(&mut source, 0)?;
+    let ifd = read_ifd(&mut source, 0, offset, order)?;
+    let border = |tag| ifd.scalar(tag, order);
+    let width = border(7)?.checked_sub(border(5)?)?;
+    let height = border(6)?.checked_sub(border(4)?)?;
+    (width > 0 && height > 0).then_some((width, height))
+}
+
 /// True when sips missed the quarter turn that the embedded JPEG knows.
 fn preview_turns(size: (u32, u32), jpeg: &EmbeddedJpeg) -> bool {
     jpeg.orientation
         .is_some_and(|orientation| misses_turn(size, (jpeg.width, jpeg.height), orientation))
 }
 
-/// The stored pixel size, before the EXIF orientation.
+/// The stored pixel size, before the EXIF orientation. A Panasonic RW2 gives it from its header:
+/// sips reads no size of some RW2 files, after a wait of 5 s.
 fn stored_size(path: &Path) -> io::Result<(u32, u32)> {
+    if let Some(size) = rw2_size(path) {
+        return Ok(size);
+    }
     let args = [
         OsStr::new("-g"),
         OsStr::new("pixelWidth"),

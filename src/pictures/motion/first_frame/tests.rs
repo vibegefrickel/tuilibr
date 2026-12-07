@@ -9,20 +9,16 @@ use crate::pictures::motion::decoder::{Decoder, Pipeline, SystemDecoder};
 use crate::pictures::motion::probe::Samples;
 use crate::pictures::motion::tone_map::Hdr;
 use crate::pictures::motion::tone_map::Primaries;
+use crate::pictures::test_support::test_dir;
 use crate::pictures::test_support::video::{
     animation_info, fake_decoder, info_of, real_ffmpeg, real_ffprobe,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tempfile::TempDir;
 
 /// A fake run that never ends waits this long.
 const WAIT: Duration = Duration::from_secs(10);
-
-fn test_dir() -> TempDir {
-    tempfile::tempdir().unwrap()
-}
 
 /// `false` after a failed ffmpeg run.
 fn run_ffmpeg(program: &Path, args: &[&str]) -> bool {

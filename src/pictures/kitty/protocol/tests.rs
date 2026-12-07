@@ -8,6 +8,25 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use image::RgbaImage;
 use std::fs;
+use std::path::PathBuf;
+
+/// The pixel files that a write names. The drop removes them, also after a failed assert, so no
+/// test leaves raw pixels in `$TMPDIR`.
+struct PixelFiles(Vec<PathBuf>);
+
+impl PixelFiles {
+    fn of(bytes: &[u8]) -> Self {
+        Self(temp_file_paths(bytes))
+    }
+}
+
+impl Drop for PixelFiles {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            drop(fs::remove_file(path));
+        }
+    }
+}
 
 /// The low byte of a coordinate: a gradient that wraps every 256 pixels.
 fn byte(value: u32) -> u8 {
@@ -159,13 +178,12 @@ fn opaque_image_goes_out_as_rgb() {
     assert_eq!(png.as_bytes(), rgb);
 
     let file = transmit(&image, &options(None), Transfer::TempFile);
+    let files = PixelFiles::of(file.as_bytes());
     assert!(
         file.starts_with("\x1b_Ga=T,q=2,C=1,f=24,s=3,v=2,t=t;"),
         "{file}"
     );
-    let paths = temp_file_paths(file.as_bytes());
-    assert_eq!(fs::read(&paths[0]).unwrap(), rgb);
-    fs::remove_file(&paths[0]).unwrap();
+    assert_eq!(fs::read(&files.0[0]).unwrap(), rgb);
 }
 
 #[test]
@@ -187,13 +205,12 @@ fn transparent_pixel_keeps_alpha() {
     assert_eq!(png.as_bytes(), image.as_raw().as_slice());
 
     let file = transmit(&image, &options(None), Transfer::TempFile);
+    let files = PixelFiles::of(file.as_bytes());
     assert!(
         file.starts_with("\x1b_Ga=T,q=2,C=1,f=32,s=3,v=2,t=t;"),
         "{file}"
     );
-    let paths = temp_file_paths(file.as_bytes());
-    assert_eq!(fs::read(&paths[0]).unwrap(), *image.as_raw());
-    fs::remove_file(&paths[0]).unwrap();
+    assert_eq!(fs::read(&files.0[0]).unwrap(), *image.as_raw());
 }
 
 #[test]
@@ -265,6 +282,7 @@ fn a_transfer_with_errors_asks_for_them_in_each_chunk() {
 fn temp_file_transfer_writes_marked_file() {
     let image = RgbaImage::from_fn(300, 200, |x, y| image::Rgba([byte(x), byte(y), 7, byte(x)]));
     let encoded = transmit(&image, &options(Some(5)), Transfer::TempFile);
+    let files = PixelFiles::of(encoded.as_bytes());
 
     assert!(
         encoded.starts_with("\x1b_Ga=T,q=2,C=1,f=32,s=300,v=200,i=5,t=t;"),
@@ -281,9 +299,8 @@ fn temp_file_transfer_writes_marked_file() {
         "the sequence names the file, not the pixels"
     );
 
-    let paths = temp_file_paths(encoded.as_bytes());
-    assert_eq!(paths.len(), 1);
-    let path = &paths[0];
+    assert_eq!(files.0.len(), 1);
+    let path = &files.0[0];
     assert!(path.starts_with(std::env::temp_dir()));
     assert!(
         path.file_name()
@@ -294,7 +311,6 @@ fn temp_file_transfer_writes_marked_file() {
     assert_eq!(fs::read(path).unwrap(), *image.as_raw());
     let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(path).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o600, "only the user reads the pixels");
-    fs::remove_file(path).unwrap();
 }
 
 #[test]
@@ -347,6 +363,10 @@ fn transient_hint_only_when_asked() {
     for transfer in [Transfer::Direct, Transfer::Png, Transfer::TempFile] {
         let with = transmit(&image, &hinted, transfer);
         let without = transmit(&image, &options(Some(5)), transfer);
+        let _files = (
+            PixelFiles::of(with.as_bytes()),
+            PixelFiles::of(without.as_bytes()),
+        );
         // The control keys of the first command, before the payload.
         let keys = |text: &str| -> Vec<String> {
             let first = text.split("\x1b_G").nth(1).unwrap();
@@ -366,12 +386,6 @@ fn transient_hint_only_when_asked() {
             !keys(&without).iter().any(|key| key.starts_with("N=")),
             "{transfer:?}"
         );
-        for path in temp_file_paths(with.as_bytes())
-            .into_iter()
-            .chain(temp_file_paths(without.as_bytes()))
-        {
-            fs::remove_file(path).unwrap();
-        }
     }
 }
 
@@ -448,10 +462,9 @@ fn frame_chunks_name_image_and_gap() {
     let opaque = RgbaImage::from_pixel(2, 1, image::Rgba([1, 2, 3, 255]));
     let mut out = Vec::new();
     transmit_frame_to(&mut out, (&opaque).into(), 9, 0, Transfer::TempFile, true).unwrap();
-    for path in temp_file_paths(&out) {
-        assert_eq!(fs::read(&path).unwrap(), [1, 2, 3, 255, 1, 2, 3, 255]);
-        fs::remove_file(path).unwrap();
-    }
+    let files = PixelFiles::of(&out);
+    assert_eq!(files.0.len(), 1);
+    assert_eq!(fs::read(&files.0[0]).unwrap(), [1, 2, 3, 255, 1, 2, 3, 255]);
     let text = String::from_utf8(out).unwrap();
     assert!(
         text.starts_with("\x1b_Ga=f,q=2,f=32,s=2,v=1,i=9,z=1,N=1,t=t;"),
@@ -464,25 +477,23 @@ fn opaque_frame_keeps_rgba() {
     let image = RgbaImage::from_pixel(4, 2, image::Rgba([1, 2, 3, 255]));
     let mut frame = Vec::new();
     transmit_frame_to(&mut frame, (&image).into(), 9, 83, Transfer::TempFile, true).unwrap();
+    let frame_files = PixelFiles::of(&frame);
     let frame_text = String::from_utf8(frame.clone()).unwrap();
     assert!(
         frame_text.contains("a=f,q=2,f=32,s=4,v=2,i=9,z=83,N=1"),
         "{frame_text}"
     );
-    let paths = temp_file_paths(&frame);
     assert_eq!(
-        fs::metadata(&paths[0]).unwrap().len(),
+        fs::metadata(&frame_files.0[0]).unwrap().len(),
         4 * 2 * 4,
         "no RGB copy"
     );
     let root = transmit(&image, &options(Some(9)), Transfer::TempFile);
+    let _root_files = PixelFiles::of(root.as_bytes());
     assert!(
         root.contains("f=24"),
         "a still or a root frame goes out as RGB: {root}"
     );
-    for path in paths.into_iter().chain(temp_file_paths(root.as_bytes())) {
-        fs::remove_file(path).unwrap();
-    }
 }
 
 #[test]
@@ -498,13 +509,11 @@ fn only_temp_file_keeps_frame_rgba() {
     transmit_frame_to(&mut frame, (&image).into(), 9, 83, Transfer::Direct, true).unwrap();
     assert!(String::from_utf8(frame).unwrap().contains("f=24,"));
     let file = transmit_pixels(kept, &options(Some(9)), Transfer::TempFile);
+    let _files = PixelFiles::of(file.as_bytes());
     assert!(
         file.contains("f=32"),
         "the player path skips the scan: {file}"
     );
-    for path in temp_file_paths(file.as_bytes()) {
-        fs::remove_file(path).unwrap();
-    }
 }
 
 #[test]
