@@ -278,6 +278,8 @@ static PROBES: LazyLock<ProbeCache> = LazyLock::new(|| ProbeCache::new(PROBE_CAC
 /// The probe of `path` from the session cache, else a new probe.
 ///
 /// The thumbnail job probes each video of the grid, so the start of the player runs no `ffprobe`.
+/// A failed probe stays in the cache too: a second call for the unchanged file gives the same
+/// error kind and text at once.
 pub fn probe_cached(program: &Path, path: &Path) -> io::Result<VideoInfo> {
     PROBES.get_or_probe(path, || probe(program, path))
 }
@@ -312,8 +314,18 @@ struct ProbeCache {
     probed: Condvar,
 }
 
+/// The result of one probe. `io::Error` is not `Clone`, so an error keeps its kind and its text.
+type Probed = Result<VideoInfo, (io::ErrorKind, String)>;
+
+/// The probe result again as an `io::Result`.
+fn rebuilt(probed: &Probed) -> io::Result<VideoInfo> {
+    probed
+        .clone()
+        .map_err(|(kind, text)| io::Error::new(kind, text))
+}
+
 struct CacheState {
-    entries: LruCache<PathBuf, (FileStamp, VideoInfo)>,
+    entries: LruCache<PathBuf, (FileStamp, Probed)>,
     /// The paths whose ffprobe runs now.
     probing: HashSet<PathBuf>,
     /// The callers that wait now, so that a test releases a probe only after a wait started.
@@ -335,11 +347,11 @@ impl ProbeCache {
         }
     }
 
-    /// Only a success goes into the cache. A second caller for the same path waits for the
-    /// running probe, and the lock stays free while ffprobe runs. When that probe fails, the
-    /// waiter fails too and starts no second ffprobe, so that a stalled file holds the UI thread
-    /// for one time limit only. When that probe succeeds for another stamp, as for a file that
-    /// still grows, the waiter probes again.
+    /// A success and a failure both go into the cache, so that a stalled file holds the UI
+    /// thread for one time limit only. A second caller for the same path waits for the running
+    /// probe, and the lock stays free while ffprobe runs. When that probe panics, the waiter
+    /// fails and starts no second ffprobe. When that probe ends for another stamp, as for a file
+    /// that still grows, the waiter probes again.
     fn get_or_probe(
         &self,
         path: &Path,
@@ -348,15 +360,15 @@ impl ProbeCache {
         let stamp = FileStamp::read(path)?;
         let mut state = self.lock();
         // The stamp of the entry of `path` before the wait. An unchanged entry after the wait
-        // tells that the running probe stored nothing: it failed.
+        // tells that the running probe stored nothing: it panicked.
         let mut before_wait: Option<Option<FileStamp>> = None;
         loop {
             let cached = state
                 .entries
                 .get(path)
                 .filter(|(cached_stamp, _)| *cached_stamp == stamp);
-            if let Some((_, info)) = cached {
-                return Ok(info.clone());
+            if let Some((_, probed)) = cached {
+                return rebuilt(probed);
             }
             let entry = state
                 .entries
@@ -385,21 +397,23 @@ impl ProbeCache {
         state.probing.insert(path.to_path_buf());
         drop(state);
         let probing = Probing { cache: self, path };
-        let info = run()?;
+        let probed = run().map_err(|error| (error.kind(), error.to_string()));
+        let result = rebuilt(&probed);
         probing
             .cache
             .lock()
             .entries
-            .put(path.to_path_buf(), (stamp, info.clone()));
-        Ok(info)
+            .put(path.to_path_buf(), (stamp, probed));
+        result
     }
 
-    /// The entry of `path` for a file that still has the stamp of the entry. The cache keeps its
-    /// order.
+    /// The success of `path` for a file that still has the stamp of the entry. The cache keeps
+    /// its order.
     fn peek(&self, path: &Path) -> Option<VideoInfo> {
         let stamp = FileStamp::read(path).ok()?;
         let state = self.lock();
-        let (cached_stamp, info) = state.entries.peek(path)?;
+        let (cached_stamp, probed) = state.entries.peek(path)?;
+        let info = probed.as_ref().ok()?;
         (*cached_stamp == stamp).then(|| info.clone())
     }
 
@@ -408,7 +422,7 @@ impl ProbeCache {
         let Ok(stamp) = FileStamp::read(path) else {
             return;
         };
-        if let Some((cached_stamp, info)) = self.lock().entries.peek_mut(path)
+        if let Some((cached_stamp, Ok(info))) = self.lock().entries.peek_mut(path)
             && *cached_stamp == stamp
         {
             info.hardware = false;

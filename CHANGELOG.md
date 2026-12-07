@@ -62,6 +62,8 @@ raises the patch version.
 - `header_dimensions` gave a size with a zero side.
 - A HEIF file with two `ipma` boxes lost the properties of the first one.
 - A TIFF ICC profile between 10 MB and 16 MB was read in full and then not used.
+- `probe_cached` kept only a success. After a failed probe, the next call for the unchanged file
+  ran ffprobe again, also on the UI thread. The cache now keeps the error kind and text too.
 
 ## 0.2.0 (2026-12-07)
 

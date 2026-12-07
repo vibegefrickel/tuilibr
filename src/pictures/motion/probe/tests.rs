@@ -155,11 +155,23 @@ fn cache_probes_until_file_changes() {
         failed.is_err() && runs.get() == 2,
         "a missing file starts no probe"
     );
-    let error = || Err(std::io::Error::other("no video stream"));
+    let error = || {
+        runs.set(runs.get() + 1);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "no video stream",
+        ))
+    };
     let other = tempfile::NamedTempFile::new().unwrap();
     cache.get_or_probe(other.path(), error).unwrap_err();
+    let again = cache.get_or_probe(other.path(), run).unwrap_err();
+    assert_eq!(runs.get(), 3, "an error goes into the cache");
+    assert_eq!(again.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(again.to_string(), "no video stream");
+    assert!(cache.peek(other.path()).is_none(), "peek gives no error");
+    std::fs::write(other.path(), "a fixed clip").unwrap();
     cache.get_or_probe(other.path(), run).unwrap();
-    assert_eq!(runs.get(), 3, "an error does not go into the cache");
+    assert_eq!(runs.get(), 4, "a changed file probes again after an error");
 }
 
 #[test]
@@ -307,7 +319,7 @@ fn second_caller_behind(
 fn waiter_of_a_failed_probe_fails_too() {
     let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
     let (result, runs) = second_caller_behind(Err(timed_out), false, false);
-    result.unwrap_err();
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
     assert_eq!(runs, 0);
     let timed_out = std::io::Error::from(std::io::ErrorKind::TimedOut);
     let (result, runs) = second_caller_behind(Err(timed_out), true, false);
