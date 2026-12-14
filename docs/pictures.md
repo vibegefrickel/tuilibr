@@ -152,7 +152,7 @@ These rules make the output fast and keep every picture on screen:
    CAUTION: Do not expect a translucent box. Ghostty applies `background-opacity` only to the
    default ground, unless `background-opacity-cells` is on. A box with the explicit ground is
    opaque in a translucent window.
-5. **Terminal store.** The layer counts 4 bytes per pixel and stays under a budget of 128 MB. Above
+5. **Terminal store.** The layer counts 4 bytes per pixel and stays under a budget of 192 MB. Above
    it, the oldest pictures off screen get `a=d,d=I`. A clear or a lost picture keeps its id in
    `maybe_stored`. The next write starts with an `a=d,d=I` for each of these ids, before any
    transfer. Each such picture goes out again before it shows, so its old pixels have no use.
@@ -383,7 +383,7 @@ next to the item. Send the notes to the tuilibr session. "Green" means: no pictu
 no key is lost.
 
 1. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). In the Ghostty config, set
-   `image-storage-limit` below 128 MB (for example 64 MB). Open phewr on
+   `image-storage-limit` below 192 MB (for example 64 MB). Open phewr on
    `~/Pictures/iphone-20250401` and scroll ten pages. The transfers must stop after three lost
    pictures in ten seconds, and come back ten seconds later. Remove the setting after the test.
 2. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
@@ -453,9 +453,10 @@ no key is lost.
   them. The cost is one screen of pixels, 2.5 MB for a full schnattr screen. Nobody tested a
   resend of the placements only, with the self check, so the full resend stays (2026-11-17).
 - An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
-  realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (128 MB) keeps
-  each app below the quota of Ghostty (320 MB per surface). A retry needs a cap of one per
-  picture, and never for
-  `EINVAL`, or a full terminal gets the same transmit on every frame. If the budget grows above
-  160 MB, read this decision again (2026-11-17).
+  realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps
+  each app below the quota of Ghostty (320 MB per surface). The rest of 128 MB holds the
+  transfers of one pass and one picture outside the record, 85 MiB of RGBA at most. A retry needs
+  a cap of one per picture, and never for `EINVAL`, or a full terminal gets the same transmit on
+  every frame. The budget was 128 MB until 2026-12-14. Before the budget grows again, read this
+  decision again.
 - No release before Q1 2027, no Homebrew release. The users clone and build.
