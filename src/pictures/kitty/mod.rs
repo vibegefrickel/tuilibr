@@ -69,8 +69,6 @@ impl Write for GraphicsOutput {
 }
 
 /// The default sends the picture and places it at the cursor, without an id, at pixel size.
-///
-/// There is no pixel offset (`X=`, `Y=`): a box copy has whole cells.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DisplayOptions {
     /// The image id (`i=`). Without an id, the terminal cannot place or delete the image later.
@@ -86,6 +84,9 @@ pub struct DisplayOptions {
     /// Scale to this many rows (`r=`), and the terminal takes the columns from the aspect ratio.
     /// `cell_box` and `columns` win.
     pub rows: Option<u16>,
+    /// The pixel offset (`X=`, `Y=`) of the picture in its first cell. Each value must be below
+    /// the size of a cell. A transfer without a placement sends none.
+    pub offset: (u16, u16),
     /// Draw the picture below the cells with a background color (`z=` [`BELOW_BACKGROUNDS`]), so
     /// that a text badge with a background shows on top of the picture.
     pub below_backgrounds: bool,
@@ -414,6 +415,7 @@ mod tests {
                     cell_box: Some((5, 3)),
                     columns: None,
                     rows: None,
+                    offset: (0, 0),
                     below_backgrounds: false,
                     transmit_only: false,
                     transient: false,

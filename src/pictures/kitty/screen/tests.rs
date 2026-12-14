@@ -1,5 +1,5 @@
 //! The frame engine with a fake writer: the bytes of a send and a place, the diff, the deletes,
-//! the recovery after a clear and after a focus gain, the budget, the byte cap of a pass, the
+//! the recovery after a clear, the budget, the byte cap of a pass, the
 //! order of the screen, the pixel format, the layers and the self check.
 
 use super::{LOSS_WINDOW, MAX_LOSSES, Placements, Screen, Update};
@@ -416,42 +416,6 @@ fn the_quit_deletes_every_stored_picture() {
 }
 
 #[test]
-fn a_focus_gain_sends_the_pixels_again_and_keeps_the_budget_and_the_placements() {
-    // Each picture of 2 x 2 pixels counts 16 bytes, so the budget holds two of them.
-    let mut screen = Screen::with_budget(40);
-    let cells = |row| Rect::new(0, row, 4, 2);
-    update(&mut screen, &[(1, cells(0)), (2, cells(2))], &[]);
-    screen.focus_gained();
-    let after = update(&mut screen, &[(2, cells(2))], &[]);
-    assert_eq!(
-        after,
-        format!(
-            "{BEGIN}\x1b_Ga=d,d=i,i=1,p=1,q=2\x1b\\{}{END}",
-            sent(2, 1, cells(2))
-        ),
-        "nothing cleared the screen, so the old placement needs its delete, and 2 goes out again"
-    );
-    assert_eq!(
-        screen.stored_bytes(),
-        32,
-        "a resend replaces, it adds nothing"
-    );
-    assert_eq!(
-        update(&mut screen, &[(2, cells(2))], &[]),
-        "",
-        "one resend is enough"
-    );
-    let third = update(&mut screen, &[(2, cells(2)), (3, cells(4))], &[]);
-    assert!(
-        third.contains("a=d,d=I,i=1,"),
-        "1 still counts for the budget, so the trim deletes it: {third:?}"
-    );
-    assert_eq!(screen.stored_bytes(), 32);
-    let back = update(&mut screen, &[(1, cells(0))], &[]);
-    assert_eq!(sent_ids(&back), [1], "sent again");
-}
-
-#[test]
 fn a_picture_from_before_a_clear_still_gets_its_delete() {
     let mut screen = Screen::default();
     let cells = Rect::new(0, 0, 4, 2);
@@ -620,22 +584,6 @@ fn the_recovery_after_a_clear_keeps_the_byte_cap() {
     );
     let second = update(&mut screen, &wanted, &[]);
     assert_eq!(sent_ids(&second), [3]);
-}
-
-#[test]
-fn the_recovery_after_a_focus_gain_keeps_the_places_while_the_pixels_wait() {
-    let mut screen = Screen::default().with_pass_bytes(20);
-    let cells = |row| Rect::new(0, row, 4, 2);
-    let wanted = [(1, cells(0)), (2, cells(2)), (3, cells(4))];
-    update(&mut screen, &wanted, &[]);
-    update(&mut screen, &wanted, &[]);
-    screen.focus_gained();
-    let first = update(&mut screen, &wanted, &[]);
-    assert_eq!(sent_ids(&first), [1, 2]);
-    assert!(!first.contains("a=d"), "nothing goes: {first:?}");
-    assert_eq!(screen.waiting(), [3], "3 waits and keeps its placement");
-    assert_eq!(sent_ids(&update(&mut screen, &wanted, &[])), [3]);
-    assert_eq!(update(&mut screen, &wanted, &[]), "");
 }
 
 #[test]

@@ -96,6 +96,19 @@ fn transmit_only_uses_action_t() {
 }
 
 #[test]
+fn transmit_names_the_pixel_offset_of_a_placement() {
+    let options = |transmit_only| DisplayOptions {
+        offset: (3, 5),
+        transmit_only,
+        ..DisplayOptions::default()
+    };
+    let placed = transmit(&RgbaImage::new(2, 3), &options(false), Transfer::Direct);
+    assert!(placed.contains(",X=3,Y=5"), "{placed}");
+    let stored = transmit(&RgbaImage::new(2, 3), &options(true), Transfer::Direct);
+    assert!(!stored.contains(",X="), "no placement, no offset: {stored}");
+}
+
+#[test]
 fn transmit_names_cell_box() {
     let encoded = transmit(
         &RgbaImage::new(2, 3),
@@ -105,6 +118,7 @@ fn transmit_names_cell_box() {
             cell_box: Some((4, 2)),
             columns: None,
             rows: None,
+            offset: (0, 0),
             below_backgrounds: false,
             transmit_only: false,
             transient: false,

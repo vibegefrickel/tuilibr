@@ -204,6 +204,10 @@ fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: b
         (None, None, Some(rows)) => format!(",r={rows}"),
         (cell_box, _, _) => cell_box_keys(cell_box),
     };
+    let offset_part = match opts.offset {
+        (x, y) if !opts.transmit_only && (x, y) != (0, 0) => format!(",X={x},Y={y}"),
+        _ => String::new(),
+    };
     let action = if opts.transmit_only { 't' } else { 'T' };
     let hint = if opts.transient { ",N=1" } else { "" };
     let layer = if opts.below_backgrounds {
@@ -212,7 +216,7 @@ fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: b
         String::new()
     };
     format!(
-        "a={action},q={quiet},C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{layer}{hint}"
+        "a={action},q={quiet},C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{offset_part}{layer}{hint}"
     )
 }
 

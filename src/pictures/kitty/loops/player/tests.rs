@@ -343,58 +343,6 @@ fn pixels_of_gives_the_tick_frames_only() {
 }
 
 #[test]
-fn a_focus_gain_sends_the_loops_again() {
-    let (mut player, mut screen, epoch, _) = playing(Loops::Ticks);
-    screen.focus_gained();
-    player.focus_gained(&mut screen);
-    show(&mut player, &[1], epoch);
-    let text = flush(&mut player, &mut screen, Loops::Ticks, &[1]);
-    assert!(
-        text.contains("a=T"),
-        "the frame of the tick goes out: {text}"
-    );
-
-    let (mut player, mut screen, epoch, _) = playing(Loops::Animation);
-    screen.focus_gained();
-    player.focus_gained(&mut screen);
-    assert!(!player.is_playing(&1));
-    show(&mut player, &[1], epoch);
-    let text = flush(&mut player, &mut screen, Loops::Animation, &[1]);
-    assert_eq!(
-        text.matches("a=f").count(),
-        2,
-        "the whole animation: {text}"
-    );
-    assert!(player.is_playing(&1));
-}
-
-#[test]
-fn an_animation_that_leaves_after_a_focus_gain_gets_its_delete() {
-    let (mut player, mut screen, epoch, _) = playing(Loops::Animation);
-    let ids = player.ids_of(&1).to_vec();
-    screen.focus_gained();
-    player.focus_gained(&mut screen);
-
-    show(&mut player, &[], epoch);
-    player.drop_hidden();
-    let text = flush(&mut player, &mut screen, Loops::Animation, &[]);
-    assert!(text.contains(&format!("a=d,d=I,i={}", ids[0])), "{text}");
-}
-
-#[test]
-fn an_animation_lost_at_a_focus_gain_gets_its_delete_at_quit() {
-    let (mut player, mut screen, _, _) = playing(Loops::Animation);
-    let ids = player.ids_of(&1).to_vec();
-    screen.focus_gained();
-    player.focus_gained(&mut screen);
-
-    let mut out = Vec::new();
-    screen.delete_all(&mut out).unwrap();
-    let text = String::from_utf8_lossy(&out);
-    assert!(text.contains(&format!("a=d,d=I,i={}", ids[0])), "{text}");
-}
-
-#[test]
 fn a_dimmed_box_keeps_its_loop_and_shows_its_still() {
     let (mut player, mut screen, epoch, _) = playing(Loops::Ticks);
     player.begin_frame(epoch);

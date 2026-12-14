@@ -22,8 +22,8 @@
 //!    gives no zero wake: it wakes at the next tick of the clock.
 //! 6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one
 //!    Kitty animation under one id.
-//! 7. **The focus gain.** [`LoopPlayer::pixels_of`] gives the pixels of a tick frame for the new
-//!    transfer, and [`LoopPlayer::focus_gained`] sends an animation again.
+//! 7. **A lost frame.** [`LoopPlayer::pixels_of`] gives the pixels of a tick frame for a new
+//!    transfer.
 //! 8. **The order.** The jobs start in the order of `show`, the order of the screen.
 //!
 //! Two gates keep the cores for the stills: the app calls [`LoopPlayer::start_jobs`] only when
@@ -344,8 +344,8 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         std::mem::take(&mut self.stale)
     }
 
-    /// The pixels of the tick frame `id`, for its new transfer after a focus gain. An animation
-    /// gives `None`: [`Self::focus_gained`] sends it again whole.
+    /// The pixels of the tick frame `id`, for a new transfer of a lost frame. An animation gives
+    /// `None`: a lost animation goes out again whole.
     pub fn pixels_of(&self, id: u32) -> Option<Pixels<'_>> {
         self.loops
             .values()
@@ -354,19 +354,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
                 let index = cell.ids.iter().position(|&frame| frame == id)?;
                 cell.frames.get(index).map(|frame| (&frame.image).into())
             })
-    }
-
-    /// The terminal has the focus again. A new transfer of one image cannot hold the frames of
-    /// an animation, so each animation counts as lost, and the next send gives it again whole.
-    /// The app also calls `Screen::focus_gained`.
-    pub fn focus_gained(&mut self, screen: &mut Screen) {
-        self.loops
-            .values_mut()
-            .filter(|cell| cell.animation)
-            .for_each(|cell| {
-                cell.ids.iter().for_each(|&id| screen.lost(id));
-                cell.placed = None;
-            });
     }
 
     /// True when a playing loop of this frame waits for its transfer or its first placement.

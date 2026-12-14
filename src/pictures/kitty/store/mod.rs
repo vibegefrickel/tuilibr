@@ -362,12 +362,6 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         self.screen.resized(columns, rows);
     }
 
-    /// The terminal can drop stored pictures while another app has the focus. Each picture
-    /// sends its pixels again at its next placement.
-    pub fn focus_gained(&mut self) {
-        self.screen.focus_gained();
-    }
-
     /// The app cleared the screen, for example after the editor of Ctrl-G. The next flush sends
     /// and places every picture again.
     pub fn cleared(&mut self) {

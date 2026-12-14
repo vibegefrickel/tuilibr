@@ -156,8 +156,8 @@ These rules make the output fast and keep every picture on screen:
    it, the oldest pictures off screen get `a=d,d=I`. A clear or a lost picture keeps its id in
    `maybe_stored`. The next write starts with an `a=d,d=I` for each of these ids, before any
    transfer. Each such picture goes out again before it shows, so its old pixels have no use.
-6. **Recovery.** After a resize, a clear, a focus gain or the end of an overlay, the next passes
-   send the pictures on screen again. The byte cap applies.
+6. **Recovery.** After a resize, a clear or the end of an overlay, the next passes send the
+   pictures on screen again. The byte cap applies.
 7. **Self check.** The layer can place and transfer with `q=1`. Then the terminal answers an
    error for a picture that it does not hold (`ENOENT`) and for a refused transfer. The layer
    reads an `ENOENT` and sends that picture again. After that transfer, an `ENOENT` counts only
@@ -165,8 +165,8 @@ These rules make the output fast and keep every picture on screen:
    transfer, for example over the slow link of a multiplexer. The store notes a refusal for the app
    (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
    answers come as key events of crossterm, and `kitty::answers` finds them there.
-8. **No pixel offsets.** No `X=` or `Y=`. A box copy has whole cells, padded with transparent
-   pixels.
+8. **Pixel offsets.** `DisplayOptions::offset` sends `X=` and `Y=` with a direct placement. The
+   engine places whole cells: a box copy has whole cells, padded with transparent pixels.
 9. **Synchronized update.** One update around the cells of ratatui and the picture writes of a
    frame.
 10. **One update per frame.** An app writes the loop frames (`kitty::loops::place_loop_frame`,
@@ -313,8 +313,7 @@ The rules of the player:
    stills, because `Screen::waiting()` is not empty.
 6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one Kitty
    animation under one id, with `N=1` (rule 2 of the loops). An animation needs no wake.
-7. **The focus gain.** `pixels_of` gives the pixels of a tick frame for the new transfer.
-   `focus_gained` marks each animation lost, and the next send gives it again whole.
+7. **A lost frame.** `pixels_of` gives the pixels of a tick frame for a new transfer.
 8. **The order.** The jobs start in the order of `show`, the order of the screen.
 
 Two gates keep the cores for the stills. If a still decodes, the app does not call `start_jobs`.
@@ -449,9 +448,8 @@ no key is lost.
   `insert_stamped`.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
-- A focus gain sends every picture again (`Screen::focus_gained`), also in Ghostty, which keeps
-  them. The cost is one screen of pixels, 2.5 MB for a full schnattr screen. Nobody tested a
-  resend of the placements only, with the self check, so the full resend stays (2026-11-17).
+- A focus gain sends nothing (2026-12-14). Ghostty keeps the pictures of an app that does not
+  have the focus. The self check sends a picture again after an `ENOENT`.
 - An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
   realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps
   each app below the quota of Ghostty (320 MB per surface). The rest of 128 MB holds the

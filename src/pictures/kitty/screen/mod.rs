@@ -11,8 +11,8 @@
 //! and its placement as `a=p`, so a new crop moves the placement and sends no pixels.
 //!
 //! The terminal keeps each sent picture until a delete. Above the budget of the store, the
-//! engine deletes the oldest pictures that the frame does not show. After a clear, a resize or a
-//! focus gain, the next flushes send the pictures of the frame again.
+//! engine deletes the oldest pictures that the frame does not show. After a clear or a resize,
+//! the next flushes send the pictures of the frame again.
 //!
 //! The self check ([`Screen::with_self_check`]) places and transfers with `q=1`. The terminal
 //! then answers an error for a placement of a picture that it does not hold, and for a refused
@@ -301,9 +301,6 @@ pub struct Screen {
     /// through the clear still needs their delete. The next write deletes them, so they count
     /// for no budget.
     maybe_stored: BTreeSet<u32>,
-    /// The stored pictures whose pixels go out again at their next placement: a focus gain can
-    /// lose them in the terminal or in a multiplexer. They still count for the budget.
-    resend: BTreeSet<u32>,
     /// The cells by picture id and placement id.
     placed: BTreeMap<(u32, u32), Shown>,
     /// The size after the last resize. A resize to the same size clears nothing.
@@ -340,7 +337,6 @@ impl Screen {
         Self {
             store: TerminalImages::new(budget),
             maybe_stored: BTreeSet::new(),
-            resend: BTreeSet::new(),
             placed: BTreeMap::new(),
             size: None,
             pass_bytes: EMIT_PASS_BYTES,
@@ -481,7 +477,6 @@ impl Screen {
             .collect();
         for id in self.store.over_budget(&keep) {
             self.placed.retain(|&(placed, _), _| placed != id);
-            self.resend.remove(&id);
             self.held.remove(&id);
             self.sent_again.remove(&id);
             protocol::delete_image_to(update, id)?;
@@ -522,18 +517,13 @@ impl Screen {
                     ..step(earlier, None)
                 })
             };
-            let needs_send = !self.store.contains(place.id) || self.resend.contains(&place.id);
-            if sent.contains(&place.id) || !needs_send {
+            if sent.contains(&place.id) || self.store.contains(place.id) {
                 steps.push(step(place.id, None));
             } else if written >= cap {
                 if !self.waiting.contains(&place.id) {
                     self.waiting.push(place.id);
                 }
-                if self.store.contains(place.id) {
-                    steps.push(step(place.id, None));
-                } else {
-                    steps.extend(stand_in_step(self));
-                }
+                steps.extend(stand_in_step(self));
                 continue;
             } else if let Some(data) = pixels(place.id) {
                 written = written.saturating_add(data.data.len());
@@ -683,7 +673,6 @@ impl Screen {
     pub fn record(&mut self, id: u32, bytes: usize) {
         self.store.insert(id, bytes);
         self.maybe_stored.remove(&id);
-        self.resend.remove(&id);
     }
 
     /// True when the terminal stores the picture `id`.
@@ -736,7 +725,6 @@ impl Screen {
     fn forget_all(&mut self) {
         self.store.clear();
         self.maybe_stored.clear();
-        self.resend.clear();
         self.sent_again.clear();
         self.held.clear();
         self.placed.clear();
@@ -747,7 +735,6 @@ impl Screen {
     /// terminal did not store it.
     fn forget(&mut self, id: u32) -> bool {
         self.placed.retain(|&(placed, _), _| placed != id);
-        self.resend.remove(&id);
         self.held.remove(&id);
         self.sent_again.remove(&id);
         let stored = self.store.contains(id);
@@ -804,14 +791,6 @@ impl Screen {
         ids.extend(self.store.ids());
         self.forget_all();
         self.maybe_stored = ids;
-    }
-
-    /// The terminal has the focus again. A terminal or a multiplexer can drop pictures while
-    /// another app has the focus, so each picture sends its pixels again at its next placement.
-    /// Nothing cleared the screen: the pictures still count for the budget, and a placement that
-    /// the next frame does not use still gets its delete.
-    pub fn focus_gained(&mut self) {
-        self.resend.extend(self.store.ids());
     }
 
     /// Deletes every stored picture, so the terminal frees its memory when the app quits.
