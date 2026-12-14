@@ -121,7 +121,9 @@ deny.toml         the policy of cargo deny: licenses, advisories, sources (the g
 ## Git rules
 
 - You can always read git: `git status`, `git diff`, `git log`, `git show`, `git blame`.
-- Unless the user asks for that exact step, do not commit, merge, rebase, reset, amend, stash, tag
-  or push. Unless the user asks, do not use `git add`, `git rm`, `git checkout` or `git restore`.
-- When the work is ready for a commit, stop. Report the changed files and a suggested commit
-  message. The maintainer commits, tuilibr first, then the apps.
+- The orchestrator commits its own work at a commit-worthy point, tuilibr first, then the apps.
+  The orchestrator is the session that the maintainer talks to.
+- Stage each file by its path. Write the message as a Conventional Commit.
+- A worker or a reviewer never changes the git state.
+- Never change or delete history. Never drop uncommitted work.
+- Unless the maintainer asks, do not merge, push, tag, stash or change the branch.

@@ -162,8 +162,8 @@ the public texts and the tests.
   lock of each app.
 - If a change breaks the interface, the same session changes each app in the same step and tells
   the other sessions.
-- Nobody commits for the maintainer. The maintainer commits tuilibr first, then the apps, so each
-  app commit builds against a committed crate.
+- The orchestrator commits its own work, tuilibr first, then the apps, so each app commit builds
+  against a committed crate. A worker or a reviewer never commits.
 - The main tree of tuilibr compiles at every moment, because the apps and the shared pre-commit
   hook build against it. A crate change of more than one step runs in a worktree of tuilibr.
   It lands in the main tree in one compiling step.
