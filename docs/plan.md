@@ -34,10 +34,10 @@ orchestrates the work across the apps.
 
 The work that waits, by the decision of the maintainer (2026-11-19):
 
-- **The test run of the maintainer.** It has eight items for a real terminal. The checklist is in
+- **The test run of the maintainer.** It has four items for a real terminal. The checklist is in
   `docs/pictures.md`, "The test run of the maintainer". The OSC 4 item passed on 2026-11-21. The
-  other seven items wait for the maintainer at the terminal.
-- **The test matrix of the picture module** (Ghostty, herdr, Kitty, WezTerm, Terminal.app, SSH).
+  other three items wait for the maintainer at the terminal.
+- **The test matrix of the picture module** (Ghostty, Kitty, WezTerm, Terminal.app, SSH).
   The matrix is in `docs/pictures.md`, "The test matrix".
 
 ## Decisions of the maintainer
@@ -53,7 +53,7 @@ The work that waits, by the decision of the maintainer (2026-11-19):
    palette (slot 15). The text on it is the black of the palette (slot 0). There is no knob.
    The pane without the focus takes `Color::DarkGray` (slot 8). The help headings stay
    `Color::Yellow`. The colours of the content (a network, a mode block, a reaction) stay with the
-   app. herdr draws its active tab in the same white block.
+   app.
 5. **The unread pill is a mark.** It is black on the normal green of the palette (slot 2) on every
    row. A selected row uses `pill()` too: `selected_pill()` is gone (2026-11-28).
 6. **One layout.** The bar, the omnibox and the two-pane layout of schnattr are the layout of every
@@ -165,13 +165,13 @@ the public texts and the tests.
 - Nobody commits for the maintainer. The maintainer commits tuilibr first, then the apps, so each
   app commit builds against a committed crate.
 - The main tree of tuilibr compiles at every moment, because the apps and the shared pre-commit
-  hook build against it. A crate change of more than one step runs in a herdr worktree of tuilibr.
+  hook build against it. A crate change of more than one step runs in a worktree of tuilibr.
   It lands in the main tree in one compiling step.
 - A worker brief carries its repository as a prefix: `/tmp/<repo>-brief-<topic>.md`. Two briefs
   with the same name collide, and a worker reads the wrong task.
-- A herdr worktree lives in `~/.herdr/worktrees/<repo>/<branch>/`, where `../tuilibr` does not
-  resolve. Each repository that runs workers has one symlink `~/.herdr/worktrees/<repo>/tuilibr`
-  to `~/Projects/dev/tuilibr`.
+- A worker worktree lives in the folder that `worktree-path` of
+  `~/.config/worktrunk/config.toml` names, where `../tuilibr` does not resolve. Each repository
+  that runs workers has one symlink `tuilibr` next to its worktrees, to `~/Projects/dev/tuilibr`.
 - The recipes deny the warnings through `CARGO_BUILD_WARNINGS=deny`, not through `-- -D warnings`.
   So rust-analyzer and the gate share their artifacts.
 - `just check` runs `audit`. `audit` is one text in every repository: taplo, `just --fmt`, typos,

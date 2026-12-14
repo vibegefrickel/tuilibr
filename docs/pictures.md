@@ -139,7 +139,7 @@ These rules make the output fast and keep every picture on screen:
    (`place_crop`, `place_crop_under`) shows a rectangle of the picture (`x=`, `y=`, `w=`, `h=`).
    The transfer goes out as `a=t`, the placement as `a=p`, and a new crop sends only the `a=p`.
    The crop is in the pixels of the stored picture. On 2026-12-07, the maintainer saw a crop
-   with `z=` below the cell grounds in Ghostty and in herdr in Ghostty: a cell with a colored
+   with `z=` below the cell grounds in Ghostty: a cell with a colored
    ground covers the picture, and a picture without `z=` covers the cell.
 4a. **Overlays.** The start asks OSC 11 for the background colour, and `frame::ground()` holds
    the answer. `dialog_box` paints this colour as an explicit RGB in each cell of the box. While
@@ -165,8 +165,8 @@ These rules make the output fast and keep every picture on screen:
    transfer, for example over the slow link of a multiplexer. The store notes a refusal for the app
    (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
    answers come as key events of crossterm, and `kitty::answers` finds them there.
-8. **No pixel offsets.** No `X=` or `Y=`, because herdr stretches such a picture. A box copy has
-   whole cells, padded with transparent pixels.
+8. **No pixel offsets.** No `X=` or `Y=`. A box copy has whole cells, padded with transparent
+   pixels.
 9. **Synchronized update.** One update around the cells of ratatui and the picture writes of a
    frame.
 10. **One update per frame.** An app writes the loop frames (`kitty::loops::place_loop_frame`,
@@ -232,8 +232,8 @@ An app passes these inputs:
 
 The rules of the loops:
 
-1. **herdr.** herdr gets the ticks without the animation probe. herdr 0.9.5 answers the probe
-   but plays no Kitty animation (2026-11-03). An override of the app wins.
+1. **The loop path.** The override variable of the app wins, then the config of the app. Without
+   both, the animation probe decides.
 2. **The usage hint.** With `Loops::Animation`, every frame goes out with `N=1`. With
    `Loops::Ticks`, no `N` key goes out, because the protocol does not say that a terminal keeps
    an unplaced image.
@@ -353,17 +353,15 @@ The pages stay in phewr. Each one says at its top that the code is in `tuilibr::
 - phewr `docs/testing.md`: the `PHEWR_TEST_*` variables of the real-file tests of phewr, and the
   fixture folders.
 - The upstream issue drafts in `~/Projects/dev/` stay unposted (the maintainer, 2026-11-09):
-  `herdr-issue-kitty-graphics-performance.md`, `herdr-issue-kitty-graphics-lost-pictures.md`,
-  `herdr-issue-kitty-graphics-offset.md`, `crossterm-issue-visibility-report.md` (the mode 2033
-  report), `jxl-oxide-issue-parallel-stream.md` (the four API items that remove the jxl-render
+  `crossterm-issue-visibility-report.md` (the mode 2033 report) and
+  `jxl-oxide-issue-parallel-stream.md` (the four API items that remove the jxl-render
   dependency).
 
 ## The test matrix
 
 Each app, in each terminal, with each scenario:
 
-- Terminals: Ghostty, Ghostty inside herdr, Kitty, WezTerm, Terminal.app (text only), SSH to the
-  same Mac.
+- Terminals: Ghostty, Kitty, WezTerm, Terminal.app (text only), SSH to the same Mac.
 - Scenarios: the first start, ten scrolls up and down, a resize, and a focus change to another
   app and back. The other scenarios are the help overlay, a chat or folder with more than 500
   pictures, and the quit.
@@ -374,34 +372,22 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 
 Results:
 
-- youtr (2026-11-16): every scenario passed in Ghostty and in Ghostty inside herdr. The maintainer
-  decided not to test Kitty and WezTerm in youtr. Terminal.app, SSH and the measures are open.
+- youtr (2026-11-16): every scenario passed in Ghostty. The maintainer decided not to test Kitty
+  and WezTerm in youtr. Terminal.app, SSH and the measures are open.
 - phewr and schnattr: open.
 
 ## The test run of the maintainer
 
 The tests need a real terminal. Run each app from a shell in the terminal named. Note the result
-next to the item. Send the notes to the tuilibr session. "Green" means: no picture stays away, no
-key is lost, and the start takes no longer than in plain Ghostty.
+next to the item. Send the notes to the tuilibr session. "Green" means: no picture stays away and
+no key is lost.
 
-1. **The start in herdr.** Open schnattr and phewr in a herdr pane and in plain Ghostty, four
-   times each. Measure the time from the command to the first frame with the clock of the bar.
-   The two times must agree within the blink of a cursor. The DA1 answer ends the start read, and
-   the grace after it is 100 ms at most. A slow start in herdr means that the read waits for
-   the probe timeout (300 ms) or longer: note the app and the time.
-2. **The grid icons in herdr.** In phewr, open a folder with files that have no thumbnail. herdr
-   answers OSC 10, so the icons must come as the SVG icons in the text colour. Octant icons mean
-   that the OSC 10 answer did not come in time.
-3. **The late OSC 10 answer.** In phewr in herdr, press Alt+`]`, then `j` two times. The cursor
-   must move down two rows. If it does not move, herdr still owes the OSC 10 answer of the start,
-   and the filter eats the keys. Press Alt+`\` to end the owed answer, then the keys work again.
-   Note it.
-4. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). In the Ghostty config, set
+1. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). In the Ghostty config, set
    `image-storage-limit` below 128 MB (for example 64 MB). Open phewr on
    `~/Pictures/iphone-20250401` and scroll ten pages. The transfers must stop after three lost
    pictures in ten seconds, and come back ten seconds later. Remove the setting after the test.
-5. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty and in Ghostty inside herdr.
-   No picture can stay away after any of them:
+2. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
+   after any of them:
    - The first start.
    - Ten scrolls up and down.
    - A resize of the window.
@@ -409,31 +395,24 @@ key is lost, and the start takes no longer than in plain Ghostty.
    - The help overlay, open and closed.
    - A folder or a chat with more than 500 pictures (`~/Pictures/iphone-20250401`, 678 pictures).
    - The quit.
-6. **The RGBA fast path for herdr.** Measure before any code: `python3
-   ~/Projects/dev/kitty-frames-ack.py grid 24`, `grid 32`, `frames 24`, `frames 32`, in plain
-   Ghostty and in a herdr pane. If `grid 32` is not faster than `grid 24` in herdr, the idea is
-   dead and the item closes. `~/Projects/dev/kitty-frames.py` measures the write side.
-7. **The loops of `pictures::motion`**, in Ghostty and in herdr. In phewr, repeat steps 9, 10 and
-   14 of `~/Pictures/phewr-test/TESTS.md`: every video, animated and Live cell must loop after its
+3. **The loops of `pictures::motion`**, in Ghostty. In phewr, repeat steps 9, 10 and 14 of
+   `~/Pictures/phewr-test/TESTS.md`: every video, animated and Live cell must loop after its
    still. In schnattr, open a chat with a GIF, a video, an animated WebP sticker and a TGS sticker.
-   Each preview must loop, and `l` or `o` must open the file in phewr. herdr can run the
-   loops slower than plain Ghostty, but no loop can stop or leave a picture away. Seen on
-   2026-11-20: MP4s, GIFs and TGS stickers loop in schnattr. Open: the tile grid with a scroll that
-   stops the loops, herdr, a Live Photo, and phewr.
-8. **The OSC 4 answers**, in plain Ghostty and in Ghostty inside herdr. Kitty is out of scope.
-   Run this in zsh: `old=$(stty -g); stty -echo -icanon min 0 time 10; printf '\e]4;1;?\a';
+   Each preview must loop, and `l` or `o` must open the file in phewr. No loop can stop or leave
+   a picture away. Seen on 2026-11-20: MP4s, GIFs and TGS stickers loop in schnattr. Open: the
+   tile grid with a scroll that stops the loops, a Live Photo, and phewr.
+4. **The OSC 4 answers**, in Ghostty. Kitty is out of scope. Run this in zsh:
+   `old=$(stty -g); stty -echo -icanon min 0 time 10; printf '\e]4;1;?\a';
    a=$(dd bs=256 count=1 2>/dev/null); stty $old; print -r -- ${(q)a}`. A `read -t` does not
-   work: its time limit stops at the first byte, and herdr ends the answer with ST, not BEL. The
-   answer must show `4;1;rgb:` and the red of the theme. Seen on 2026-11-21: both give
-   `rgb:d1d1/7676/6e6e`, plain Ghostty with BEL and herdr with ST. Then open a list with an icon
-   in glisr in herdr. The square must have the colour of the category heading. Seen on
-   2026-11-21: the item passes.
+   work: its time limit stops at the first byte. The answer must show `4;1;rgb:` and the red of
+   the theme. Seen on 2026-11-21: Ghostty gives `rgb:d1d1/7676/6e6e` and ends the answer with
+   BEL. Then open a list with an icon in glisr. The square must have the colour of the category
+   heading. Seen on 2026-11-21: the item passes.
 
 ## Decisions of the maintainer about the module
 
-- The self check (`q=1`) is on by default, because herdr passes the `ENOENT` answers through
-  (2026-11-11). phewr keeps `d=A` on an overlay, a resize and the quit, no `hide()` and no focus
-  reports. A stopped scroll needs no resend.
+- The self check (`q=1`) is on by default (2026-11-11). phewr keeps `d=A` on an overlay, a resize
+  and the quit, no `hide()` and no focus reports. A stopped scroll needs no resend.
 - `t=t` needs two conditions: the probe answer is OK, and the terminal deleted the probe file. The
   file name contains `tty-graphics-protocol`. A terminal that keeps the files leaves them in
   `$TMPDIR` (626 MB on 2026-11-11), and the maintainer deletes them by hand.
@@ -471,13 +450,12 @@ key is lost, and the start takes no longer than in plain Ghostty.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
 - A focus gain sends every picture again (`Screen::focus_gained`), also in Ghostty, which keeps
-  them. The cost is one screen of pixels, 2.5 MB for a full schnattr screen. A resend of the
-  placements only, with the self check, needs a herdr that answers `ENOENT` for a picture that it
-  dropped without the focus. Nobody tested that, so the full resend stays (2026-11-17).
+  them. The cost is one screen of pixels, 2.5 MB for a full schnattr screen. Nobody tested a
+  resend of the placements only, with the self check, so the full resend stays (2026-11-17).
 - An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
   realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (128 MB) keeps
-  each app below the quota of Ghostty (320 MB per surface). The storage limit of herdr is not
-  known, so herdr can answer `ENOSPC`. A retry needs a cap of one per picture, and never for
+  each app below the quota of Ghostty (320 MB per surface). A retry needs a cap of one per
+  picture, and never for
   `EINVAL`, or a full terminal gets the same transmit on every frame. If the budget grows above
   160 MB, read this decision again (2026-11-17).
 - No release before Q1 2027, no Homebrew release. The users clone and build.

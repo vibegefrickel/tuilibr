@@ -4,7 +4,7 @@ use lru::LruCache;
 use std::collections::HashSet;
 
 /// The RGBA bytes that the app leaves in the terminal at most. Ghostty evicts pictures without a
-/// placement at 320 MB without a notice, and herdr stores each image twice.
+/// placement at 320 MB without a notice.
 pub const TERMINAL_IMAGE_BUDGET: usize = 128 * 1024 * 1024;
 
 /// The images that the terminal stores, newest last, with their pixel bytes. The app can place a

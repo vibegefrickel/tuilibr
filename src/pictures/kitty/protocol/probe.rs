@@ -23,13 +23,6 @@ pub fn is_ssh() -> bool {
     std::env::var_os("SSH_CLIENT").is_some() || std::env::var_os("SSH_CONNECTION").is_some()
 }
 
-/// True inside a herdr pane. herdr 0.9.5 answers the animation probe itself but plays no
-/// Kitty animation, so the probe cannot pick the loop path there.
-pub fn is_herdr() -> bool {
-    std::env::var_os("HERDR_ENV").is_some()
-        || std::env::var_os("TERM_PROGRAM").is_some_and(|program| program == "herdr")
-}
-
 /// The query (`a=q`) whether the terminal reads a temp file.
 fn write_probe<W: Write + ?Sized>(out: &mut W, path: &Path) -> io::Result<()> {
     apc(
@@ -68,17 +61,10 @@ pub(crate) fn answer_for(response: &[u8], id: u32) -> Option<bool> {
     })
 }
 
-/// The loop path that the override variable of the app, its config or herdr fixes. herdr gets the
-/// ticks. `None` lets the probe decide.
-pub fn chosen_loops(
-    override_value: Option<&str>,
-    config: Option<Loops>,
-    herdr: bool,
-) -> Option<Loops> {
-    override_value
-        .and_then(Loops::parse)
-        .or(config)
-        .or_else(|| herdr.then_some(Loops::Ticks))
+/// The loop path that the override variable of the app or its config fixes. `None` lets the
+/// probe decide.
+pub fn chosen_loops(override_value: Option<&str>, config: Option<Loops>) -> Option<Loops> {
+    override_value.and_then(Loops::parse).or(config)
 }
 
 fn fixed_transfer(override_value: Option<&str>, ssh: bool) -> Option<Transfer> {
@@ -356,29 +342,19 @@ mod tests {
 
     #[test]
     fn env_variable_beats_config_key() {
-        assert_eq!(chosen_loops(None, None, false), None, "the probe decides");
+        assert_eq!(chosen_loops(None, None), None, "the probe decides");
         assert_eq!(
-            chosen_loops(Some("ticks"), Some(Loops::Animation), false),
+            chosen_loops(Some("ticks"), Some(Loops::Animation)),
             Some(Loops::Ticks)
         );
         assert_eq!(
-            chosen_loops(Some(" Animation "), None, false),
+            chosen_loops(Some(" Animation "), None),
             Some(Loops::Animation)
         );
         assert_eq!(
-            chosen_loops(Some("auto"), Some(Loops::Ticks), false),
+            chosen_loops(Some("auto"), Some(Loops::Ticks)),
             Some(Loops::Ticks),
             "an unknown value keeps the config"
-        );
-        assert_eq!(
-            chosen_loops(None, None, true),
-            Some(Loops::Ticks),
-            "herdr gets the ticks without the probe"
-        );
-        assert_eq!(
-            chosen_loops(None, Some(Loops::Animation), true),
-            Some(Loops::Animation),
-            "the config wins over herdr"
         );
     }
 

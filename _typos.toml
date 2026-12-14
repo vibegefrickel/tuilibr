@@ -4,7 +4,6 @@
 extend-ignore-re = ["\\\\x1b\\[[0-9;?<>]*[a-zA-Z]", "\\b[0-9a-f]{7,40}\\b"]
 
 [default.extend-words]
-herdr = "herdr"
 schnattr = "schnattr"
 youtr = "youtr"
 phewr = "phewr"

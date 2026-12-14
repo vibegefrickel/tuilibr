@@ -493,7 +493,7 @@ mod tests {
     #[test]
     fn cell_size_query_follows_xterm() {
         assert_eq!(CELL_SIZE_QUERY, b"\x1b[16t");
-        // Ghostty and herdr answer 18x43 px cells like this.
+        // Ghostty answers 18x43 px cells like this.
         assert_eq!(parse_cell_size_report(b"\x1b[6;43;18t"), Some((18, 43)));
         assert_eq!(
             parse_cell_size_report(b"\x1b[I\x1b[6;43;18t"),

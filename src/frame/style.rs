@@ -63,9 +63,8 @@ pub fn ground() -> Option<Color> {
 /// the box of the pane with the focus.
 ///
 /// It is the bright white of the palette (slot 15). On a dark theme, the block is the brightest
-/// thing on the screen, and the dark text on it has full contrast. The terminal multiplexer draws
-/// its active tab in the same colour. The value is fixed: only the theme of the terminal changes
-/// it.
+/// thing on the screen, and the dark text on it has full contrast. The value is fixed: only the
+/// theme of the terminal changes it.
 pub const fn accent() -> Color {
     Color::White
 }

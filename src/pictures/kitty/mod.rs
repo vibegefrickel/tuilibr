@@ -70,7 +70,7 @@ impl Write for GraphicsOutput {
 
 /// The default sends the picture and places it at the cursor, without an id, at pixel size.
 ///
-/// There is no pixel offset (`X=`, `Y=`): herdr turns an offset into a stretched picture.
+/// There is no pixel offset (`X=`, `Y=`): a box copy has whole cells.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DisplayOptions {
     /// The image id (`i=`). Without an id, the terminal cannot place or delete the image later.
