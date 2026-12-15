@@ -188,10 +188,10 @@ src/pictures/motion/
   loop_frames.rs  the frames of a loop: `LoopFrames`, `decode_loop`, `loop_of`
   lottie.rs     the TGS stickers and Lottie JSON: `lottie_still`, `lottie_loop`, no ffmpeg
   loop_file.rs  the loop file of the disk cache, and `load_or_decode`
-  clock.rs      `CellLoop` and `TICKS_PER_SECOND`, the frame of a cell at a tick
+  clock.rs      `CellLoop`: the frames, the Kitty id and the gaps of the loop of one cell
   loop_ids.rs   `LoopIds`, the Kitty ids of the loops inside a range of the app
 src/pictures/kitty/loops/
-  mod.rs        the write of the frames of one loop, and the frame at a tick
+  mod.rs        the write of one loop as a Kitty animation, and its placement
   player/       `LoopPlayer`: the loops of a screen, their jobs, their frames and the wake
                 job.rs: `LoopTicket`, `LoopOutcome`, `LoopResult`, `run_caught_with`
 ```
@@ -227,14 +227,16 @@ An app passes these inputs:
 
 The rules of the loops:
 
-1. **The loop path.** The override variable of the app wins, then the config of the app. Without
-   both, the animation probe decides.
-2. **The usage hint.** With `Loops::Animation`, every frame goes out with `N=1`. With
-   `Loops::Ticks`, no `N` key goes out, because the protocol does not say that a terminal keeps
+1. **The animation.** The terminal plays each loop as one Kitty animation (`a=f`, `a=a`). An app
+   with loops sets `StartOptions::loops`, and the animation probe goes out. If the terminal
+   refuses the probe, `KittyBackend::animates` is false, the app calls no `show`, and each box
+   keeps its still. An app without loops sends no animation probe.
+2. **The usage hint.** Every frame of an animation goes out with `N=1`. A terminal that refused
+   the animation probe gets no `N` key, because the protocol does not say that a terminal keeps
    an unplaced image.
 3. **The pixels.** The frames go out as RGBA. `Pixels::opaque_rgb` copies an opaque frame.
-4. **A lost frame.** A lost frame of a visible loop gives the still and a new transfer of the
-   loop. The trim of the terminal store keeps every frame of a visible loop.
+4. **A lost animation.** A lost animation of a visible loop gives the still and a new transfer of
+   the loop. The trim of the terminal store keeps the animation of a visible loop.
 5. **A video loop.** The loop has 12 frames over the whole clip, 333 ms each, from one keyframe
    run (`-skip_frame nokey`). A clip of at most 20 s with fewer than 12 keyframes decodes at a
    constant rate. A clip above 60 s seeks to 12 points.
@@ -265,8 +267,8 @@ start the real programs from PATH are `#[ignore]`. The fixtures are `tests/fixtu
 app. The app owns the threads, the result channel and the decode. Each frame, the app does these
 steps:
 
-1. Call `begin_frame(now)`, then `show(key, play)` for each box that can loop, in the order of
-   the screen.
+1. Call `begin_frame()`, then `show(key, play)` for each box that can loop, in the order of
+   the screen. If `KittyBackend::animates` is false, call no `show`.
 2. Call `drop_hidden()`. If no still decodes, call `start_jobs(spawn)`.
 3. Call `send_frames(..)`, then give `take_stale()` to `Screen::write_frame` as the deletes.
 4. Call `place(key, ..)` for each box.
@@ -274,14 +276,14 @@ steps:
 A job runs `run_caught_with(job, on_panic)`, maps its load with
 `LoopOutcome::of(load_or_decode(..), shape)`, and sends `ticket.finish(outcome)` to the app.
 `on_panic` gets the text of a panic, so the app can log it. The app gives the
-result to `ready(result, loops)`. The run loop sleeps for `next_wake(now)`. `is_decoding(key)`
+result to `ready(result)`. The run loop sleeps for `next_wake()`. `is_decoding(key)`
 tells whether a job runs for a box, for a test of the app.
 
 The rules of the player:
 
 1. **The caps.** `LoopLimits::max_jobs` caps the running jobs, 4 by default. `max_loops` caps
    the loops that play or decode together. It is `None` by default, and then every box on screen
-   loops. 30 loops of the phewr grid take about 3 % of one core. schnattr sets `Some(4)`.
+   loops. 30 loops of the phewr grid take about 3 % of one core. schnattr and phewr set `None`.
    A job whose ticket and result the app dropped frees its place at the next `start_jobs`, and
    its box fails for this visit. A job that `drop_hidden`, `forget_where` or `clear` cancels
    keeps its place until its result comes back or its thread ends, because its ffmpeg still
@@ -299,15 +301,14 @@ The rules of the player:
 4. **The budget.** Every stored loop of the frame counts before the first send. A loop above
    the budget of the terminal moves its ids to the stale list. Its box keeps the still until it
    leaves the screen.
-5. **The wake.** `next_wake` gives the exact time of the next frame change through
-   `LoopClock::instant_of`. If a loop waits for its transfer or shows an old frame, it gives zero.
-   The player has no fixed poll. If `send_frames` held a loop back because stills wait, the player
-   keeps that hold until the next `begin_frame`. For a held loop, `needs_send` gives `false` and
-   `next_wake` gives the next tick of the clock, not zero. So the app does not spin while the stills
-   go out, and a hold that ends in the same pass costs one tick at most. The app draws again for the
-   stills, because `Screen::waiting()` is not empty.
-6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one Kitty
-   animation under one id, with `N=1` (rule 2 of the loops). An animation needs no wake.
+5. **The wake.** `next_wake` gives zero while a loop waits for its transfer or its first
+   placement. A playing loop needs no wake: the terminal plays its frames. If `send_frames` held a
+   loop back because stills wait, the player keeps that hold until the next `begin_frame`. For a
+   held loop, `needs_send` gives `false`, and `next_wake` gives `HOLD_WAKE` (83 ms), not zero. So
+   the app does not spin while the stills go out. The app draws again for the stills, because
+   `Screen::waiting()` is not empty.
+6. **The terminal player.** The terminal plays each loop as one Kitty animation under one id,
+   with `N=1` (rule 2 of the loops).
 7. **The order.** The jobs start in the order of `show`, the order of the screen.
 
 Two gates keep the cores for the stills. If a still decodes, the app does not call `start_jobs`.

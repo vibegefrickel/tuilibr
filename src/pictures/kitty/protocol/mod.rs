@@ -17,7 +17,7 @@ mod probe;
 pub(crate) use probe::answer_for;
 #[cfg(any(test, feature = "test-support"))]
 pub use probe::detect_transfer;
-pub use probe::{chosen_loops, describe, describe_loops, detect_backend, is_ssh};
+pub use probe::{describe, detect_backend, is_ssh};
 
 const CHUNK_SIZE: usize = 4096;
 /// The protocol reads a temp file only if its name holds this marker.

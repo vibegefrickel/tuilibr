@@ -666,7 +666,6 @@ mod late_answers {
 #[cfg(feature = "pictures")]
 mod start {
     use crate::frame::CellSize;
-    use crate::pictures::kitty::Loops;
     use crate::pictures::kitty::{
         Transfer,
         query::{LateAnswers, PaletteAnswers, StartAnswers},
@@ -681,7 +680,7 @@ mod start {
         // A fixed transfer and a fixed loop path send no probe of their own.
         let options = StartOptions {
             transfer_override: Some("direct"),
-            loops: Some(Loops::Ticks),
+            loops: false,
             ssh: false,
         };
         let start = query_with(options, |sequence, answers| {
@@ -711,7 +710,7 @@ mod start {
     fn no_ok_for_the_plain_id_means_no_pictures_and_the_owed_answers_stay() {
         let options = StartOptions {
             transfer_override: Some("png"),
-            loops: None,
+            loops: true,
             ssh: false,
         };
         let start = query_with(options, |_, _| StartAnswers {
@@ -742,7 +741,7 @@ mod start {
     fn ssh_fixes_a_png_and_the_test_constructors_describe_a_terminal() {
         let options = StartOptions {
             transfer_override: None,
-            loops: None,
+            loops: true,
             ssh: true,
         };
         let start = query_with(options, |sequence, _| {
@@ -775,7 +774,7 @@ mod start {
     fn the_palette_answers_reach_the_start() {
         let options = StartOptions {
             transfer_override: Some("direct"),
-            loops: Some(Loops::Ticks),
+            loops: false,
             ssh: false,
         };
         let mut slots = [None; 16];

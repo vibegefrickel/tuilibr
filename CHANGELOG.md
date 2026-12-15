@@ -8,6 +8,18 @@ raises the patch version.
 
 ### Breaking
 
+- The tick path of the loops is gone. The terminal plays each loop as one Kitty animation.
+  `Loops`, `Loops::parse`, `protocol::chosen_loops` and `protocol::describe_loops` are gone.
+- `StartOptions::loops` is a `bool`: `true` sends the animation probe. `protocol::detect_backend`
+  takes the same `bool`. An app without loops passes `false`.
+- `KittyBackend::animates` and `with_animations` replace `loops` and `with_loops`.
+  `Start::for_kitty` plays animations. Without them, an app calls no `LoopPlayer::show`, and each
+  box keeps its still.
+- `motion::clock::LoopClock` is gone. `CellLoop` holds one Kitty `id` and a `placed` flag. Its
+  clock parts (`id_count`, `start_at`, `id_at`, `next_change`, `animation`) are gone.
+- `LoopPlayer::with_clock` and `LoopPlayer::due` are gone. `begin_frame()`, `ready(result)` and
+  `next_wake()` take no time and no loop path. `next_wake` gives `HOLD_WAKE` (83 ms) for a loop
+  that waits behind stills, else zero or `None`.
 - `protocol::Keys::chunk` now holds the `q` key of each further chunk, for example `"a=f,q=2,"`.
   `write_direct` no longer adds `q=2` itself.
 - `TextField::scroll_into_view` is gone. `TextField::visible` does the same step.
@@ -40,7 +52,6 @@ raises the patch version.
 - `Screen::focus_gained`, `PictureStore::focus_gained` and `LoopPlayer::focus_gained` are gone. A
   focus gain sends nothing. Remove the call from the event loop of the app.
 - `LoopPlayer::pixels_of` is gone. Only the focus resend asked for the pixels of a loop frame.
-- `chosen_loops` takes two arguments: the override value and the config value.
 - `TERMINAL_IMAGE_BUDGET` is 192 MB, not 128 MB.
 - The self check and the loss limit are gone. Each transfer and each placement goes out with
   `q=2`, and the terminal answers nothing. `Screen::with_self_check`, `Screen::answer`,

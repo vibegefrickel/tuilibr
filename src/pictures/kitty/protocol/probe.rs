@@ -1,7 +1,7 @@
 //! The start probes: the temp file medium and the Kitty animations, in one round trip.
 use super::{TEMP_FILE_MARKER, apc, encode_path, write_temp_file};
 use crate::pictures::kitty::answers::answer_spans;
-use crate::pictures::kitty::{KittyBackend, Loops, Transfer};
+use crate::pictures::kitty::{KittyBackend, Transfer};
 use crate::pictures::names::{app_name, remove_stale_files};
 use std::io::{self, Write};
 use std::path::Path;
@@ -61,12 +61,6 @@ pub(crate) fn answer_for(response: &[u8], id: u32) -> Option<bool> {
     })
 }
 
-/// The loop path that the override variable of the app or its config fixes. `None` lets the
-/// probe decide.
-pub fn chosen_loops(override_value: Option<&str>, config: Option<Loops>) -> Option<Loops> {
-    override_value.and_then(Loops::parse).or(config)
-}
-
 fn fixed_transfer(override_value: Option<&str>, ssh: bool) -> Option<Transfer> {
     match override_value.map(|value| value.trim().to_ascii_lowercase()) {
         Some(value) if value == "direct" => return Some(Transfer::Direct),
@@ -84,24 +78,22 @@ pub fn detect_transfer(
     ssh: bool,
     query: impl FnOnce(&[u8]) -> Option<Vec<u8>>,
 ) -> Transfer {
-    detect_backend(override_value, Some(Loops::Ticks), ssh, |sequence, _| {
-        query(sequence)
-    })
-    .transfer()
+    detect_backend(override_value, false, ssh, |sequence, _| query(sequence)).transfer()
 }
 
-/// Pick the transfer and the loop path in one round trip at most.
+/// Pick the transfer and the animations in one round trip at most.
 ///
 /// The override variable of the app or SSH fixes the transfer. Else the probe decides: the temp file
 /// medium wins only if the answer is `OK` and the terminal deleted the probe file. A terminal
 /// with another `TMPDIR` reads the file but leaves it: raw pixels, about 17 MB for a Retina RGB
 /// still and about 22 MB for an RGBA player or loop frame.
 ///
-/// Without `loops`, the animation probe goes out too. `query` sends the probes, waits for the
-/// answer count in its second argument and returns the answers. It runs only for a probe.
+/// With `loops`, the animation probe goes out too. An app without loops skips it. `query` sends
+/// the probes, waits for the answer count in its second argument and returns the answers. It runs
+/// only for a probe.
 pub fn detect_backend(
     override_value: Option<&str>,
-    loops: Option<Loops>,
+    loops: bool,
     ssh: bool,
     query: impl FnOnce(&[u8], usize) -> Option<Vec<u8>>,
 ) -> KittyBackend {
@@ -126,7 +118,7 @@ pub fn detect_backend(
     {
         answers += 1;
     }
-    if loops.is_none() && write_animation_probe(&mut sequence).is_ok() {
+    if loops && write_animation_probe(&mut sequence).is_ok() {
         answers += 1;
     }
     let answer = if answers > 0 {
@@ -138,14 +130,8 @@ pub fn detect_backend(
     let transfer = fixed.unwrap_or_else(|| {
         probe_file.map_or(Transfer::Direct, |path| transfer_after_probe(answer, &path))
     });
-    let loops = loops.unwrap_or_else(|| {
-        if answer_for(answer, ANIMATION_PROBE_ID) == Some(true) {
-            Loops::Animation
-        } else {
-            Loops::Ticks
-        }
-    });
-    KittyBackend::new(transfer).with_loops(loops)
+    let animates = loops && answer_for(answer, ANIMATION_PROBE_ID) == Some(true);
+    KittyBackend::new(transfer).with_animations(animates)
 }
 
 /// The temp file medium after an `OK` and a deleted probe file, else the direct transfer.
@@ -165,15 +151,6 @@ fn transfer_after_probe(answer: &[u8], path: &Path) -> Transfer {
     }
 }
 
-/// The loop path with its protocol key. `None` is a grid without loops.
-pub const fn describe_loops(loops: Option<Loops>) -> &'static str {
-    match loops {
-        Some(Loops::Animation) => "Kitty animation (a=f)",
-        Some(Loops::Ticks) => "ticks (a=p)",
-        None => "off",
-    }
-}
-
 /// The medium with its protocol key.
 pub const fn describe(transfer: Transfer) -> &'static str {
     match transfer {
@@ -186,10 +163,8 @@ pub const fn describe(transfer: Transfer) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::super::{TEMP_FILE_MARKER, temp_file_paths};
-    use super::{
-        ANIMATION_PROBE_ID, PROBE_ID, answer_for, chosen_loops, detect_backend, detect_transfer,
-    };
-    use crate::pictures::kitty::{KittyBackend, Loops, Transfer};
+    use super::{ANIMATION_PROBE_ID, PROBE_ID, answer_for, detect_backend, detect_transfer};
+    use crate::pictures::kitty::{KittyBackend, Transfer};
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
     use std::fs;
@@ -200,12 +175,6 @@ mod tests {
         assert_eq!(super::describe(Transfer::Direct), "direct (t=d)");
         assert!(super::describe(Transfer::Png).contains("f=100"));
         assert!(super::describe(Transfer::TempFile).contains("t=t"));
-    }
-
-    #[test]
-    fn describe_loops_names_off() {
-        assert_eq!(super::describe_loops(None), "off");
-        assert_eq!(super::describe_loops(Some(Loops::Ticks)), "ticks (a=p)");
     }
 
     #[test]
@@ -340,29 +309,11 @@ mod tests {
         assert!(!seen.is_empty());
     }
 
-    #[test]
-    fn env_variable_beats_config_key() {
-        assert_eq!(chosen_loops(None, None), None, "the probe decides");
-        assert_eq!(
-            chosen_loops(Some("ticks"), Some(Loops::Animation)),
-            Some(Loops::Ticks)
-        );
-        assert_eq!(
-            chosen_loops(Some(" Animation "), None),
-            Some(Loops::Animation)
-        );
-        assert_eq!(
-            chosen_loops(Some("auto"), Some(Loops::Ticks)),
-            Some(Loops::Ticks),
-            "an unknown value keeps the config"
-        );
-    }
-
     /// A terminal that answers the start probes with `answers`. It records the sequence and the
     /// answer count, and deletes the probe file.
     fn probed(
         transfer_override: Option<&str>,
-        loops: Option<Loops>,
+        loops: bool,
         ssh: bool,
         answers: Option<&str>,
     ) -> (KittyBackend, String, Option<usize>) {
@@ -382,9 +333,9 @@ mod tests {
     #[test]
     fn ok_frame_answer_picks_animation() {
         let answers = format!("\x1b_Gi={PROBE_ID};OK\x1b\\\x1b_Gi={ANIMATION_PROBE_ID};OK\x1b\\");
-        let (backend, sequence, count) = probed(None, None, false, Some(&answers));
+        let (backend, sequence, count) = probed(None, true, false, Some(&answers));
         assert_eq!(backend.transfer(), Transfer::TempFile);
-        assert_eq!(backend.loops(), Loops::Animation);
+        assert!(backend.animates());
         assert_eq!(count, Some(2), "one round trip for both probes");
 
         let id = ANIMATION_PROBE_ID;
@@ -404,16 +355,16 @@ mod tests {
     }
 
     #[test]
-    fn frame_error_or_silence_keeps_ticks() {
+    fn frame_error_or_silence_plays_no_animation() {
         let error = format!(
             "\x1b_Gi={PROBE_ID};OK\x1b\\\x1b_Gi={ANIMATION_PROBE_ID};EINVAL:unsupported action\x1b\\"
         );
         let only_transfer = format!("\x1b_Gi={PROBE_ID};OK\x1b\\");
         for answers in [Some(error.as_str()), Some(only_transfer.as_str()), None] {
-            let (backend, _, _) = probed(None, None, false, answers);
-            assert_eq!(backend.loops(), Loops::Ticks, "{answers:?}");
+            let (backend, _, _) = probed(None, true, false, answers);
+            assert!(!backend.animates(), "{answers:?}");
         }
-        let (backend, _, _) = probed(None, None, false, Some(&only_transfer));
+        let (backend, _, _) = probed(None, true, false, Some(&only_transfer));
         assert_eq!(
             backend.transfer(),
             Transfer::TempFile,
@@ -428,26 +379,26 @@ mod tests {
             (None, true, Transfer::Png),
             (Some("direct"), false, Transfer::Direct),
         ] {
-            let (backend, sequence, count) = probed(transfer_override, None, ssh, Some(&answers));
+            let (backend, sequence, count) = probed(transfer_override, true, ssh, Some(&answers));
             assert_eq!(backend.transfer(), expected);
-            assert_eq!(backend.loops(), Loops::Animation);
+            assert!(backend.animates());
             assert_eq!(count, Some(1));
             assert!(!sequence.contains("a=q"), "{sequence}");
         }
     }
 
     #[test]
-    fn fixed_loops_send_no_probe() {
+    fn an_app_without_loops_sends_no_animation_probe() {
         let answers = format!("\x1b_Gi={PROBE_ID};OK\x1b\\\x1b_Gi={ANIMATION_PROBE_ID};OK\x1b\\");
-        let (backend, sequence, count) = probed(None, Some(Loops::Ticks), false, Some(&answers));
-        assert_eq!(backend.loops(), Loops::Ticks);
+        let (backend, sequence, count) = probed(None, false, false, Some(&answers));
+        assert!(!backend.animates(), "no probe, no animation");
         assert_eq!(count, Some(1));
         assert!(!sequence.contains("a=f"), "{sequence}");
 
-        let (backend, _, count) = probed(Some("png"), Some(Loops::Animation), false, None);
+        let (backend, _, count) = probed(Some("png"), false, false, None);
         assert_eq!(
-            (backend.transfer(), backend.loops()),
-            (Transfer::Png, Loops::Animation)
+            (backend.transfer(), backend.animates()),
+            (Transfer::Png, false)
         );
         assert_eq!(count, None, "no probe at all");
     }

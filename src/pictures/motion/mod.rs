@@ -1,5 +1,5 @@
 //! The animated previews: the video probe, the ffmpeg runs, the tone map cubes, the first frame,
-//! the loop frames, the loop file of the disk cache, the loop clock and the loop image ids.
+//! the loop frames, the loop file of the disk cache, the loop of one cell and the loop image ids.
 //!
 //! The `lottie` module, behind the feature `lottie`, renders the TGS stickers and plain Lottie
 //! JSON in pure Rust, without ffmpeg.

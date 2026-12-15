@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 0d0f388 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 14dd183 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
@@ -15,17 +15,16 @@
 - Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
   `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
   the pictures again. schnattr names only Ghostty and Rex as terminals.
-- Done: stage 1 of "Next": schnattr plays its loops through the Kitty animation (schnattr
-  `6d11cbf`). Then the tick path (`Loops::Ticks`) leaves the crate and the apps.
+- Done: the loops play through the Kitty animation only (decision 17). The tick path is gone
+  from the crate, schnattr, phewr, youtr and glisr. schnattr loops every box on screen.
 - Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`. About 20 public items
   are private now.
-- Open (agent): stage 2 of "Next", after the maintainer saw the schnattr loops in Ghostty and Rex.
-- Open (user): run `just install` in each app and push the six repositories. Do the terminal
-  test of "Next" in Ghostty and Rex. It blocks stage 2.
+- Open (agent): none.
+- Open (user): run `just install` in each app and push the six repositories.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes here (917, 296 and 782 tests) and in the five apps.
-  No worker runs. No real terminal showed the changes of this day yet. The image limit of Rex is
-  not known. A picture that a terminal drops comes back only after a resize or a clear.
+- Health on 2026-12-15: `just check` passes here (909, 296 and 774 tests) and in the five apps.
+  No worker runs. Ghostty and Rex play the loops of schnattr (the maintainer). The image limit of
+  Rex is not known. A picture that a terminal drops comes back only after a resize or a clear.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
@@ -33,45 +32,6 @@ file is the master of the plan. Each app session reads it before it changes a sh
 
 The tuilibr session owns the crate code and the picture module. The schnattr session
 orchestrates the work across the apps.
-
-## Next: the loops play through the animation only
-
-Decision of the maintainer on 2026-12-15. Rex 1.0.1 and Ghostty 1.4.0 play a loop of phewr
-through the Kitty animation. schnattr still sets `Loops::Ticks` in code.
-
-**Stage 1: schnattr plays through the animation.** Done in schnattr `6d11cbf` (2026-12-15).
-
-1. In `src/tui/mod.rs`, `query_start` sets `loops: None`, so the animation probe decides.
-2. The loop tests of `src/tui/images/` take `Loops::Animation`: one id per loop, no frame change
-   at a wake. Add two tests: a moved box sends one `a=p` and no pixels, and a pane that gets the
-   focus back places its loop without pixels.
-3. `docs/plan.md` 5.6 and `AGENTS.md` of schnattr say that the terminal moves the frames.
-
-The loop code of schnattr reads `backend.loops()` already. The decode jobs, the stop of a
-hidden box and the still before the first frame need no new code.
-
-**The terminal test of the maintainer**, in Ghostty and in Rex, after stage 1:
-
-- A video, a GIF and a TGS sticker loop in the timeline.
-- A scroll line by line moves a loop without a flicker and without a restart.
-- A loop in a dimmed pane shows its still. It plays again when the pane gets the focus.
-- Five or more loops on screen all play (no cap since 2026-12-15, as in phewr). Their frames no
-  longer change in the same tick.
-- After ten minutes with loops, no box is empty.
-
-**Stage 2: the tick path leaves the crate and the apps.** The tuilibr session does it in a
-worktree, after the terminal test passed.
-
-1. tuilibr: `Loops`, `chosen_loops`, `describe_loops`, the loop clock and the tick tests go.
-   `StartOptions::loops` is a `bool`: `true` sends the animation probe. `KittyBackend::animates()`
-   replaces `loops()`. After a failed probe, a loop shows its still only. About 400 lines go.
-2. schnattr: `loops: true`, no clock and no `tick` argument in its draw. About 80 lines.
-3. phewr: the config key `loops`, `PHEWR_KITTY_LOOPS` and the tick tests go.
-4. youtr and glisr: `loops: false`, so they send no animation probe.
-
-Open points that only a real terminal answers: an animation whose first placement comes one
-flush after its last frame, the phase of a moved placement, an animation without a placement
-that the terminal drops first, and the bytes that Rex counts for an animation.
 
 ## Later
 
@@ -169,6 +129,10 @@ The work that waits, by the decision of the maintainer (2026-11-19):
     comes after some weeks without a breaking change. A git dependency with a tag is possible
     later. Then a local `[patch]` must not stay active, because it writes the path into
     `Cargo.lock`.
+17. **The loops play through the Kitty animation only** (2026-12-15). Ghostty 1.4.0 and Rex 1.0.1
+    play the loops of phewr and schnattr. The tick path and the loop clock left the crate and the
+    apps. schnattr and phewr loop every box on screen, and 4 jobs decode at most. A terminal that
+    refuses the animation probe shows the stills.
 
 ## What exists
 

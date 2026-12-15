@@ -90,7 +90,7 @@ pub struct DisplayOptions {
     /// Send without a placement (`a=t`). A later `a=p` places the image by its id.
     pub transmit_only: bool,
     /// The usage hint `N=1`: the terminal can evict the image first. [`KittyBackend`] sends it only
-    /// for [`Loops::Animation`].
+    /// to a terminal that plays animations ([`KittyBackend::animates`]).
     pub transient: bool,
 }
 
@@ -223,47 +223,26 @@ pub enum Transfer {
     TempFile,
 }
 
-/// How the loop pictures play: the app swaps the frames, or the terminal plays them.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum Loops {
-    /// The app swaps the frame placements on the ticks of its loop clock.
-    #[default]
-    Ticks,
-    /// The terminal plays each loop as a Kitty animation (`a=f`, `a=a`).
-    Animation,
-}
-
-impl Loops {
-    /// Read `animation` or `ticks`. Any other value returns `None`, and the probe decides.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "animation" => Some(Self::Animation),
-            "ticks" => Some(Self::Ticks),
-            _ => None,
-        }
-    }
-}
-
-/// The medium and the loop path of one terminal. The probe or the config picks both.
+/// The medium of one terminal and whether it plays Kitty animations. The probe picks both.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct KittyBackend {
     transfer: Transfer,
-    loops: Loops,
+    animates: bool,
 }
 
 impl KittyBackend {
-    /// A backend with `transfer` and the tick loops, the path that every terminal supports.
+    /// A backend with `transfer` and without animations: the loops show their stills.
     pub const fn new(transfer: Transfer) -> Self {
         Self {
             transfer,
-            loops: Loops::Ticks,
+            animates: false,
         }
     }
 
-    /// The same backend with `loops`.
+    /// The same backend, with or without Kitty animations.
     #[must_use]
-    pub const fn with_loops(self, loops: Loops) -> Self {
-        Self { loops, ..self }
+    pub const fn with_animations(self, animates: bool) -> Self {
+        Self { animates, ..self }
     }
 
     /// The terminal player needs [`Transfer::TempFile`].
@@ -271,15 +250,11 @@ impl KittyBackend {
         self.transfer
     }
 
-    /// The loop path of the terminal.
-    pub const fn loops(self) -> Loops {
-        self.loops
-    }
-
-    /// True when the terminal answered the animation frame probe. Only such a terminal (Ghostty
-    /// 1.4.0) gets the key `N`: the protocol does not say that a terminal ignores an unknown key.
-    fn knows_usage_hints(self) -> bool {
-        self.loops == Loops::Animation
+    /// True when the terminal answered the animation frame probe, so the loops play as Kitty
+    /// animations. Without it, a loop shows its still. Only such a terminal gets the key `N`: the
+    /// protocol does not say that a terminal ignores an unknown key.
+    pub const fn animates(self) -> bool {
+        self.animates
     }
 
     /// Send `pixels` and show them.
@@ -290,7 +265,7 @@ impl KittyBackend {
         options: &DisplayOptions,
     ) -> io::Result<()> {
         let options = DisplayOptions {
-            transient: options.transient && self.knows_usage_hints(),
+            transient: options.transient && self.animates,
             ..*options
         };
         protocol::transmit_to(out, pixels, &options, self.transfer)
@@ -304,14 +279,7 @@ impl KittyBackend {
         id: u32,
         gap_ms: u32,
     ) -> io::Result<()> {
-        protocol::transmit_frame_to(
-            out,
-            pixels,
-            id,
-            gap_ms,
-            self.transfer,
-            self.knows_usage_hints(),
-        )
+        protocol::transmit_frame_to(out, pixels, id, gap_ms, self.transfer, self.animates)
     }
 }
 
@@ -336,16 +304,14 @@ mod tests {
 
     #[test]
     fn usage_hint_needs_animations() {
-        use super::Loops;
-
         let image = RgbaImage::from_pixel(4, 2, Rgba([1, 2, 3, 255]));
         let options = DisplayOptions {
             id: Some(3),
             transient: true,
             ..DisplayOptions::default()
         };
-        for (loops, hinted) in [(Loops::Ticks, false), (Loops::Animation, true)] {
-            let backend = KittyBackend::new(Transfer::Direct).with_loops(loops);
+        for hinted in [false, true] {
+            let backend = KittyBackend::new(Transfer::Direct).with_animations(hinted);
             let mut out = Vec::new();
             backend
                 .transmit(&mut out, Pixels::from(&image), &options)

@@ -2,9 +2,11 @@
 //!
 //! The app names each box that can loop with [`LoopPlayer::show`], in the order of the screen,
 //! one time per frame. The player starts the jobs through a spawn function of the app, keeps the
-//! frames of a finished job, sends them, places the frame of the tick and gives the time of the
-//! next frame change. The app owns the threads, the channel of the results and the decode. The
-//! key `K` is a box of the app: a grid cell, or an attachment in a box size.
+//! frames of a finished job, sends each loop as one Kitty animation and places it. The terminal
+//! plays the frames. The app owns the threads, the channel of the results and the decode. The
+//! key `K` is a box of the app: a grid cell, or an attachment in a box size. An app on a terminal
+//! that does not play animations (`KittyBackend::animates`) calls no `show`: its boxes keep their
+//! stills.
 //!
 //! The rules of the player (`docs/pictures.md`, "The loop player"):
 //!
@@ -17,11 +19,10 @@
 //!    no longer runs goes away.
 //! 4. **The budget.** A loop above the budget of the terminal moves its ids to the stale list,
 //!    and its box keeps the still until it leaves the screen.
-//! 5. **The wake.** [`LoopPlayer::next_wake`] gives the exact time of the next frame change on
-//!    the shared clock. A loop that [`LoopPlayer::send_frames`] held back because stills wait
-//!    gives no zero wake: it wakes at the next tick of the clock.
-//! 6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one
-//!    Kitty animation under one id.
+//! 5. **The wake.** [`LoopPlayer::next_wake`] is zero while a loop waits for its transfer or its
+//!    first placement. A loop that [`LoopPlayer::send_frames`] held back because stills wait gives
+//!    no zero wake: it wakes after [`HOLD_WAKE`]. A playing loop needs no wake.
+//! 6. **The terminal player.** The terminal plays each loop as one Kitty animation under one id.
 //! 7. **The order.** The jobs start in the order of `show`, the order of the screen.
 //!
 //! Two gates keep the cores for the stills: the app calls [`LoopPlayer::start_jobs`] only when
@@ -38,8 +39,8 @@ pub use job::{LoopOutcome, LoopResult, LoopTicket, run_caught_with};
 use super::{place_loop_frame, transmit_loop_to};
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
 use crate::pictures::kitty::screen::{Placements, Screen, Update};
-use crate::pictures::kitty::{EMIT_PASS_BYTES, KittyBackend, Loops};
-use crate::pictures::motion::clock::{CellLoop, LoopClock};
+use crate::pictures::kitty::{EMIT_PASS_BYTES, KittyBackend};
+use crate::pictures::motion::clock::CellLoop;
 use crate::pictures::motion::loop_ids::LoopIds;
 use job::MIN_FRAMES;
 use ratatui::layout::Rect;
@@ -51,7 +52,11 @@ use std::io::{self, Write};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+
+/// The wake of a loop that waits behind stills: one frame at 12 fps, so the app does not spin
+/// while the stills go out, and a hold that ends in the same pass costs 83 ms at most.
+pub const HOLD_WAKE: Duration = Duration::from_millis(83);
 
 /// The caps of the player, so each app sets its own load.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,12 +85,9 @@ struct Job {
     cancel: Arc<AtomicBool>,
 }
 
-/// The loops of the boxes on screen, their jobs and their clock.
+/// The loops of the boxes on screen and their jobs.
 pub struct LoopPlayer<K> {
     limits: LoopLimits,
-    clock: LoopClock,
-    /// The tick of the frame that the app draws now.
-    tick: u64,
     ids: LoopIds,
     loops: HashMap<K, CellLoop>,
     running: HashMap<K, Job>,
@@ -115,7 +117,6 @@ impl<K> fmt::Debug for LoopPlayer<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("LoopPlayer")
             .field("limits", &self.limits)
-            .field("tick", &self.tick)
             .field("loops", &self.loops.len())
             .field("running", &self.running.len())
             .field("cancelled", &self.cancelled.len())
@@ -150,8 +151,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     pub fn new(ids: Range<u32>, limits: LoopLimits) -> Self {
         Self {
             limits,
-            clock: LoopClock::starting_at(Instant::now()),
-            tick: 0,
             ids: LoopIds::new(ids),
             loops: HashMap::new(),
             running: HashMap::new(),
@@ -166,21 +165,12 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         }
     }
 
-    /// The same player on `clock`, so a test can pin the ticks.
-    #[must_use]
-    pub const fn with_clock(mut self, clock: LoopClock) -> Self {
-        self.clock = clock;
-        self
-    }
-
-    /// Starts a frame at `now` and returns its tick. The boxes of the last frame go, and the
-    /// app names the boxes of this frame with [`Self::show`].
-    pub fn begin_frame(&mut self, now: Instant) -> u64 {
+    /// Starts a frame. The boxes of the last frame go, and the app names the boxes of this frame
+    /// with [`Self::show`].
+    pub fn begin_frame(&mut self) {
         self.shown.clear();
         self.play.clear();
         self.held.clear();
-        self.tick = self.clock.tick_at(now);
-        self.tick
     }
 
     /// The box `key` is on screen in this frame. With `play` false (a dimmed pane, an overlay),
@@ -196,9 +186,8 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         }
     }
 
-    /// Puts the frame of this tick of the loop of `key` into `frame` when the terminal stores
-    /// every frame of the loop. Returns `None` when the box shows its still, else whether the
-    /// loop started now.
+    /// Puts the animation of `key` into `frame` when the terminal stores it. Returns `None` when
+    /// the box shows its still, else whether the loop started now.
     pub fn place(
         &mut self,
         key: &K,
@@ -208,7 +197,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     ) -> Option<bool> {
         let play = self.plays(key);
         let cell = self.loops.get_mut(key)?;
-        place_loop_frame(cell, screen, frame, play, self.tick, cells)
+        place_loop_frame(cell, screen, frame, play, cells)
     }
 
     /// The loops, the jobs and the marks of the boxes that this frame does not show go. Their ids
@@ -245,9 +234,8 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         }
     }
 
-    /// Keeps the frames of a job that still runs. `loops` is the loop path of the terminal: an
-    /// animation takes one id, the ticks one id per frame.
-    pub fn ready(&mut self, result: LoopResult<K>, loops: Loops) {
+    /// Keeps the frames of a job that still runs.
+    pub fn ready(&mut self, result: LoopResult<K>) {
         let LoopResult {
             key,
             number,
@@ -265,7 +253,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.running.remove(&key);
         match outcome {
             LoopOutcome::Frames(frames, delays) if frames.len() >= MIN_FRAMES => {
-                self.insert(key, frames, &delays, loops == Loops::Animation);
+                self.insert(key, frames, &delays);
             }
             LoopOutcome::Frames(..) | LoopOutcome::Failed => {
                 self.failed.insert(key);
@@ -305,9 +293,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
             let Some(cell) = self.loops.get(key) else {
                 continue;
             };
-            for &id in &cell.ids {
-                frame.keep(id);
-            }
+            frame.keep(cell.id);
             if is_stored(cell, screen) {
                 continue;
             }
@@ -345,41 +331,24 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// True when a playing loop of this frame waits for its transfer or its first placement.
     ///
     /// A loop that `send_frames` held back because stills wait does not count: the app draws
-    /// again for the stills, and [`Self::next_wake`] wakes it at the next tick.
+    /// again for the stills, and [`Self::next_wake`] wakes it after [`HOLD_WAKE`].
     pub fn needs_send(&self) -> bool {
         self.shown
             .iter()
             .filter(|key| self.plays(key) && !self.held.contains(*key))
             .filter_map(|key| self.loops.get(key))
-            .any(|cell| cell.placed.is_none())
+            .any(|cell| !cell.placed)
     }
 
-    /// True when a playing tick loop of this frame shows another frame than the one at `now`.
-    pub fn due(&self, now: Instant) -> bool {
-        let tick = self.clock.tick_at(now);
-        self.playing()
-            .any(|cell| !cell.animation && cell.placed.is_some_and(|id| id != cell.id_at(tick)))
-    }
-
-    /// The time from `now` to the next frame change of a playing tick loop. Zero when a loop
-    /// waits for its transfer or is [`Self::due`]. `None` when no loop needs a wake: a Kitty
-    /// animation plays alone.
-    ///
-    /// A loop that `send_frames` held back because stills wait gives the next tick of the clock,
-    /// not zero. So the app does not spin while the stills go out, and a hold that ends in the
-    /// same pass costs one tick at most.
-    pub fn next_wake(&self, now: Instant) -> Option<Duration> {
-        if self.needs_send() || self.due(now) {
-            return Some(Duration::ZERO);
+    /// The time to the next draw that a loop needs. Zero when a loop waits for its transfer or
+    /// its first placement, [`HOLD_WAKE`] for a loop that waits behind stills, else `None`: the
+    /// terminal plays the animations alone.
+    pub fn next_wake(&self) -> Option<Duration> {
+        if self.needs_send() {
+            Some(Duration::ZERO)
+        } else {
+            (!self.held.is_empty()).then_some(HOLD_WAKE)
         }
-        let tick = self.clock.tick_at(now);
-        let held = (!self.held.is_empty()).then(|| tick.saturating_add(1));
-        self.playing()
-            .filter(|cell| !cell.animation && cell.placed.is_some())
-            .map(|cell| cell.next_change(tick))
-            .chain(held)
-            .min()
-            .map(|next| self.clock.instant_of(next).saturating_duration_since(now))
     }
 
     /// Drops every loop, job, failure and budget mark, and the boxes of the last frame, for a
@@ -390,9 +359,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.cancelled
             .extend(self.running.drain().map(|(_, job)| job));
         let stale = &mut self.stale;
-        self.loops
-            .drain()
-            .for_each(|(_, cell)| stale.extend(cell.ids));
+        self.loops.drain().for_each(|(_, cell)| stale.push(cell.id));
         self.failed.clear();
         self.over_budget.clear();
         self.shown.clear();
@@ -419,7 +386,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.loops.retain(|key, cell| {
             let keep = !gone(key);
             if !keep {
-                stale.extend_from_slice(&cell.ids);
+                stale.push(cell.id);
             }
             keep
         });
@@ -427,7 +394,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
 
     /// The terminal deleted every placement. The next frame places each loop again.
     pub fn forget_placements(&mut self) {
-        self.loops.values_mut().for_each(|cell| cell.placed = None);
+        self.loops.values_mut().for_each(|cell| cell.placed = false);
     }
 
     /// True while a job runs or a cancelled job did not report, so the run loop polls for its
@@ -445,27 +412,19 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
 
     /// True when the loop of `key` shows a frame now.
     pub fn is_playing(&self, key: &K) -> bool {
-        self.loops
-            .get(key)
-            .is_some_and(|cell| cell.placed.is_some())
+        self.loops.get(key).is_some_and(|cell| cell.placed)
     }
 
-    /// The Kitty ids of the loop of `key`, empty without a loop.
+    /// The Kitty id of the loop of `key` as a slice, empty without a loop.
     pub fn ids_of(&self, key: &K) -> &[u32] {
-        self.loops.get(key).map_or(&[], |cell| &cell.ids)
+        self.loops
+            .get(key)
+            .map_or(&[], |cell| std::slice::from_ref(&cell.id))
     }
 
     /// True when the box `key` plays in this frame.
     fn plays(&self, key: &K) -> bool {
         self.play.get(key).copied().unwrap_or(false)
-    }
-
-    /// The loops of the playing boxes of this frame.
-    fn playing(&self) -> impl Iterator<Item = &CellLoop> {
-        self.shown
-            .iter()
-            .filter(|key| self.plays(key))
-            .filter_map(|key| self.loops.get(key))
     }
 
     /// True while a job can start within the caps. A cancelled job still counts.
@@ -516,30 +475,28 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         LoopTicket::new(key, self.jobs, cancel)
     }
 
-    /// A loop of `frames` under a free run of ids. The run skips the ids of the loops and the
-    /// ids that wait for their delete. If the range has no free run, the loop fails.
-    fn insert(&mut self, key: K, frames: Vec<GridPicture>, delays: &[Duration], animation: bool) {
-        let count = u32::try_from(CellLoop::id_count(animation, frames.len())).unwrap_or(u32::MAX);
+    /// A loop of `frames` under a free id. The id skips the ids of the loops and the ids that
+    /// wait for their delete. If the range has no free id, the loop fails.
+    fn insert(&mut self, key: K, frames: Vec<GridPicture>, delays: &[Duration]) {
         let (loops, stale) = (&self.loops, &self.stale);
-        let first_id = self.ids.allocate(count, |run| {
+        let id = self.ids.allocate(1, |run| {
             loops
                 .values()
-                .flat_map(|cell| &cell.ids)
+                .map(|cell| &cell.id)
                 .chain(stale)
                 .any(|id| run.contains(id))
         });
-        let Some(first_id) = first_id else {
+        let Some(id) = id else {
             self.failed.insert(key);
             return;
         };
-        let cell = CellLoop::new(frames, delays, first_id, animation);
-        if let Some(old) = self.loops.insert(key, cell) {
-            self.stale.extend(old.ids);
+        if let Some(old) = self.loops.insert(key, CellLoop::new(frames, delays, id)) {
+            self.stale.push(old.id);
         }
     }
 }
 
-/// True when the terminal holds every frame of `cell`: it is placed, or the screen stores each id.
+/// True when the terminal holds the animation of `cell`: it is placed, or the screen stores it.
 fn is_stored(cell: &CellLoop, screen: &Screen) -> bool {
-    cell.placed.is_some() || cell.ids.iter().all(|&id| screen.stores(id))
+    cell.placed || screen.stores(cell.id)
 }

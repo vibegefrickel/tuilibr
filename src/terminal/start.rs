@@ -13,7 +13,7 @@
 use super::Palette;
 use crate::frame::CellSize;
 use crate::pictures::kitty::{
-    KittyBackend, Loops, protocol,
+    KittyBackend, protocol,
     query::{self, LateAnswers, PaletteAnswers, StartAnswers},
 };
 
@@ -32,8 +32,8 @@ pub struct StartOptions<'a> {
     /// The value of the override variable of the app for the transfer medium: `direct`, `png` or
     /// `file`. `None` or another value lets the probe decide.
     pub transfer_override: Option<&'a str>,
-    /// The loop path that the app fixed. `None` lets the probe decide.
-    pub loops: Option<Loops>,
+    /// The app plays loops, so the animation probe goes out. An app without loops skips it.
+    pub loops: bool,
     /// The app runs over SSH, so the transfer is a PNG and no probe goes out.
     pub ssh: bool,
 }
@@ -51,7 +51,7 @@ pub struct Start {
     /// The terminal answered `OK` to the plain Kitty query, so it shows the pictures. Any other
     /// answer, or none, means no pictures.
     pub kitty: bool,
-    /// The transfer medium and the loop path of the pictures.
+    /// The transfer medium of the pictures and whether the terminal plays Kitty animations.
     pub backend: KittyBackend,
     /// The foreground colour of the terminal (OSC 10), for icons in the colour of the text.
     pub foreground: Option<[u8; 3]>,
@@ -70,15 +70,15 @@ impl Start {
         self.kitty
     }
 
-    /// A Kitty terminal with cells of `cell` pixels and a direct transfer, for a test without a
-    /// terminal.
+    /// A Kitty terminal with cells of `cell` pixels, a direct transfer and animations, for a test
+    /// without a terminal.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_kitty(cell: CellSize) -> Self {
         Self {
             cell,
             cell_from_terminal: true,
             kitty: true,
-            backend: KittyBackend::default(),
+            backend: KittyBackend::default().with_animations(true),
             foreground: None,
             background: None,
             palette: Palette::default(),
