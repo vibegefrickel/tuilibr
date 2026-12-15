@@ -51,7 +51,7 @@ pub enum Edit {
 
 impl Edit {
     /// Whether the edit only moves the cursor or asks for the editor, so that the text stays.
-    pub const fn moves_only(self) -> bool {
+    pub(crate) const fn moves_only(self) -> bool {
         matches!(
             self,
             Self::Left

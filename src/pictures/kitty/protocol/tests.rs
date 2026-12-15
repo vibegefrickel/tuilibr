@@ -531,3 +531,19 @@ fn failed_reference_write_removes_temp_file() {
     assert!(result.is_err());
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "no file left");
 }
+
+#[test]
+fn a_file_or_a_symlink_at_the_name_stops_the_pixel_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("target");
+    fs::write(&target, b"keep").unwrap();
+    let link = dir.path().join("link.raw");
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let error = super::create_pixel_file(&link).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(
+        super::create_pixel_file(&target).unwrap_err().kind(),
+        std::io::ErrorKind::AlreadyExists
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"keep");
+}

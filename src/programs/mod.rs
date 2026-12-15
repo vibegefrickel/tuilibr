@@ -17,8 +17,10 @@ use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 
+#[cfg(feature = "pictures")]
 mod child;
-pub use child::{output_within, reap_on_thread};
+#[cfg(feature = "pictures")]
+pub(crate) use child::{output_within, reap_on_thread};
 pub mod picker;
 
 #[cfg(test)]

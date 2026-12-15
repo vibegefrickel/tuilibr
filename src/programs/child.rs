@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 ///
 /// The thread leaves no zombie. When the thread does not start, the function kills the child and
 /// waits for it here.
-pub fn reap_on_thread(child: Child, name: &str) {
+pub(crate) fn reap_on_thread(child: Child, name: &str) {
     #[expect(
         clippy::let_underscore_must_use,
         reason = "a failed thread start already killed and reaped the child"
@@ -24,7 +24,7 @@ pub fn reap_on_thread(child: Child, name: &str) {
 /// The function kills a longer run, and the error is `TimedOut` and names the program and the
 /// limit. The pipes are read on threads, so a full pipe never blocks the child. When a thread
 /// does not start, the function kills the child and gives the error.
-pub fn output_within(mut command: Command, timeout: Duration) -> io::Result<Output> {
+pub(crate) fn output_within(mut command: Command, timeout: Duration) -> io::Result<Output> {
     let program = command.get_program().to_string_lossy().into_owned();
     let named = |e: io::Error| io::Error::new(e.kind(), format!("{program}: {e}"));
     let mut child = command

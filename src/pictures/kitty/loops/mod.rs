@@ -1,14 +1,12 @@
 //! The per-frame write of a loop: the frames without a placement or one Kitty animation, and
 //! the frame that a cell shows at a tick.
 //!
-//! The app keeps the grid order, the byte cap of a pass and the terminal budget. It calls these
-//! functions for one cell at a time, and only on an open `screen::Update`, in the same update as
-//! `Screen::write_frame`. The update saves the cursor before its first byte and restores it at its
-//! end. A placement then does not move the cursor of a typed field, and the loops and the stills
-//! land in one synchronized frame.
-//!
-//! [`player::LoopPlayer`] does this bookkeeping for an app: the order, the jobs, the caps, the
-//! budget and the wake.
+//! [`player::LoopPlayer`] calls these functions for one cell at a time and keeps the order, the
+//! jobs, the byte cap of a pass, the terminal budget and the wake. An app calls
+//! `LoopPlayer::send_frames` and `LoopPlayer::place` only on an open `screen::Update`, in the
+//! same update as `Screen::write_frame`. The update saves the cursor before its first byte and
+//! restores it at its end. A placement then does not move the cursor of a typed field, and the
+//! loops and the stills land in one synchronized frame.
 
 pub mod player;
 
@@ -24,7 +22,7 @@ use std::io::{self, Write};
 /// Returns `None` when the cell shows its still, else whether the loop started now. `shown` is
 /// false when the app hides its loops. `cells` gives the cells of the frame for the whole cells
 /// of the still.
-pub fn place_loop_frame(
+fn place_loop_frame(
     cell_loop: &mut CellLoop,
     screen: &Screen,
     frame: &mut Placements,
@@ -55,7 +53,7 @@ pub fn place_loop_frame(
 }
 
 /// Send each loop frame of `cell_loop` that the terminal does not store, without a placement.
-pub fn transmit_loop_to(
+fn transmit_loop_to(
     graphics: KittyBackend,
     screen: &mut Screen,
     out: &mut impl Write,

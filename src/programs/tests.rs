@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+#[cfg(feature = "pictures")]
 use super::output_within;
 use super::{Reaper, copy, find_on_path, is_openable_link, launch, open};
 use std::process::Command;
@@ -158,6 +159,7 @@ fn only_web_and_mail_links_open() {
     }
 }
 
+#[cfg(feature = "pictures")]
 #[test]
 fn hanging_program_times_out_and_pipes_are_read() {
     // `sleep` itself, not a shell: the kill reaches the direct child only, and a shell that forks

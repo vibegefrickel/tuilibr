@@ -52,6 +52,9 @@ pub struct EntryView {
 /// Without pictures, a glyph of `Pictures::glyph` sits in a box of `GLYPH_COLUMNS` at the left,
 /// on the first row. Without a glyph, the text takes the full width.
 pub fn draw_entry(frame: &mut Frame<'_>, picture: &mut dyn Pictures, entry: EntryView, area: Rect) {
+    if area.is_empty() {
+        return;
+    }
     let shade = if entry.focused {
         Shade::Bright
     } else {

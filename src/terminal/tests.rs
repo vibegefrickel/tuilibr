@@ -362,6 +362,25 @@ mod late_answers {
     }
 
     #[test]
+    fn a_swallow_ends_after_more_keys_than_an_answer_has() {
+        let start = Instant::now();
+        let mut filter = LateAnswerFilter::owed_from(LateAnswers { foreground: true }, start);
+        // A real Alt+] inside the window, then typed text long after it.
+        assert!(passed(&mut filter, vec![alt(']')], start).is_empty());
+        let typed: Vec<Event> = "hello world, this is a long line of text"
+            .chars()
+            .map(|character| plain(KeyCode::Char(character)))
+            .collect();
+        let out = passed(&mut filter, typed.clone(), start + OWED_FOR * 12);
+        assert_eq!(out, typed[32..], "the first 32 keys can be an answer");
+        // The filter owes nothing after the swallow.
+        assert_eq!(
+            passed(&mut filter, vec![alt(']')], start + OWED_FOR * 12),
+            [alt(']')]
+        );
+    }
+
+    #[test]
     fn keys_of_the_user_pass_when_nothing_is_owed() {
         let now = Instant::now();
         let mut filter = owing(false);

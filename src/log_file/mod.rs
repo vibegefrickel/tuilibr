@@ -55,11 +55,6 @@ impl CappedLog {
         Ok(log)
     }
 
-    /// The path of the log, for a note that tells the user where to look.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// The open file. A panic while a thread held it does not stop the log.
     fn lock(&self) -> MutexGuard<'_, File> {
         self.file.lock().unwrap_or_else(PoisonError::into_inner)

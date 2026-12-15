@@ -8,7 +8,8 @@
 //! same way. The owed OSC answer covers the OSC 4 and OSC 11 answers too, but only the OSC 10
 //! answer pays for it. A terminal that answers DA1 but never OSC 10 keeps one owed OSC 10 answer
 //! until `OWED_FOR` ends. Until then, a real Alt+`]` and the printable keys after it go, until
-//! Alt+`\`, Ctrl+`g` or a key that fits no answer ends the swallow.
+//! Alt+`\`, Ctrl+`g`, a key that fits no answer or the key after `MAX_ANSWER_KEYS` ends the
+//! swallow.
 
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,10 @@ pub struct Filtered {
 /// after it for the whole run. A late answer comes well inside this time.
 pub(crate) const OWED_FOR: Duration = Duration::from_secs(5);
 
+/// The most printable keys of one OSC answer. The longest one, an OSC 4 answer with 16 bits per
+/// channel (`4;255;rgb:ffff/ffff/ffff`), has 24 keys. A longer run is typed text.
+const MAX_ANSWER_KEYS: usize = 32;
+
 /// The filter of the terminal events.
 ///
 /// Every event passes it once, in its order. `AnswerKeys` reads the Kitty answers first and holds
@@ -44,6 +49,8 @@ pub struct LateAnswerFilter {
     /// The first two keys after the opener of an OSC answer in progress: `10` for OSC 10, `11`
     /// for OSC 11, `4;` for OSC 4.
     osc_head: [Option<char>; 2],
+    /// The printable keys of the OSC answer in progress.
+    answer_keys: usize,
     /// After this time nothing is owed, unless an answer is in progress.
     owed_until: Instant,
 }
@@ -69,6 +76,7 @@ impl LateAnswerFilter {
             owed,
             inside: false,
             osc_head: [None; 2],
+            answer_keys: 0,
             owed_until: start + OWED_FOR,
         }
     }
@@ -148,11 +156,13 @@ impl LateAnswerFilter {
             KeyCode::Char('g') if ctrl && self.inside => self.end_answer(),
             KeyCode::Char(character)
                 if self.inside
+                    && self.answer_keys < MAX_ANSWER_KEYS
                     && !alt
                     && !ctrl
                     && character.is_ascii()
                     && !character.is_ascii_control() =>
             {
+                self.answer_keys += 1;
                 if let Some(free) = self.osc_head.iter_mut().find(|key| key.is_none()) {
                     *free = Some(character);
                 }
@@ -161,6 +171,7 @@ impl LateAnswerFilter {
             _ => {
                 self.inside = false;
                 self.osc_head = [None; 2];
+                self.answer_keys = 0;
                 false
             }
         }
@@ -170,6 +181,7 @@ impl LateAnswerFilter {
     /// OSC 4 answers and the OSC 11 answer come before it.
     fn end_answer(&mut self) -> bool {
         self.inside = false;
+        self.answer_keys = 0;
         if std::mem::take(&mut self.osc_head) == [Some('1'), Some('0')] {
             self.owed.foreground = false;
         }

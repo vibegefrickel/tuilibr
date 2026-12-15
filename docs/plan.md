@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: bac6de6 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 4ba4d42 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
@@ -18,6 +18,8 @@
   the pictures again. schnattr names only Ghostty and Rex as terminals.
 - Decision of the maintainer on 2026-12-15: schnattr moves to the animation of the terminal,
   then the tick path (`Loops::Ticks`) leaves the crate and the apps. See "Next".
+- Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`. About 20 public items
+  are private now.
 - Open (agent): stage 2 of "Next", after the maintainer saw the schnattr loops in Ghostty and Rex.
 - Open (user): push each repository. After stage 1, do the terminal test of "Next".
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".

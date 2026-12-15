@@ -497,3 +497,65 @@ fn the_prefix_hint_names_the_keys_of_its_prefix_in_table_order() {
     assert!(!hint.keep_end);
     assert!(prefix_hint(&table, "o", style).is_none());
 }
+
+/// Each widget draws only inside its area, also in an area of 0 or 1 cells.
+#[test]
+fn a_widget_in_a_tiny_area_draws_nothing_outside() {
+    use super::super::{
+        HelpView, OmniboxView, QuestionView, Rows, Section, TextFieldView, dialog_box, draw_help,
+        draw_omnibox, draw_question, draw_text_field,
+    };
+    use crate::text_field::TextField;
+
+    const KEYS: &[Section<'static>] = &[("Move", &[("j k", "down / up")])];
+    let question = QuestionView {
+        text: "delete Alice?",
+        answers: &[('y', "delete")],
+        cancel: "cancel",
+    };
+    let field = TextField::from("a long draft that wraps");
+    for (width, height) in [(0, 0), (1, 1), (0, 3), (8, 0), (1, 3), (3, 1)] {
+        let area = Rect::new(2, 2, width, height);
+        let buffer = drawn(10, 6, |frame| {
+            let mut pictures = FakePictures {
+                size: Some((4, 2)),
+                ..FakePictures::default()
+            };
+            draw_bar(frame, bar(), area, 0);
+            draw_entry(frame, &mut pictures, entry(3, true, true), area);
+            draw_header(frame, Some(&mut pictures), area, 3, false);
+            dialog_box(frame, area, "Help", (20, 4), Some("esc"));
+            draw_help(
+                frame,
+                area,
+                &HelpView {
+                    title: "Help",
+                    columns: [KEYS, KEYS],
+                    key_width: 4,
+                    text_width: 10,
+                    hint: None,
+                },
+            );
+            draw_question(frame, area, &question);
+            draw_omnibox(frame, area, &OmniboxView::Question(question));
+            for rows in [Rows::One, Rows::Wrapped] {
+                let view = TextFieldView {
+                    field: &field,
+                    prefix: Span::raw("> "),
+                    suffix: Span::raw(""),
+                    style: Style::default(),
+                    cursor: true,
+                    rows,
+                };
+                draw_text_field(frame, area, &view);
+            }
+        });
+        for y in 0..6 {
+            for x in 0..10 {
+                if !area.contains(ratatui::layout::Position::new(x, y)) {
+                    assert_eq!(buffer[(x, y)].symbol(), " ", "{area:?} at ({x}, {y})");
+                }
+            }
+        }
+    }
+}

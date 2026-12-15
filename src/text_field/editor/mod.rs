@@ -4,8 +4,7 @@
 //! end in insert mode, another editor gets the file.
 //!
 //! `edit_text` does not touch the terminal. The editor needs the terminal for itself, so the
-//! caller runs three steps: `terminal::Session::suspend`, then `edit_text`, then
-//! `terminal::Session::resume`. The text goes through a temporary file with mode 0600, because a
+//! caller runs it inside `terminal::Session::lend`. The text goes through a temporary file with mode 0600, because a
 //! note or a draft can hold private data. Each path out of `edit_text` erases that file,
 //! apart from a failed exit of the editor after a change: then the file keeps the text, and the
 //! error names its path.

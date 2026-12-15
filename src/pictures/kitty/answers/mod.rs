@@ -20,12 +20,12 @@ const ANSWER_END: &[u8] = b"\x1b\\";
 ///
 /// A real answer has less than 100 bytes. Above the cap, the kept bytes go back as keys, so an
 /// unterminated APC cannot eat the keys forever.
-pub const MAX_ANSWER_BYTES: usize = 1024;
+const MAX_ANSWER_BYTES: usize = 1024;
 
 /// Finds the Kitty answers in a stream of input bytes. An answer can arrive in pieces across
 /// two reads: the reader keeps the start until the rest comes.
 #[derive(Debug, Default)]
-pub struct AnswerReader {
+struct AnswerReader {
     /// The start of an answer that waits for its end.
     tail: Vec<u8>,
 }
@@ -44,7 +44,7 @@ impl AnswerReader {
     /// Reads `bytes` after the bytes that wait. The bytes outside the answers go to `keys` in
     /// their order. An answer goes without a trace. A lone `ESC` at the end is a key, as
     /// crossterm reads it.
-    pub fn read(&mut self, bytes: &[u8], keys: &mut Vec<u8>) {
+    fn read(&mut self, bytes: &[u8], keys: &mut Vec<u8>) {
         let mut input = std::mem::take(&mut self.tail);
         input.extend_from_slice(bytes);
         let mut rest = input.as_slice();
@@ -67,12 +67,12 @@ impl AnswerReader {
     }
 
     /// The bytes that wait for the end of an answer.
-    pub const fn pending(&self) -> usize {
+    const fn pending(&self) -> usize {
         self.tail.len()
     }
 
     /// Gives the waiting bytes back as keys, for example when the input stops.
-    pub fn release(&mut self, keys: &mut Vec<u8>) {
+    fn release(&mut self, keys: &mut Vec<u8>) {
         keys.append(&mut self.tail);
     }
 }

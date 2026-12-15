@@ -181,7 +181,10 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let orientation =
         orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
     let color = color.unwrap_or_else(|| icc_color(&mut decoder));
-    image::Limits::default().reserve(decode_bytes(decoder.total_bytes(), (width, height)))?;
+    reserve_decode(
+        decode_bytes(decoder.total_bytes(), (width, height)),
+        orientation,
+    )?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     Ok(Decoded {
@@ -190,6 +193,17 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
         opaque: false,
         peak: None,
     })
+}
+
+/// Reserves the decode bytes against one allocation limit. A quarter turn builds a second
+/// buffer while the first one is still alive, so it reserves the bytes two times.
+fn reserve_decode(bytes: u64, orientation: Orientation) -> image::ImageResult<()> {
+    let mut limits = image::Limits::default();
+    limits.reserve(bytes)?;
+    if turns_quarter(orientation) {
+        limits.reserve(bytes)?;
+    }
+    Ok(())
 }
 
 /// The bytes that the decode needs. The fit for the screen copies a gray or 1-bit image into
@@ -261,10 +275,11 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 mod tests {
     use super::{
         JPEG_HEAD_BYTES, add_file_color, decode_bytes, decode_oriented, decode_raster,
-        header_dimensions, jpeg_head_size,
+        header_dimensions, jpeg_head_size, reserve_decode,
     };
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
+    use image::metadata::Orientation;
     use image::{ImageFormat, ImageReader};
     use std::path::Path;
 
@@ -291,6 +306,18 @@ mod tests {
         let bytes = decode_bytes(gray, (20_000, 20_000));
         assert!(image::Limits::default().reserve(bytes).is_err());
         assert_eq!(decode_bytes(gray * 8, (20_000, 20_000)), gray * 8);
+    }
+
+    #[test]
+    fn a_quarter_turn_reserves_its_second_buffer() {
+        // 300 MB fit the limit of 512 MiB one time, not two times.
+        let bytes = 300_000_000;
+        reserve_decode(bytes, Orientation::NoTransforms).unwrap();
+        reserve_decode(bytes, Orientation::Rotate180).unwrap();
+        for turn in [Orientation::Rotate90, Orientation::Rotate270FlipH] {
+            assert!(reserve_decode(bytes, turn).is_err(), "{turn:?}");
+        }
+        reserve_decode(bytes / 2, Orientation::Rotate90).unwrap();
     }
 
     const RED: [u8; 4] = [255, 0, 0, 255];

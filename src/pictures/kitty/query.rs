@@ -43,7 +43,7 @@ pub struct LateAnswers {
 
 /// The theme colors of the start answers. `None` for a color without an answer.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct PaletteAnswers {
+pub(crate) struct PaletteAnswers {
     /// The palette colors of the OSC 4 answers, slot 0 to 15.
     pub slots: [Option<[u8; 3]>; PALETTE_SLOTS],
     /// The background color of the OSC 11 answer, the ground of an overlay box.
@@ -79,7 +79,7 @@ const BACKGROUND_QUERY: &[u8] = b"\x1b]11;?\x07";
 ///
 /// The answers must not reach crossterm: it reads them as key presses. The function runs before
 /// the first `event::poll` and reads the tty itself.
-pub fn query_cell_size_palette_and_probe(
+pub(crate) fn query_cell_size_palette_and_probe(
     probe: &[u8],
     answers: usize,
 ) -> (StartAnswers, PaletteAnswers) {
@@ -367,7 +367,7 @@ pub fn query_cell_pixel_size() -> Option<(u32, u32)> {
 }
 
 /// The cell size from the window size, when the terminal does not answer the query.
-pub fn window_cell_pixel_size() -> (u32, u32) {
+pub(crate) fn window_cell_pixel_size() -> (u32, u32) {
     crossterm::terminal::window_size().map_or((8, 16), |ws| cell_pixel_size(&ws))
 }
 

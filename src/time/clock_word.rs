@@ -29,7 +29,7 @@ impl Meridiem {
     /// Gives the 24-hour value of a 12-hour time. `12am` is 0 and `12pm` is 12. An hour outside
     /// 1 to 12 gives `None`, so that `13pm` is no time.
     #[must_use]
-    pub const fn twenty_four_hours(self, hour: u8) -> Option<u8> {
+    const fn twenty_four_hours(self, hour: u8) -> Option<u8> {
         if hour == 0 || hour > 12 {
             return None;
         }

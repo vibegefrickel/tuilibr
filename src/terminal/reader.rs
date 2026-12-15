@@ -8,75 +8,20 @@
 //!
 //! A picker or an editor that borrows the terminal reads the keys itself. `ReaderPause` holds the
 //! reader for that time, so a keystroke of the child never reaches the app. A paused reader needs
-//! a poll with a timeout, so `spawn_pausable_reader` and `spawn_filtered_reader` take a pause.
+//! a poll with a timeout, so `spawn_filtered_reader` takes a pause.
 
-use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
-
-use crossterm::event::{self, Event};
 
 #[cfg(feature = "pictures")]
 pub use filtered::spawn_filtered_reader;
-
-/// The name of the reader thread, for a panic message and a debugger.
-const THREAD_NAME: &str = "terminal-events";
 
 /// The step of the wait in `ReaderPause::pause` and of the sleep of an idle paused reader.
 const PAUSE_STEP: Duration = Duration::from_millis(10);
 
 /// The longest wait of `ReaderPause::pause` for the reader to stop.
 const PAUSE_WAIT: Duration = Duration::from_millis(500);
-
-/// The longest wait of one poll of a reader with a pause. A pause takes effect after it.
-const POLL: Duration = Duration::from_millis(50);
-
-/// Starts the reader thread with a pause, so that an app can lend the terminal to a child process
-/// (`Session::lend`) while the thread runs on.
-///
-/// `send` gets each event in its order and returns `false` when the app wants no more events.
-/// After a read error, `send` gets the error and the thread ends. The thread polls at most
-/// 50 ms at a time, so a pause takes effect within that time.
-pub fn spawn_pausable_reader(
-    pause: Arc<ReaderPause>,
-    mut send: impl FnMut(io::Result<Event>) -> bool + Send + 'static,
-) -> io::Result<JoinHandle<()>> {
-    thread::Builder::new()
-        .name(THREAD_NAME.to_owned())
-        .spawn(move || while pausable_pass(&pause, poll_terminal, &mut send) {})
-}
-
-/// One pass of the reader with a pause. Returns `false` when the reader ends.
-fn pausable_pass(
-    pause: &ReaderPause,
-    poll: impl FnOnce(Duration) -> io::Result<Option<Event>>,
-    send: &mut impl FnMut(io::Result<Event>) -> bool,
-) -> bool {
-    if pause.is_paused() {
-        pause.mark_idle();
-        thread::sleep(PAUSE_STEP);
-        return true;
-    }
-    match poll(POLL) {
-        Ok(Some(event)) => send(Ok(event)),
-        Ok(None) => true,
-        Err(error) => {
-            send(Err(error));
-            false
-        }
-    }
-}
-
-/// Waits at most `timeout` for one event of crossterm. `None` when no event came.
-fn poll_terminal(timeout: Duration) -> io::Result<Option<Event>> {
-    if event::poll(timeout)? {
-        event::read().map(Some)
-    } else {
-        Ok(None)
-    }
-}
 
 /// The pause of a reader thread, shared between the app and the thread.
 ///
@@ -108,11 +53,13 @@ impl ReaderPause {
     }
 
     /// Whether the app holds the reader right now.
-    pub fn is_paused(&self) -> bool {
+    #[cfg(feature = "pictures")]
+    fn is_paused(&self) -> bool {
         self.paused.load(Ordering::SeqCst)
     }
 
     /// The reader stopped: it holds no event any more.
+    #[cfg(feature = "pictures")]
     fn mark_idle(&self) {
         self.idle.store(true, Ordering::SeqCst);
     }
@@ -126,11 +73,26 @@ mod filtered {
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
-    use crossterm::event::Event;
+    use crossterm::event::{self, Event};
 
-    use super::{PAUSE_STEP, POLL, ReaderPause, THREAD_NAME, poll_terminal};
+    use super::{PAUSE_STEP, ReaderPause};
     use crate::pictures::kitty::query::LateAnswers;
     use crate::terminal::answers::{Filtered, LateAnswerFilter};
+
+    /// The name of the reader thread, for a panic message and a debugger.
+    const THREAD_NAME: &str = "terminal-events";
+
+    /// The longest wait of one poll of a reader with a pause. A pause takes effect after it.
+    pub(in crate::terminal) const POLL: Duration = Duration::from_millis(50);
+
+    /// Waits at most `timeout` for one event of crossterm. `None` when no event came.
+    fn poll_terminal(timeout: Duration) -> io::Result<Option<Event>> {
+        if event::poll(timeout)? {
+            event::read().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
 
     /// Starts a reader thread that drops the late answers of the start queries, so that an
     /// answer of the terminal never reaches the keys of the app.
@@ -186,16 +148,9 @@ mod filtered {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
+    use std::sync::atomic::Ordering;
 
-    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
-
-    use super::{ReaderPause, pausable_pass};
-
-    /// A key press of `character`.
-    fn key(character: char) -> Event {
-        Event::Key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE))
-    }
+    use super::ReaderPause;
 
     #[test]
     fn a_pause_without_a_reader_gives_up_and_resume_ends_it() {
@@ -206,72 +161,9 @@ mod tests {
             started.elapsed() >= super::PAUSE_WAIT,
             "the pause waits for an idle reader first"
         );
-        assert!(pause.is_paused());
+        assert!(pause.paused.load(Ordering::SeqCst));
         pause.resume();
-        assert!(!pause.is_paused());
-    }
-
-    /// One pass of the reader with a pause, and what `send` got.
-    fn one_pausable_pass(
-        pause: &ReaderPause,
-        poll: impl FnOnce(std::time::Duration) -> io::Result<Option<Event>>,
-    ) -> (bool, Vec<Result<Event, String>>) {
-        let mut sent = Vec::new();
-        let goes_on = pausable_pass(pause, poll, &mut |event: io::Result<Event>| {
-            sent.push(event.map_err(|error| error.to_string()));
-            true
-        });
-        (goes_on, sent)
-    }
-
-    #[test]
-    fn a_pausable_reader_sends_an_event_and_ends_after_an_error() {
-        let pause = ReaderPause::default();
-        assert_eq!(
-            one_pausable_pass(&pause, |_| Ok(Some(key('a')))),
-            (true, vec![Ok(key('a'))])
-        );
-        assert_eq!(one_pausable_pass(&pause, |_| Ok(None)), (true, vec![]));
-        assert_eq!(
-            one_pausable_pass(&pause, |_| Err(io::Error::other("gone"))),
-            (false, vec![Err("gone".to_owned())])
-        );
-    }
-
-    #[test]
-    fn a_paused_reader_polls_nothing_and_says_that_it_stopped() {
-        let pause = ReaderPause::default();
-        pause
-            .paused
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(!pause.idle.load(std::sync::atomic::Ordering::SeqCst));
-        let (goes_on, sent) = one_pausable_pass(&pause, |_| panic!("a paused reader polls"));
-        assert!(goes_on && sent.is_empty());
-        assert!(pause.idle.load(std::sync::atomic::Ordering::SeqCst));
-    }
-
-    #[test]
-    fn a_pause_returns_as_soon_as_the_reader_stops() {
-        let pause = std::sync::Arc::new(ReaderPause::default());
-        let reader = std::sync::Arc::clone(&pause);
-        let thread = std::thread::spawn(move || {
-            while !reader.idle.load(std::sync::atomic::Ordering::SeqCst) {
-                pausable_pass(&reader, |_| Ok(None), &mut |_| true);
-            }
-        });
-        let started = std::time::Instant::now();
-        pause.pause();
-        assert!(
-            pause.idle.load(std::sync::atomic::Ordering::SeqCst),
-            "the reader stopped"
-        );
-        assert!(
-            started.elapsed() < super::PAUSE_WAIT,
-            "the pause did not wait its whole time"
-        );
-        thread.join().unwrap();
-        pause.resume();
-        assert!(!pause.is_paused());
+        assert!(!pause.paused.load(Ordering::SeqCst));
     }
 
     #[cfg(feature = "pictures")]
@@ -284,10 +176,13 @@ mod tests {
         use crate::pictures::kitty::answers::ANSWER_WAIT;
         use crate::pictures::kitty::query::LateAnswers;
         use crate::terminal::answers::{Filtered, LateAnswerFilter};
-        use crate::terminal::reader::filtered::pass;
-        use crate::terminal::reader::{POLL, ReaderPause};
+        use crate::terminal::reader::ReaderPause;
+        use crate::terminal::reader::filtered::{POLL, pass};
 
-        use super::key;
+        /// A key press of `character`.
+        fn key(character: char) -> Event {
+            Event::Key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE))
+        }
 
         /// Alt and `character`: crossterm reads `ESC` and a key so.
         fn alt(character: char) -> Event {
@@ -367,6 +262,29 @@ mod tests {
             });
             assert!(goes_on && sent.is_empty());
             assert!(pause.idle.load(std::sync::atomic::Ordering::SeqCst));
+        }
+
+        #[test]
+        fn a_pause_returns_as_soon_as_the_reader_stops() {
+            let pause = std::sync::Arc::new(ReaderPause::default());
+            let reader = std::sync::Arc::clone(&pause);
+            let thread = std::thread::spawn(move || {
+                let mut filter = LateAnswerFilter::default();
+                while !reader.idle.load(std::sync::atomic::Ordering::SeqCst) {
+                    pass(&mut filter, Some(&reader), |_| Ok(None), &mut |_| true);
+                }
+            });
+            let started = Instant::now();
+            pause.pause();
+            assert!(
+                pause.idle.load(std::sync::atomic::Ordering::SeqCst),
+                "the reader stopped"
+            );
+            assert!(
+                started.elapsed() < crate::terminal::reader::PAUSE_WAIT,
+                "the pause did not wait its whole time"
+            );
+            thread.join().unwrap();
         }
     }
 }

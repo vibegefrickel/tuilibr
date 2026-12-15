@@ -56,6 +56,27 @@ raises the patch version.
 - `AnswerKeys::read` returns the events (`Vec<Event>`). `AnswerReader::read` returns nothing.
 - `spawn_filtered_reader` sends no pass without an event.
 - `Screen::lost` builds only in a test or with the feature `test-support`.
+- `terminal::spawn_pausable_reader` is gone. Call `spawn_filtered_reader` with
+  `Some(pause)`: it pauses in the same way and drops the late answers too.
+- `ReaderPause::is_paused`, `Session::modes`, `Session::suspend` and
+  `terminal::repaint_on_next_draw` are private. `Session::lend` and `lend_keeping` run these
+  steps. No app called them. `Session::resume` stays public for a second take-back.
+- `programs::reap_on_thread` and `programs::output_within` are private to the crate. Only the
+  picture module calls them.
+- `CappedLog::path` and `PictureStore::place_crop` are gone. No app called them. For a crop
+  above the text, call `Placements::place_crop`.
+- `kitty::loops::place_loop_frame` and `kitty::loops::transmit_loop_to` are private. Call
+  `LoopPlayer::send_frames` and `LoopPlayer::place`: they count the bytes and check the
+  budget.
+- These items are private to the crate: `kitty::answers::AnswerReader`, `MAX_ANSWER_BYTES`,
+  `kitty::terminal_images::TerminalImages`, `kitty::query::PaletteAnswers`,
+  `query_cell_size_palette_and_probe` and `window_cell_pixel_size`.
+  `TERMINAL_IMAGE_BUDGET` stays public.
+- These `TextField` methods are private: `move_word_left`, `move_word_right`,
+  `move_line_start`, `move_line_end`, `delete_word_before`, `delete_to_end`, `delete_under` and
+  `visible`. Call `TextField::apply` with an `Edit`. `Edit::moves_only` and
+  `Meridiem::twenty_four_hours` are private too.
+- `unicode-width` is a dev dependency only.
 
 ### Added
 
@@ -64,6 +85,13 @@ raises the patch version.
 
 ### Fixed
 
+- A picture with a quarter turn in its EXIF data held two pixel buffers but counted one against
+  the limit of 512 MiB. The decode now reserves the bytes of both.
+- A failed write of `Screen::write_frame` lost the delete of a trimmed picture, of a retired
+  earlier form or of a gone placement. The next frame now sends it.
+- `draw_entry` drew the name in an area with a height of 0, on the row below the area.
+- An open swallow of an owed OSC answer had no end. After 32 printable keys, the keys pass
+  again.
 - `scaled_down_size` cut each side down, so a 161 x 50 picture in a box of 100 got 99 pixels.
 - The header did not show the stand-in when `place` returned `false`.
 - A keyframe run of a clip with a known length read to the end of the file. It now stops 1 s

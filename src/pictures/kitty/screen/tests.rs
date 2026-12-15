@@ -783,6 +783,43 @@ fn a_failed_delete_goes_out_with_the_next_flush() {
     let refused = screen.flush(&mut RefusesId::new(9), DIRECT, &mut frame, &[9], |_| None);
     assert!(refused.is_err());
     assert!(update(&mut screen, &[], &[9]).contains(&deleted(9)));
+
+    // The budget trim: both old pictures keep their delete.
+    let mut screen = Screen::with_budget(40);
+    update(&mut screen, &[(1, cells)], &[]);
+    update(&mut screen, &[(2, cells)], &[]);
+    let mut frame = Placements::default();
+    frame.place(3, cells);
+    frame.place(4, Rect::new(0, 2, 4, 2));
+    let refused = screen.flush(&mut RefusesId::new(1), DIRECT, &mut frame, &[], |_| {
+        Some(picture(&RGB, false))
+    });
+    assert!(refused.is_err());
+    let next = update(&mut screen, &[(3, cells), (4, Rect::new(0, 2, 4, 2))], &[]);
+    assert!(
+        next.contains(&deleted(1)) && next.contains(&deleted(2)),
+        "{next:?}"
+    );
+
+    // A retired earlier form keeps its delete.
+    let mut screen = Screen::default();
+    update(&mut screen, &[(10, cells)], &[]);
+    let mut frame = Placements::default();
+    frame.place_over(20, 10, cells);
+    let refused = screen.flush(&mut RefusesId::new(10), DIRECT, &mut frame, &[], |_| {
+        Some(picture(&RGB, false))
+    });
+    assert!(refused.is_err());
+    assert!(update(&mut screen, &[], &[]).contains(&deleted(10)));
+
+    // A gone placement keeps its delete.
+    let mut screen = Screen::default();
+    update(&mut screen, &[(7, cells)], &[]);
+    let mut frame = Placements::default();
+    let refused = screen.flush(&mut RefusesId::new(7), DIRECT, &mut frame, &[], |_| None);
+    assert!(refused.is_err());
+    let next = update(&mut screen, &[], &[]);
+    assert!(next.contains("a=d,d=i,i=7,p=1"), "{next:?}");
 }
 
 #[test]

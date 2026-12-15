@@ -264,13 +264,7 @@ fn write_temp_file(pixels: &[u8], temp_dir: &Path) -> io::Result<PathBuf> {
         app_name(),
         std::process::id()
     ));
-    // `create_new` refuses a file or a symlink that is already at the guessable name. Only the
-    // user reads the pixels, also in a shared `/tmp`.
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
+    let mut file = create_pixel_file(&path)?;
     if let Err(error) = file.write_all(pixels) {
         #[expect(
             clippy::let_underscore_must_use,
@@ -280,6 +274,16 @@ fn write_temp_file(pixels: &[u8], temp_dir: &Path) -> io::Result<PathBuf> {
         return Err(error);
     }
     Ok(path)
+}
+
+/// Opens a new pixel file at `path`. `create_new` refuses a file or a symlink that is already at
+/// the guessable name. Only the user reads the pixels, also in a shared `/tmp`.
+fn create_pixel_file(path: &Path) -> io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
 }
 
 fn encode_path(path: &Path) -> String {

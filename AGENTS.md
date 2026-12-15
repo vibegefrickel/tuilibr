@@ -40,8 +40,8 @@ holds `llvm-tools-preview` for `just cov`.
 - **The lint table is the union of the tables of the apps.** Code that passes `just check` here
   passes in each app. Lints are in `Cargo.toml` and `clippy.toml`, not in attributes. A local
   exception is `#[expect(lint, reason = "...")]`, never a bare `#[allow]`.
-- **The frame imports `ratatui`, `crossterm`, `unicode-width`, `unicode-segmentation` and `std`. The
-  time module adds `jiff`.** The picture module sits behind the default feature `pictures` with
+- **The frame imports `ratatui`, `crossterm`, `unicode-segmentation` and `std`. The time module
+  adds `jiff`.** The picture module sits behind the default feature `pictures` with
   `image`, `fast_image_resize`, `moxcms`, `kamadak-exif`, `base64`, `rayon`, `lru`, `rustix`,
   `serde`, `serde_json` and `resvg`. `resvg` renders the icons of `icons`, without its default
   features. Its decoders sit behind the features `turbo`, `heic`, `jxl` and `sips`, and the TGS

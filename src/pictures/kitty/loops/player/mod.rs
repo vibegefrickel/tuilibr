@@ -196,9 +196,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         }
     }
 
-    /// Puts the frame of this tick of the loop of `key` into `frame`, see
-    /// [`place_loop_frame`]. Returns `None` when the box shows its still, else whether the loop
-    /// started now.
+    /// Puts the frame of this tick of the loop of `key` into `frame` when the terminal stores
+    /// every frame of the loop. Returns `None` when the box shows its still, else whether the
+    /// loop started now.
     pub fn place(
         &mut self,
         key: &K,

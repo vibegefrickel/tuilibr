@@ -328,13 +328,8 @@ impl Screen {
     ) -> io::Result<()> {
         let frame = std::mem::take(frame);
         // A picture of `maybe_stored` gets a new transfer before it shows again, so its old
-        // pixels have no use. The delete goes before each transfer of this frame. An id leaves
-        // the set only after its delete is out, so a failed write keeps the rest for the next
-        // frame and for `delete_all`.
-        while let Some(&id) = self.maybe_stored.first() {
-            protocol::delete_image_to(update, id)?;
-            self.maybe_stored.remove(&id);
-        }
+        // pixels have no use. The delete goes before each transfer of this frame.
+        self.delete_maybe_stored(update)?;
         for &id in deleted {
             if self.store.contains(id) {
                 protocol::delete_image_to(update, id)?;
@@ -344,33 +339,46 @@ impl Screen {
         let cap = update.pass_bytes.unwrap_or(self.pass_bytes);
         let (mut steps, retired) = self.plan(&frame, update.pixel_bytes(), cap, pixels);
         let gone = self.number(&mut steps);
+        // A placement leaves the record only after its delete is out.
         for (id, placement) in gone {
-            self.placed.remove(&(id, placement));
             if !retired.contains(&id) {
                 protocol::delete_placement_to(update, id, placement)?;
             }
+            self.placed.remove(&(id, placement));
         }
         for step in steps {
             self.write_step(update, backend, step)?;
         }
         for &id in &retired {
             if self.forget(id) {
-                protocol::delete_image_to(update, id)?;
+                self.maybe_stored.insert(id);
             }
         }
-        if self.store.bytes() <= self.store.budget() {
-            return Ok(());
+        if self.store.bytes() > self.store.budget() {
+            let keep: HashSet<u32> = frame
+                .places
+                .iter()
+                .flat_map(|place| [Some(place.id), place.earlier])
+                .flatten()
+                .chain(frame.kept.iter().copied())
+                .collect();
+            for id in self.store.over_budget(&keep) {
+                self.placed.retain(|&(placed, _), _| placed != id);
+                self.maybe_stored.insert(id);
+            }
         }
-        let keep: HashSet<u32> = frame
-            .places
-            .iter()
-            .flat_map(|place| [Some(place.id), place.earlier])
-            .flatten()
-            .chain(frame.kept.iter().copied())
-            .collect();
-        for id in self.store.over_budget(&keep) {
-            self.placed.retain(|&(placed, _), _| placed != id);
+        self.delete_maybe_stored(update)
+    }
+
+    /// Deletes each picture of `maybe_stored`. An id leaves the set only after its delete is
+    /// out, so a failed write keeps the rest for the next frame and for `delete_all`.
+    fn delete_maybe_stored<W: Write + ?Sized>(
+        &mut self,
+        update: &mut Update<'_, W>,
+    ) -> io::Result<()> {
+        while let Some(&id) = self.maybe_stored.first() {
             protocol::delete_image_to(update, id)?;
+            self.maybe_stored.remove(&id);
         }
         Ok(())
     }

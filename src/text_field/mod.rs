@@ -168,12 +168,12 @@ impl TextField {
     }
 
     /// Moves the cursor to the start of the word before it, like readline `M-b`.
-    pub fn move_word_left(&mut self) -> bool {
+    fn move_word_left(&mut self) -> bool {
         self.move_to(self.cluster_start_at_or_before(self.word_start_before()))
     }
 
     /// Moves the cursor to the end of the word after it, like readline `M-f`.
-    pub fn move_word_right(&mut self) -> bool {
+    fn move_word_right(&mut self) -> bool {
         self.move_to(self.cluster_end_at_or_after(self.word_end_after()))
     }
 
@@ -188,13 +188,13 @@ impl TextField {
     }
 
     /// Moves the cursor to the start of its line, like Home in a text of many lines.
-    pub fn move_line_start(&mut self) -> bool {
+    fn move_line_start(&mut self) -> bool {
         let target = self.line_start(self.cursor);
         self.move_to(target)
     }
 
     /// Moves the cursor to the end of its line, before the line break, like End.
-    pub fn move_line_end(&mut self) -> bool {
+    fn move_line_end(&mut self) -> bool {
         let target = self.line_end(self.cursor);
         self.move_to(target)
     }
@@ -234,18 +234,18 @@ impl TextField {
     }
 
     /// Deletes the grapheme cluster under the cursor, like Delete.
-    pub fn delete_under(&mut self) -> bool {
+    fn delete_under(&mut self) -> bool {
         let end = self.next_cluster(self.cursor);
         self.delete_range(self.cursor, end)
     }
 
     /// Deletes the word before the cursor and the spaces after that word, like readline `C-w`.
-    pub fn delete_word_before(&mut self) -> bool {
+    fn delete_word_before(&mut self) -> bool {
         self.delete_range(self.word_start_before(), self.cursor)
     }
 
     /// Deletes the text from the cursor to the end, like readline `C-k`.
-    pub fn delete_to_end(&mut self) -> bool {
+    fn delete_to_end(&mut self) -> bool {
         self.delete_range(self.cursor, self.character_count())
     }
 
@@ -291,7 +291,7 @@ impl TextField {
     /// character of the last call and keeps the new start for the next call. It moves only as far
     /// as necessary to show the cursor. If free columns stay at the end, it moves left. The cursor cell at the end of the
     /// text takes one column. A line break shows as `⏎`.
-    pub fn visible(&self, width: usize) -> (String, usize) {
+    pub(crate) fn visible(&self, width: usize) -> (String, usize) {
         let columns = ColumnOffsets::of(&self.text);
         let starts = self.cluster_starts();
         let start = self.window_start(&columns, &starts, width);

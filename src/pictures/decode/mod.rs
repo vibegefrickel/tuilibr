@@ -303,7 +303,6 @@ mod tests {
     use crate::pictures::test_support::{
         BLUE, EXIF_ORIENTATION_6, RED, assert_close, red_left_blue_right, test_dir,
     };
-    use image::metadata::Orientation;
     use image::{DynamicImage, ImageDecoder, ImageEncoder};
     use std::fs;
 
@@ -399,13 +398,7 @@ mod tests {
         let orientation = decoder.orientation().expect("orientation tag");
         let stored = decoder.dimensions();
         let decoded = decode_image_with_hint(path, None, EmbeddedThumbnail::Deny).expect("decode");
-        let expected = if matches!(
-            orientation,
-            Orientation::Rotate90
-                | Orientation::Rotate270
-                | Orientation::Rotate90FlipH
-                | Orientation::Rotate270FlipH
-        ) {
+        let expected = if super::raster::turns_quarter(orientation) {
             (stored.1, stored.0)
         } else {
             stored

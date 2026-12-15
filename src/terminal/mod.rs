@@ -32,9 +32,9 @@ pub mod start;
 mod sync;
 
 pub use palette::Palette;
+pub use reader::ReaderPause;
 #[cfg(feature = "pictures")]
 pub use reader::spawn_filtered_reader;
-pub use reader::{ReaderPause, spawn_pausable_reader};
 pub use sync::{BEGIN_SYNC, END_SYNC, draw_synchronized, synchronized};
 
 /// A `Session` holds the terminal right now: raw mode is on since `enter` or `resume`. The panic
@@ -210,7 +210,7 @@ impl Session {
     }
 
     /// The modes of the session as they are right now.
-    pub const fn modes(&self) -> Modes {
+    const fn modes(&self) -> Modes {
         Modes {
             mouse: self.mouse,
             ..self.modes
@@ -237,7 +237,7 @@ impl Session {
 
     /// Gives the terminal to a child process: the modes off, raw mode off, the cursor shown, the
     /// screen left. `resume` takes it back. A second call changes nothing.
-    pub fn suspend(&mut self) -> io::Result<()> {
+    fn suspend(&mut self) -> io::Result<()> {
         if !self.active {
             return Ok(());
         }
@@ -252,10 +252,10 @@ impl Session {
         release_terminal_to(&mut io::stdout(), self.modes(), disable_raw_mode)
     }
 
-    /// Takes the terminal back after `suspend`, with an empty screen. The app then calls
-    /// `repaint_on_next_draw` on its terminal, so the next draw paints every cell. A second call
-    /// changes nothing. When a write fails after raw mode went on, the session counts as active,
-    /// so `restore` or the drop gives raw mode back. The shell of the user never stays raw.
+    /// Takes the terminal back after a lend, with an empty screen. After a failed take-back, an
+    /// app can call it one more time. A second call changes nothing. When a write fails after raw
+    /// mode went on, the session counts as active, so `restore` or the drop gives raw mode back.
+    /// The shell of the user never stays raw.
     pub fn resume(&mut self) -> io::Result<()> {
         if self.active {
             return Ok(());
@@ -297,7 +297,7 @@ impl Session {
 
     /// `lend`, with the value of `run` in the error of a failed take-back, so that the files of a
     /// picker or the text of an editor do not go with the error. The terminal repaints at the next
-    /// draw in each case, so the caller needs no `repaint_on_next_draw` of its own.
+    /// draw in each case, so the caller needs no repaint of its own.
     pub fn lend_keeping<B: Backend, T>(
         &mut self,
         terminal: &mut Terminal<B>,
@@ -390,7 +390,7 @@ impl Drop for Session {
 /// The previous buffer still holds the last frame, and without the reset the next draw writes only
 /// the cells that differ from it. `Terminal::clear` asks the terminal for the cursor position, so
 /// it is no option here.
-pub fn repaint_on_next_draw<B: Backend>(terminal: &mut Terminal<B>) {
+fn repaint_on_next_draw<B: Backend>(terminal: &mut Terminal<B>) {
     terminal.current_buffer_mut().reset();
     terminal.swap_buffers();
 }

@@ -14,7 +14,6 @@ fn the_log_moves_aside_at_its_cap_and_starts_over() {
     fs::write(&path, vec![b'x'; 120]).unwrap();
     // Over the cap already: the open moves it aside.
     let log = CappedLog::open(path.clone(), 100).unwrap();
-    assert_eq!(log.path(), path);
     assert_eq!(fs::metadata(&old).unwrap().len(), 120);
     let mut writer = &log;
     writer.write_all(&[b'a'; 60]).unwrap();
@@ -58,12 +57,13 @@ fn the_log_is_owner_only_whatever_the_umask() {
 #[test]
 fn the_mark_of_the_writer_ends_with_the_write() {
     let dir = tempfile::tempdir().unwrap();
-    let log = CappedLog::open(dir.path().join("app.log"), DEFAULT_CAP).unwrap();
+    let path = dir.path().join("app.log");
+    let log = CappedLog::open(path.clone(), DEFAULT_CAP).unwrap();
     assert!(!writing());
     (&log).write_all(b"line\n").unwrap();
     (&log).flush().unwrap();
     assert!(!writing());
-    assert_eq!(fs::read(log.path()).unwrap(), b"line\n");
+    assert_eq!(fs::read(&path).unwrap(), b"line\n");
     let mark = Writing::enter();
     assert!(writing());
     drop(mark);
