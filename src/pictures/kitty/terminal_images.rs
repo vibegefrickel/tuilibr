@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 /// The RGBA bytes that the app leaves in the terminal at most.
 ///
-/// Ghostty evicts pictures without a placement at 320 MB without a notice. The rest of 128 MB
+/// Ghostty evicts pictures without a placement at 320 MB without a notice. The rest of 113 MiB
 /// holds the transfers of one pass and a picture that an app sends without this record: 64 MiB
 /// of RGB are 85 MiB of RGBA.
 pub const TERMINAL_IMAGE_BUDGET: usize = 192 * 1024 * 1024;

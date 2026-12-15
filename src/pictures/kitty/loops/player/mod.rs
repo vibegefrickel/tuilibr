@@ -22,9 +22,7 @@
 //!    gives no zero wake: it wakes at the next tick of the clock.
 //! 6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one
 //!    Kitty animation under one id.
-//! 7. **A lost frame.** [`LoopPlayer::pixels_of`] gives the pixels of a tick frame for a new
-//!    transfer.
-//! 8. **The order.** The jobs start in the order of `show`, the order of the screen.
+//! 7. **The order.** The jobs start in the order of `show`, the order of the screen.
 //!
 //! Two gates keep the cores for the stills: the app calls [`LoopPlayer::start_jobs`] only when
 //! no still decodes, and [`LoopPlayer::cancel_jobs`] stops the jobs when new stills wait. A loop
@@ -40,7 +38,7 @@ pub use job::{LoopOutcome, LoopResult, LoopTicket, run_caught_with};
 use super::{place_loop_frame, transmit_loop_to};
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
 use crate::pictures::kitty::screen::{Placements, Screen, Update};
-use crate::pictures::kitty::{EMIT_PASS_BYTES, KittyBackend, Loops, Pixels};
+use crate::pictures::kitty::{EMIT_PASS_BYTES, KittyBackend, Loops};
 use crate::pictures::motion::clock::{CellLoop, LoopClock};
 use crate::pictures::motion::loop_ids::LoopIds;
 use job::MIN_FRAMES;
@@ -342,18 +340,6 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// The ids that the next flush deletes. An app that wiped the terminal drops them.
     pub fn take_stale(&mut self) -> Vec<u32> {
         std::mem::take(&mut self.stale)
-    }
-
-    /// The pixels of the tick frame `id`, for a new transfer of a lost frame. An animation gives
-    /// `None`: a lost animation goes out again whole.
-    pub fn pixels_of(&self, id: u32) -> Option<Pixels<'_>> {
-        self.loops
-            .values()
-            .filter(|cell| !cell.animation)
-            .find_map(|cell| {
-                let index = cell.ids.iter().position(|&frame| frame == id)?;
-                cell.frames.get(index).map(|frame| (&frame.image).into())
-            })
     }
 
     /// True when a playing loop of this frame waits for its transfer or its first placement.

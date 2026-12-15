@@ -274,7 +274,7 @@ steps:
    the screen.
 2. Call `drop_hidden()`. If no still decodes, call `start_jobs(spawn)`.
 3. Call `send_frames(..)`, then give `take_stale()` to `Screen::write_frame` as the deletes.
-4. Call `place(key, ..)` for each box, and give `pixels_of` to the pixel lookup of the frame.
+4. Call `place(key, ..)` for each box.
 
 A job runs `run_caught_with(job, on_panic)`, maps its load with
 `LoopOutcome::of(load_or_decode(..), shape)`, and sends `ticket.finish(outcome)` to the app.
@@ -313,8 +313,7 @@ The rules of the player:
    stills, because `Screen::waiting()` is not empty.
 6. **The terminal player.** With `Loops::Animation`, the terminal plays each loop as one Kitty
    animation under one id, with `N=1` (rule 2 of the loops). An animation needs no wake.
-7. **A lost frame.** `pixels_of` gives the pixels of a tick frame for a new transfer.
-8. **The order.** The jobs start in the order of `show`, the order of the screen.
+7. **The order.** The jobs start in the order of `show`, the order of the screen.
 
 Two gates keep the cores for the stills. If a still decodes, the app does not call `start_jobs`.
 When new stills wait, `cancel_jobs` stops the running jobs, and they keep their slots until
@@ -449,10 +448,11 @@ no key is lost.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
 - A focus gain sends nothing (2026-12-14). Ghostty keeps the pictures of an app that does not
-  have the focus. The self check sends a picture again after an `ENOENT`.
+  have the focus. The self check sends a picture again after an `ENOENT`. schnattr runs without
+  the self check: there, a dropped picture comes back after a resize or a clear.
 - An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
   realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps
-  each app below the quota of Ghostty (320 MB per surface). The rest of 128 MB holds the
+  each app below the quota of Ghostty (320 MB per surface). The rest of 113 MiB holds the
   transfers of one pass and one picture outside the record, 85 MiB of RGBA at most. A retry needs
   a cap of one per picture, and never for `EINVAL`, or a full terminal gets the same transmit on
   every frame. The budget was 128 MB until 2026-12-14. Before the budget grows again, read this

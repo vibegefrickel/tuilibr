@@ -41,8 +41,17 @@ raises the patch version.
 - `edit_for_key` and `question_answer` give `None` for a key with Super, Hyper or Meta.
 - `display_width` and the columns of `TextField` use the cell width of ratatui
   (`ratatui::buffer::CellWidth`). The width of a halfwidth katakana with a sound mark changes.
+- `Screen::focus_gained`, `PictureStore::focus_gained` and `LoopPlayer::focus_gained` are gone. A
+  focus gain sends nothing. Remove the call from the event loop of the app.
+- `LoopPlayer::pixels_of` is gone. Only the focus resend asked for the pixels of a loop frame.
+- `protocol::is_herdr` is gone, and `chosen_loops` takes two arguments: the override value and
+  the config value.
+- `DisplayOptions` has the new field `offset`. A full struct literal must set it.
+- `TERMINAL_IMAGE_BUDGET` is 192 MB, not 128 MB.
 
 ### Added
+
+- `DisplayOptions::offset` sends the pixel offset of a placement (`X=`, `Y=`).
 
 - `frame::test_ground` (`test-support`) sets the ground for one test and resets it at the end.
   Tests that set the ground then also run under plain `cargo test`.

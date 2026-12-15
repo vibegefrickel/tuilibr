@@ -80,9 +80,7 @@ fn flush(player: &mut LoopPlayer<u32>, screen: &mut Screen, loops: Loops, keys: 
         player.place(key, screen, &mut frame, |_| Rect::new(0, row, 2, 1));
     }
     screen
-        .write_frame(&mut update, backend(loops), &mut frame, &stale, |id| {
-            player.pixels_of(id)
-        })
+        .write_frame(&mut update, backend(loops), &mut frame, &stale, |_| None)
         .unwrap();
     update.finish().unwrap();
     String::from_utf8_lossy(&out).into_owned()
@@ -330,16 +328,6 @@ fn the_animation_path_sends_one_image_and_needs_no_wake() {
     assert!(player.is_playing(&1));
     assert_eq!(player.next_wake(epoch + FRAME), None);
     assert!(!player.due(epoch + FRAME));
-}
-
-#[test]
-fn pixels_of_gives_the_tick_frames_only() {
-    let (player, ..) = playing(Loops::Ticks);
-    let pixels = player.pixels_of(1001).unwrap();
-    assert_eq!(pixels.data.first(), Some(&1), "the second frame");
-    assert!(player.pixels_of(999).is_none());
-    let (player, ..) = playing(Loops::Animation);
-    assert!(player.pixels_of(1000).is_none());
 }
 
 #[test]
