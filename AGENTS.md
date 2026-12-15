@@ -120,10 +120,8 @@ deny.toml         the policy of cargo deny: licenses, advisories, sources (the g
 
 ## Git rules
 
-- You can always read git: `git status`, `git diff`, `git log`, `git show`, `git blame`.
-- The orchestrator commits its own work at a commit-worthy point, tuilibr first, then the apps.
-  The orchestrator is the session that the maintainer talks to.
-- Stage each file by its path. Write the message as a Conventional Commit.
-- A worker or a reviewer never changes the git state.
-- Never change or delete history. Never drop uncommitted work.
-- Unless the maintainer asks, do not merge, push, tag, stash or change the branch.
+- The git rules are in the global `CLAUDE.md` (`~/.claude/CLAUDE.md`, section "File handling and
+  git"). No other git rule exists.
+- The orchestrator commits its own work, tuilibr first, then the apps. A commit is final. Only the
+  maintainer pushes.
+- A rextrees worker changes no git state.
