@@ -47,7 +47,7 @@ through the Kitty animation. schnattr still sets `Loops::Ticks` in code.
    focus back places its loop without pixels.
 3. `docs/plan.md` 5.6 and `AGENTS.md` of schnattr say that the terminal moves the frames.
 
-The loop code of schnattr reads `backend.loops()` already. The limit of 4 loops, the stop of a
+The loop code of schnattr reads `backend.loops()` already. The decode jobs, the stop of a
 hidden box and the still before the first frame need no new code.
 
 **The terminal test of the maintainer**, in Ghostty and in Rex, after stage 1:
@@ -55,7 +55,8 @@ hidden box and the still before the first frame need no new code.
 - A video, a GIF and a TGS sticker loop in the timeline.
 - A scroll line by line moves a loop without a flicker and without a restart.
 - A loop in a dimmed pane shows its still. It plays again when the pane gets the focus.
-- Four videos on screen loop at the same time. Their frames no longer change in the same tick.
+- Five or more loops on screen all play (no cap since 2026-12-15, as in phewr). Their frames no
+  longer change in the same tick.
 - After ten minutes with loops, no box is empty.
 
 **Stage 2: the tick path leaves the crate and the apps.** The tuilibr session does it in a
