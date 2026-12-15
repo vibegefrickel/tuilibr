@@ -125,5 +125,4 @@ the foreground of a dark theme. The text on it is the black of the palette (slot
 without the focus takes the dark gray (slot 8). The unread pill is a mark, not the active state:
 black on the normal green of the palette (slot 2), on every row. The rule for a highlighted row is
 one ground and one text tone, the name bold and the rest regular. The values are fixed: the theme of
-the terminal changes them, nothing else. The terminal multiplexer of the maintainer draws its active
-tab in the same block.
+the terminal changes them, nothing else.

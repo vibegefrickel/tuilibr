@@ -3,21 +3,19 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: ffe1718 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
-- Done: the crate and the five apps support Ghostty with Rex only. The code for the earlier
-  multiplexer is gone (`d7e48a9`).
+- Commit: 0b077c0 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Done: the crate and the five apps support Ghostty with Rex only (`d7e48a9`).
 - Done: a focus gain sends nothing, `DisplayOptions::offset` sends `X=` and `Y=`, and
   `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`). Each app call site follows.
 - Done: the orchestrator commits its own work (`0f70f51`, `AGENTS.md`, "Git rules").
 - Done: `LoopPlayer::pixels_of` is gone, with its callers in schnattr and phewr (`ffe1718`). In
   youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
   as its limit. `CHANGELOG.md` has the rows of this session.
-- Open (agent): the phewr session removes the self check wiring of phewr (decision of
-  2026-12-15). After its commit, update the self check decision and item 1 of the test run in
-  `docs/pictures.md`.
+- Open (agent): none.
 - Open (user): push each repository. Remove the merged branch `focus-and-offsets`.
-- Open (user), decisions. No part has a known defect. (1) schnattr runs without the self check,
-  so a picture that the terminal drops comes back only after a resize or a clear. (2) The tick
+- Open (user), decisions. No part has a known defect. (1) schnattr and phewr run without the
+  self check (phewr since `364c2f3`). There, a picture that the terminal drops comes back only
+  after a resize or a clear. Only youtr and glisr use the self check of the engine. (2) The tick
   path (`Loops::Ticks`) is a fallback: Ghostty 1.4.0 and Rex 1.0.1 answer the animation probe
   with OK. Nobody saw yet that Rex plays the animation. (3) The whole cells of `pad_for_grid`
   stay: `c=` and `r=` scale to whole cells only, so a preview and a loop frame need them. An

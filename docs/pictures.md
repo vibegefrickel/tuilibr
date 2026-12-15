@@ -162,7 +162,7 @@ These rules make the output fast and keep every picture on screen:
    error for a picture that it does not hold (`ENOENT`) and for a refused transfer. The layer
    reads an `ENOENT` and sends that picture again. After that transfer, an `ENOENT` counts only
    after a new placement without pixels. An earlier `ENOENT` answers a placement before the
-   transfer, for example over the slow link of a multiplexer. The store notes a refusal for the app
+   transfer, for example over a slow link. The store notes a refusal for the app
    (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
    answers come as key events of crossterm, and `kitty::answers` finds them there.
 8. **Pixel offsets.** `DisplayOptions::offset` sends `X=` and `Y=` with a direct placement. The
@@ -341,7 +341,7 @@ The pages stay in phewr. Each one says at its top that the code is in `tuilibr::
   decisions, under the same item names.
 - phewr `docs/grid-and-kitty.md`: the grid write and the Kitty output. The page covers the emit
   passes, the temp file medium, the storage budget, the image ids and the loops. It also covers
-  the icons, the cell size probe, the late answers, the self check and the loss limit.
+  the icons, the cell size probe and the late answers.
 - phewr `docs/images-and-colors.md`: the decode routes, Display P3, moxcms, JPEG XL and the HEIC
   previews. The page also covers the sips route, the embedded JPEG orientation, the HDR stills
   and the cube math.
@@ -380,10 +380,11 @@ The tests need a real terminal. Run each app from a shell in the terminal named.
 next to the item. Send the notes to the tuilibr session. "Green" means: no picture stays away and
 no key is lost.
 
-1. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). In the Ghostty config, set
-   `image-storage-limit` below 192 MB (for example 64 MB). Open phewr on
-   `~/Pictures/iphone-20250401` and scroll ten pages. The transfers must stop after three lost
-   pictures in ten seconds, and come back ten seconds later. Remove the setting after the test.
+1. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). The item needs an app with the
+   self check: youtr or glisr. In the Ghostty config, set `image-storage-limit` to 16 MB, below
+   the 59 MB of the 256 thumbnails of youtr. Open youtr and scroll ten pages. The transfers must
+   stop after three lost pictures in ten seconds, and come back ten seconds later. Remove the
+   setting after the test.
 2. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
    after any of them:
    - The first start.
@@ -409,8 +410,9 @@ no key is lost.
 
 ## Decisions of the maintainer about the module
 
-- The self check (`q=1`) is on by default (2026-11-11). phewr keeps `d=A` on an overlay, a resize
-  and the quit, no `hide()` and no focus reports. A stopped scroll needs no resend.
+- The self check (`q=1`) is a choice of the app (`Screen::with_self_check`). youtr and glisr turn
+  it on. schnattr and phewr place with `q=2`, phewr since 2026-12-15. phewr keeps `d=A` on an
+  overlay, a resize and the quit, no `hide()` and no focus reports.
 - `t=t` needs two conditions: the probe answer is OK, and the terminal deleted the probe file. The
   file name contains `tty-graphics-protocol`. A terminal that keeps the files leaves them in
   `$TMPDIR` (626 MB on 2026-11-11), and the maintainer deletes them by hand.
@@ -448,8 +450,8 @@ no key is lost.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
 - A focus gain sends nothing (2026-12-14). Ghostty keeps the pictures of an app that does not
-  have the focus. The self check sends a picture again after an `ENOENT`. schnattr runs without
-  the self check: there, a dropped picture comes back after a resize or a clear.
+  have the focus. The self check sends a picture again after an `ENOENT`. schnattr and phewr
+  run without the self check: there, a dropped picture comes back after a resize or a clear.
 - An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
   realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps
   each app below the quota of Ghostty (320 MB per surface). The rest of 113 MiB holds the
