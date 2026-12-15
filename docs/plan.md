@@ -12,14 +12,16 @@
 - Done: `LoopPlayer::pixels_of` is gone, with its callers in schnattr and phewr (`ffe1718`). In
   youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
   as its limit. `CHANGELOG.md` has the rows of this session.
-- Open (agent): none.
+- Open (agent): the phewr session removes the self check wiring of phewr (decision of
+  2026-12-15). After its commit, update the self check decision and item 1 of the test run in
+  `docs/pictures.md`.
 - Open (user): push each repository. Remove the merged branch `focus-and-offsets`.
 - Open (user), decisions. No part has a known defect. (1) schnattr runs without the self check,
   so a picture that the terminal drops comes back only after a resize or a clear. (2) The tick
-  path (`Loops::Ticks`) is a fallback: Ghostty 1.4.0 plays the Kitty animation. Read `loops:` in
-  the help of phewr in Rex before a removal. (3) `DisplayOptions::offset` can replace the whole
-  cells of `pad_for_grid`. The engine cannot send an offset yet, and the thumbnail cache needs a
-  new version. (4) The test matrix names Kitty, WezTerm and Terminal.app, but not Rex.
+  path (`Loops::Ticks`) is a fallback: Ghostty 1.4.0 and Rex 1.0.1 answer the animation probe
+  with OK. Nobody saw yet that Rex plays the animation. (3) The whole cells of `pad_for_grid`
+  stay: `c=` and `r=` scale to whole cells only, so a preview and a loop frame need them. An
+  offset can replace the padding of a sharp thumbnail only. (4) The test matrix names no Rex.
 - Later: the test run of the maintainer (items 1 to 3) and the test matrix, see "Later".
 - Health on 2026-12-15: `just check` passes (933, 299 and 798 tests). No worker runs. No real
   terminal showed the focus change and the 192 MB budget yet.
