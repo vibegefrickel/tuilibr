@@ -15,7 +15,7 @@
   youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
   as its limit. `CHANGELOG.md` has the rows of this session.
 - Open (agent): none.
-- Open (user): push each repository. Remove the merged branch `focus-and-offsets`.
+- Open (user): push each repository.
 - Open (user), decisions. No part has a known defect. (1) schnattr and phewr run without the
   self check (phewr since `364c2f3`). There, a picture that the terminal drops comes back only
   after a resize or a clear. Only youtr and glisr use the self check of the engine. (2) The tick
