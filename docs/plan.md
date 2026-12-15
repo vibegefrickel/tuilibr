@@ -3,11 +3,14 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 0b077c0 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 5922774 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support Ghostty with Rex only (`d7e48a9`).
 - Done: a focus gain sends nothing, `DisplayOptions::offset` sends `X=` and `Y=`, and
   `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`). Each app call site follows.
-- Done: the orchestrator commits its own work (`0f70f51`, `AGENTS.md`, "Git rules").
+- Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`). The
+  orchestrator commits. Only the maintainer pushes.
+- Done: no file of the six repositories names tmux or zellij (`2c2750b`, schnattr `e63b24d`).
+  schnattr has no multiplexer detection: `responsible()` names the terminal app only.
 - Done: `LoopPlayer::pixels_of` is gone, with its callers in schnattr and phewr (`ffe1718`). In
   youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
   as its limit. `CHANGELOG.md` has the rows of this session.
