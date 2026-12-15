@@ -132,8 +132,6 @@ raises the patch version.
   terminal with the keyboard protocol of Kitty.
 - The transform cache kept each ICC profile up to 10 MB as a key. A profile above 1 MB stays
   out of the cache now.
-- The budget trim and a clear of `Screen` kept the held loss of a picture. The picture then went
-  to the terminal two times.
 - The cubes of an older version stayed when each cube of the new version was there already.
 - A file of another format with a HEIF name, for example a renamed JPEG, did not decode.
 - `is_list_key` took the release of Ctrl-B as a second key.

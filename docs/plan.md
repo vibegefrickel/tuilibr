@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 41bf0e4 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 409cf31 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
@@ -13,9 +13,12 @@
   gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
 - Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`). The
   orchestrator commits. Only the maintainer pushes.
-- Open (agent): if Rex plays a loop, remove the tick path (`Loops::Ticks`). Wait for the
-  maintainer: Ghostty 1.4.0 and Rex 1.0.1 answer the animation probe with OK, and nobody saw
-  the animation in Rex yet.
+- Open (agent), from the review of `409cf31`: (1) youtr and glisr have no test that a resize
+  reaches the picture store: flush after the resize and assert `a=T`. (2) `Filtered.answers`
+  and `Answer` have no reader in an app: remove them, the filter then only drops the bytes.
+  (3) `Screen::lost` has test callers only: gate it with `test-support`.
+- Open (agent): if Rex plays a loop, remove the tick path (`Loops::Ticks`). Ghostty 1.4.0 and
+  Rex 1.0.1 answer the animation probe with OK, and nobody saw the animation in Rex yet.
 - Open (user): push each repository. Open one loop in phewr in a Rex window and report if it
   moves.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".

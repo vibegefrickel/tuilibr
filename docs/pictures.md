@@ -101,8 +101,8 @@ crate, not the fixtures of an app.
 
 `test-support` also builds the test-only items of the module that the app tests use:
 
-- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count` and
-  `with_pass_bytes`, `Placements::cells` and `places`, `PictureStore::placed`,
+- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count`,
+  `Placements::cells` and `places`, `PictureStore::placed`,
   `TerminalImages::len` and `is_empty`, `protocol::temp_file_paths`, `protocol::detect_transfer`.
 - `FrameStream::try_next`, `PooledFrame::unpooled`, `Samples::NV12`.
 - `ThumbJob::new`, `JobQueue::len`, the `PartialEq` of a `JobQueue` with an array of jobs.
@@ -366,8 +366,9 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 
 Results:
 
-- youtr (2026-11-16): every scenario passed in Ghostty. Rex and the measures are open.
-- phewr and schnattr: open.
+- youtr (2026-11-16): every scenario passed in Ghostty, with the self check of that time. A run
+  with `q=2`, Rex and the measures are open.
+- phewr, schnattr and glisr: open.
 
 ## The test run of the maintainer
 
@@ -375,8 +376,8 @@ The tests need a real terminal. Run each app from a shell in the terminal named.
 next to the item. Send the notes to the tuilibr session. "Green" means: no picture stays away and
 no key is lost.
 
-1. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
-   after any of them:
+1. **The scenarios of phase 7**, for phewr, schnattr, youtr and glisr, in Ghostty. No picture
+   can stay away after any of them:
    - The first start.
    - Ten scrolls up and down.
    - A resize of the window.
