@@ -812,6 +812,21 @@ fn a_failed_delete_goes_out_with_the_next_flush() {
     assert!(refused.is_err());
     assert!(update(&mut screen, &[], &[]).contains(&deleted(10)));
 
+    // A failed transfer of the new form keeps the delete of the earlier form.
+    let mut screen = Screen::default();
+    update(&mut screen, &[(10, cells)], &[]);
+    let mut frame = Placements::default();
+    frame.place_over(20, 10, cells);
+    let refused = screen.flush(&mut RefusesId::new(20), DIRECT, &mut frame, &[], |_| {
+        Some(picture(&RGB, false))
+    });
+    assert!(refused.is_err());
+    let next = update(&mut screen, &[], &[]);
+    assert!(
+        next.contains("a=d,d=i,i=10,p=1") || next.contains(&deleted(10)),
+        "{next:?}"
+    );
+
     // A gone placement keeps its delete.
     let mut screen = Screen::default();
     update(&mut screen, &[(7, cells)], &[]);

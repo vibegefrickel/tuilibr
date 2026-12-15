@@ -53,11 +53,11 @@ raises the patch version.
 - The answer type `kitty::answers::Answer` and `kitty::answers::KeyRead` are gone. The filter
   removes each Kitty answer from the keys and keeps no value of it.
 - `Filtered` has the field `events` only. Remove `answers` from each struct literal.
-- `AnswerKeys::read` returns the events (`Vec<Event>`). `AnswerReader::read` returns nothing.
+- `AnswerKeys::read` returns the events (`Vec<Event>`).
 - `spawn_filtered_reader` sends no pass without an event.
 - `Screen::lost` builds only in a test or with the feature `test-support`.
-- `terminal::spawn_pausable_reader` is gone. Call `spawn_filtered_reader` with
-  `Some(pause)`: it pauses in the same way and drops the late answers too.
+- `terminal::spawn_pausable_reader` is gone. Call `spawn_filtered_reader` (feature `pictures`)
+  with `Some(pause)`: it pauses in the same way and drops the late answers too.
 - `ReaderPause::is_paused`, `Session::modes`, `Session::suspend` and
   `terminal::repaint_on_next_draw` are private. `Session::lend` and `lend_keeping` run these
   steps. No app called them. `Session::resume` stays public for a second take-back.
@@ -86,9 +86,11 @@ raises the patch version.
 ### Fixed
 
 - A picture with a quarter turn in its EXIF data held two pixel buffers but counted one against
-  the limit of 512 MiB. The decode now reserves the bytes of both.
+  the limit of 512 MiB. The `image` route and the libjpeg-turbo route now reserve both. A gray
+  picture reserves its own samples for the turn, not the RGBA bytes.
 - A failed write of `Screen::write_frame` lost the delete of a trimmed picture, of a retired
-  earlier form or of a gone placement. The next frame now sends it.
+  earlier form, of a gone placement, or of the earlier form after a failed transfer of the new
+  form. The next frame now sends it.
 - `draw_entry` drew the name in an area with a height of 0, on the row below the area.
 - An open swallow of an owed OSC answer had no end. After 32 printable keys, the keys pass
   again.

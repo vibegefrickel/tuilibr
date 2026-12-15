@@ -183,6 +183,7 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let color = color.unwrap_or_else(|| icc_color(&mut decoder));
     reserve_decode(
         decode_bytes(decoder.total_bytes(), (width, height)),
+        decoder.total_bytes(),
         orientation,
     )?;
     let mut img = DynamicImage::from_decoder(decoder)?;
@@ -196,12 +197,16 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
 }
 
 /// Reserves the decode bytes against one allocation limit. A quarter turn builds a second
-/// buffer while the first one is still alive, so it reserves the bytes two times.
-fn reserve_decode(bytes: u64, orientation: Orientation) -> image::ImageResult<()> {
+/// buffer of the decoder samples while the first one is still alive, so it reserves them again.
+fn reserve_decode(
+    bytes: u64,
+    decoder_bytes: u64,
+    orientation: Orientation,
+) -> image::ImageResult<()> {
     let mut limits = image::Limits::default();
     limits.reserve(bytes)?;
     if turns_quarter(orientation) {
-        limits.reserve(bytes)?;
+        limits.reserve(decoder_bytes)?;
     }
     Ok(())
 }
@@ -312,12 +317,14 @@ mod tests {
     fn a_quarter_turn_reserves_its_second_buffer() {
         // 300 MB fit the limit of 512 MiB one time, not two times.
         let bytes = 300_000_000;
-        reserve_decode(bytes, Orientation::NoTransforms).unwrap();
-        reserve_decode(bytes, Orientation::Rotate180).unwrap();
+        reserve_decode(bytes, bytes, Orientation::NoTransforms).unwrap();
+        reserve_decode(bytes, bytes, Orientation::Rotate180).unwrap();
         for turn in [Orientation::Rotate90, Orientation::Rotate270FlipH] {
-            assert!(reserve_decode(bytes, turn).is_err(), "{turn:?}");
+            assert!(reserve_decode(bytes, bytes, turn).is_err(), "{turn:?}");
         }
-        reserve_decode(bytes / 2, Orientation::Rotate90).unwrap();
+        reserve_decode(bytes / 2, bytes / 2, Orientation::Rotate90).unwrap();
+        // A gray picture turns its own samples, a quarter of the RGBA bytes of the fit.
+        reserve_decode(bytes, bytes / 4, Orientation::Rotate90).unwrap();
     }
 
     const RED: [u8; 4] = [255, 0, 0, 255];

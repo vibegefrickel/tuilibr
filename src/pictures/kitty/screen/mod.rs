@@ -339,11 +339,13 @@ impl Screen {
         let cap = update.pass_bytes.unwrap_or(self.pass_bytes);
         let (mut steps, retired) = self.plan(&frame, update.pixel_bytes(), cap, pixels);
         let gone = self.number(&mut steps);
-        // A placement leaves the record only after its delete is out.
+        // A placement leaves the record only after its delete is out. The placement of a retired
+        // id stays in the record until its image goes, so a failed transfer keeps its delete.
         for (id, placement) in gone {
-            if !retired.contains(&id) {
-                protocol::delete_placement_to(update, id, placement)?;
+            if retired.contains(&id) {
+                continue;
             }
+            protocol::delete_placement_to(update, id, placement)?;
             self.placed.remove(&(id, placement));
         }
         for step in steps {

@@ -106,7 +106,7 @@ field and gives the error text for the status row.
 
 `terminal` holds the terminal session of every app. `Session` enters raw mode, the alternate
 screen and the modes of the app. `Modes` names the mouse without the plain move, the focus
-reports, the bracketed paste and the keyboard enhancement flags. `suspend` and `resume` lend the
+reports, the bracketed paste and the keyboard enhancement flags. `lend` and `lend_keeping` lend the
 terminal to a child process. `restore` or the drop of the session gives the terminal back. The
 session owns no `Terminal` of ratatui: the app builds its own, also on its own backend.
 `install_panic_hook_with` gives the terminal back before a panic message prints, on the installing

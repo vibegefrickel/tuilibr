@@ -17,7 +17,7 @@
 //!
 //! - No read of the crossterm event stream is pending. Its poll thread reads the terminal and
 //!   takes the keys from the editor. Pause the reader before the edit and start it after it.
-//! - Ctrl-C and Ctrl-\ do not stop the app. `suspend` ends the raw mode, so the terminal sends
+//! - Ctrl-C and Ctrl-\ do not stop the app. The lend ends the raw mode, so the terminal sends
 //!   SIGINT and SIGQUIT to the app and the editor together. Some editors keep these signals on,
 //!   for example `code --wait`. Without a handler, the signal ends the app before it erases the
 //!   file. `system(3)` ignores the two signals in the parent for the same reason.

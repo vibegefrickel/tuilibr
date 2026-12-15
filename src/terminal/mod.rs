@@ -150,8 +150,8 @@ pub(crate) fn release_terminal_to(
 
 /// The terminal in raw mode on the alternate screen with the modes of the app.
 ///
-/// `restore` or the drop gives it back. `suspend` and `resume` lend it to a child process, such as
-/// an external editor or a file picker.
+/// `restore` or the drop gives it back. `lend` and `lend_keeping` lend it to a child process, such
+/// as an external editor or a file picker.
 #[derive(Debug)]
 pub struct Session {
     modes: Modes,

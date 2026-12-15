@@ -100,7 +100,8 @@ pub(super) fn decode_jpeg_turbo_bytes(
     let size = (side_u32(scaled.width), side_u32(scaled.height));
     let rgb =
         target.is_some_and(|box_px| rgb_resize_is_fastest(size, scaled_down_size(size, box_px)));
-    let mut img = decompress(&mut decompressor, data, scaled, rgb)?;
+    let turned = orientation.is_some_and(turns_quarter);
+    let mut img = decompress(&mut decompressor, data, scaled, rgb, turned)?;
     if let Some(orientation) = orientation {
         img.apply_orientation(orientation);
     }
@@ -117,6 +118,7 @@ fn decompress(
     data: &[u8],
     scaled: turbojpeg::DecompressHeader,
     rgb: bool,
+    turned: bool,
 ) -> io::Result<DynamicImage> {
     let format = if rgb {
         turbojpeg::PixelFormat::RGB
@@ -125,8 +127,14 @@ fn decompress(
     };
     let pitch = scaled.width * format.size();
     let bytes = scaled.height.saturating_mul(pitch);
-    // The header sets the size: a small file can claim 65500 x 65500 pixels.
-    reserve_pixels(u64::try_from(bytes).unwrap_or(u64::MAX))?;
+    // The header sets the size: a small file can claim 65500 x 65500 pixels. A quarter turn
+    // builds a second buffer of the same size while the first one is still alive.
+    let reserved = u64::try_from(bytes).unwrap_or(u64::MAX);
+    reserve_pixels(if turned {
+        reserved.saturating_mul(2)
+    } else {
+        reserved
+    })?;
     let mut image = turbojpeg::Image {
         pixels: vec![0u8; bytes],
         width: scaled.width,

@@ -264,6 +264,41 @@ mod tests {
             assert!(pause.idle.load(std::sync::atomic::Ordering::SeqCst));
         }
 
+        /// A filter that holds a lone Alt+`_` since `ANSWER_WAIT`.
+        fn holding_alt_underscore() -> LateAnswerFilter {
+            let mut filter = LateAnswerFilter::new(LateAnswers { foreground: false });
+            let read = Instant::now().checked_sub(ANSWER_WAIT).unwrap();
+            assert!(filter.read(alt('_'), read).events.is_empty());
+            filter
+        }
+
+        #[test]
+        fn an_empty_poll_gives_back_a_held_key_after_the_wait() {
+            let mut filter = holding_alt_underscore();
+            let (goes_on, sent) = one_pass(&mut filter, None, |_| Ok(None));
+            assert!(goes_on);
+            assert!(matches!(&sent[..], [Ok(filtered)] if filtered.events == [alt('_')]));
+        }
+
+        #[test]
+        fn a_pause_gives_back_the_held_keys_before_it_stops() {
+            let mut filter = holding_alt_underscore();
+            let pause = ReaderPause::default();
+            pause
+                .paused
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            let (_, sent) = one_pass(&mut filter, Some(&pause), |_| {
+                panic!("a paused reader polls nothing")
+            });
+            assert!(matches!(&sent[..], [Ok(filtered)] if filtered.events == [alt('_')]));
+            assert!(!pause.idle.load(std::sync::atomic::Ordering::SeqCst));
+            let (_, sent) = one_pass(&mut filter, Some(&pause), |_| {
+                panic!("a paused reader polls nothing")
+            });
+            assert!(sent.is_empty());
+            assert!(pause.idle.load(std::sync::atomic::Ordering::SeqCst));
+        }
+
         #[test]
         fn a_pause_returns_as_soon_as_the_reader_stops() {
             let pause = std::sync::Arc::new(ReaderPause::default());
