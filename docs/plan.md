@@ -4,8 +4,8 @@
 
 - Date: 2026-12-15
 - Commit: ffe1718 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
-- Done: herdr is gone from the crate and the five apps (`d7e48a9`, and `dotfiles-84` in the
-  apps). The maintainer uses Ghostty with Rex only.
+- Done: the crate and the five apps support Ghostty with Rex only. The code for the earlier
+  multiplexer is gone (`d7e48a9`).
 - Done: a focus gain sends nothing, `DisplayOptions::offset` sends `X=` and `Y=`, and
   `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`). Each app call site follows.
 - Done: the orchestrator commits its own work (`0f70f51`, `AGENTS.md`, "Git rules").
