@@ -633,16 +633,14 @@ mod late_answers {
     }
 
     #[test]
-    fn the_error_answers_come_out_of_the_filter() {
+    fn an_error_answer_goes_without_a_trace() {
         let now = Instant::now();
         let mut filter = owing(false);
         let missing = "\x1b_Gi=7;ENOENT:image not found\x1b\\";
-        let mut answers = Vec::new();
         for event in answer_keys(missing) {
-            answers.extend(filter.read(event, now).answers);
+            assert!(filter.read(event, now).events.is_empty());
         }
-        assert_eq!(answers.len(), 1);
-        assert_eq!(answers[0].id, 7);
+        assert_eq!(filter.wait(now), None, "no key waits");
     }
 }
 

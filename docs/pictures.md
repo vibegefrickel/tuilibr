@@ -101,9 +101,9 @@ crate, not the fixtures of an app.
 
 `test-support` also builds the test-only items of the module that the app tests use:
 
-- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count`,
-  `Placements::cells` and `places`, `PictureStore::placed`,
-  `TerminalImages::len` and `is_empty`, `protocol::temp_file_paths`, `protocol::detect_transfer`.
+- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count` and `lost`,
+  `Placements::cells` and `places`, `PictureStore::placed`, `TerminalImages::len` and
+  `is_empty`, `protocol::temp_file_paths`, `protocol::detect_transfer`.
 - `FrameStream::try_next`, `PooledFrame::unpooled`, `Samples::NV12`.
 - `ThumbJob::new`, `JobQueue::len`, the `PartialEq` of a `JobQueue` with an array of jobs.
 - `ThumbnailCache::capacity`, `parked_count` and `bytes`, `disk_cache::PathCounter` with

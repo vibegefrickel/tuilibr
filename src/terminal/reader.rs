@@ -135,8 +135,8 @@ mod filtered {
     /// Starts a reader thread that drops the late answers of the start queries, so that an
     /// answer of the terminal never reaches the keys of the app.
     ///
-    /// `owed` comes from `Start::owed`. Each pass of the filter goes to `send`, with its events
-    /// and the whole Kitty error answers. An empty pass does not.
+    /// `owed` comes from `Start::owed`. Each pass of the filter goes to `send`, with its events.
+    /// A pass without an event does not.
     /// `send` returns `false` when the app wants no more events. After a read error, `send` gets
     /// the error and the thread ends. With `pause`, the app can hold the reader while a child
     /// process has the terminal. The reader then gives back the events that it held.
@@ -180,7 +180,7 @@ mod filtered {
                 }
             }
         };
-        (filtered.events.is_empty() && filtered.answers.is_empty()) || send(Ok(filtered))
+        filtered.events.is_empty() || send(Ok(filtered))
     }
 }
 

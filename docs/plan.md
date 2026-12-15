@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 409cf31 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 85d6ad2 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
@@ -13,16 +13,16 @@
   gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
 - Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`). The
   orchestrator commits. Only the maintainer pushes.
-- Open (agent), from the review of `409cf31`: (1) youtr and glisr have no test that a resize
-  reaches the picture store: flush after the resize and assert `a=T`. (2) `Filtered.answers`
-  and `Answer` have no reader in an app: remove them, the filter then only drops the bytes.
-  (3) `Screen::lost` has test callers only: gate it with `test-support`.
-- Open (agent): if Rex plays a loop, remove the tick path (`Loops::Ticks`). Ghostty 1.4.0 and
-  Rex 1.0.1 answer the animation probe with OK, and nobody saw the animation in Rex yet.
-- Open (user): push each repository. Open one loop in phewr in a Rex window and report if it
-  moves.
+- Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
+  `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
+  the pictures again. schnattr names only Ghostty and Rex as terminals.
+- Open (agent): none.
+- Open (user), decision: the tick path (`Loops::Ticks`). Rex 1.0.1 plays a loop of phewr (the
+  maintainer, 2026-12-15), so phewr does not need it. schnattr sets `Loops::Ticks` in code and
+  plays its timeline loops through it. youtr and glisr set it to skip the animation probe.
+- Open (user): push each repository.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes (918, 299 and 783 tests). No worker runs. No real
+- Health on 2026-12-15: `just check` passes (913, 299 and 778 tests). No worker runs. No real
   terminal showed the focus change and the 192 MB budget yet. The image limit of Rex is not
   known. A picture that a terminal drops comes back only after a resize or a clear.
 

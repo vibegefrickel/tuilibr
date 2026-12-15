@@ -50,7 +50,12 @@ raises the patch version.
   `next_held_release` and `self_checks` are gone, and so is `AnswerNote`. Remove the calls from
   the event loop of the app.
 - `protocol::place_as_to` has no `errors` argument.
-- `Answer::is_missing` is gone.
+- The answer type `kitty::answers::Answer` and `kitty::answers::KeyRead` are gone. The filter
+  removes each Kitty answer from the keys and keeps no value of it.
+- `Filtered` has the field `events` only. Remove `answers` from each struct literal.
+- `AnswerKeys::read` returns the events (`Vec<Event>`). `AnswerReader::read` returns nothing.
+- `spawn_filtered_reader` sends no pass without an event.
+- `Screen::lost` builds only in a test or with the feature `test-support`.
 
 ### Added
 

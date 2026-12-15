@@ -4,8 +4,8 @@
 //! the start probes. An answer that comes late looks like `ESC _ G i=7;OK ESC \` or
 //! `ESC _ G i=7;ENOENT: image not found ESC \`.
 //!
-//! [`AnswerReader`] finds these answers in the bytes that an app reads and gives the other bytes
-//! back untouched. [`AnswerKeys`] does the same for the key events of crossterm, because crossterm
+//! [`AnswerReader`] removes these answers from the bytes that an app reads and gives the other
+//! bytes back untouched. [`AnswerKeys`] does the same for the key events of crossterm, because crossterm
 //! reads an answer as key presses.
 
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
@@ -22,15 +22,6 @@ const ANSWER_END: &[u8] = b"\x1b\\";
 /// unterminated APC cannot eat the keys forever.
 pub const MAX_ANSWER_BYTES: usize = 1024;
 
-/// One error answer of the terminal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Answer {
-    /// The image id (`i=`).
-    pub id: u32,
-    /// The message, for example `ENOENT: image not found`.
-    pub error: String,
-}
-
 /// Finds the Kitty answers in a stream of input bytes. An answer can arrive in pieces across
 /// two reads: the reader keeps the start until the rest comes.
 #[derive(Debug, Default)]
@@ -41,8 +32,8 @@ pub struct AnswerReader {
 
 /// What the bytes at an `ESC` are.
 enum Scan {
-    /// A whole Kitty answer of this length, with its error. An `OK` has no error.
-    Whole(usize, Option<Answer>),
+    /// A whole Kitty answer of this length.
+    Whole(usize),
     /// The start of a Kitty answer without its end.
     Start,
     /// No Kitty answer: the `ESC` is a key byte.
@@ -51,24 +42,20 @@ enum Scan {
 
 impl AnswerReader {
     /// Reads `bytes` after the bytes that wait. The bytes outside the answers go to `keys` in
-    /// their order. Returns the error answers. An `OK` goes without a trace. A lone `ESC` at the
-    /// end is a key, as crossterm reads it.
-    pub fn read(&mut self, bytes: &[u8], keys: &mut Vec<u8>) -> Vec<Answer> {
+    /// their order. An answer goes without a trace. A lone `ESC` at the end is a key, as
+    /// crossterm reads it.
+    pub fn read(&mut self, bytes: &[u8], keys: &mut Vec<u8>) {
         let mut input = std::mem::take(&mut self.tail);
         input.extend_from_slice(bytes);
-        let mut answers = Vec::new();
         let mut rest = input.as_slice();
         while let Some(start) = rest.iter().position(|&byte| byte == ESC) {
             keys.extend_from_slice(&rest[..start]);
             rest = &rest[start..];
             match scan(rest) {
-                Scan::Whole(length, answer) => {
-                    answers.extend(answer);
-                    rest = &rest[length..];
-                }
+                Scan::Whole(length) => rest = &rest[length..],
                 Scan::Start if rest.len() <= MAX_ANSWER_BYTES => {
                     self.tail = rest.to_vec();
-                    return answers;
+                    return;
                 }
                 Scan::Start | Scan::Other => {
                     keys.push(ESC);
@@ -77,7 +64,6 @@ impl AnswerReader {
             }
         }
         keys.extend_from_slice(rest);
-        answers
     }
 
     /// The bytes that wait for the end of an answer.
@@ -106,32 +92,9 @@ fn scan(bytes: &[u8]) -> Scan {
     }
     let body = &bytes[ANSWER_START.len()..];
     match find(body, ANSWER_END) {
-        Some(end) => Scan::Whole(
-            ANSWER_START.len() + end + ANSWER_END.len(),
-            parse(&body[..end]),
-        ),
+        Some(end) => Scan::Whole(ANSWER_START.len() + end + ANSWER_END.len()),
         None => Scan::Start,
     }
-}
-
-/// The error answer in the `body` between `ESC _ G` and `ESC \`: the keys, a `;` and the
-/// message. `None` for `OK` and for an answer without an image id.
-fn parse(body: &[u8]) -> Option<Answer> {
-    let text = std::str::from_utf8(body).ok()?;
-    let (keys, message) = text.split_once(';')?;
-    if message == "OK" {
-        return None;
-    }
-    let mut id = None;
-    for key in keys.split(',') {
-        if let Some(("i", value)) = key.split_once('=') {
-            id = value.parse().ok();
-        }
-    }
-    Some(Answer {
-        id: id?,
-        error: message.to_owned(),
-    })
 }
 
 /// The position of the first `needle` in `haystack`, for the scans of the answers.
@@ -178,19 +141,11 @@ pub struct AnswerKeys {
 /// keys come in one read of crossterm.
 pub const ANSWER_WAIT: Duration = Duration::from_millis(50);
 
-/// The result of one event: the events for the app and the error answers.
-#[derive(Debug, Default)]
-pub struct KeyRead {
-    /// The events that belong to no answer, in their order. A held event comes back later.
-    pub events: Vec<Event>,
-    /// The error answers that the event completed. An `OK` answer goes without a trace.
-    pub answers: Vec<Answer>,
-}
-
 impl AnswerKeys {
-    /// Reads one event at `now`. An event that cannot be part of an answer gives the held events
-    /// back first, except a resize or a focus event: it goes alone, and the hold stays.
-    pub fn read(&mut self, event: Event, now: Instant) -> KeyRead {
+    /// Reads one event at `now` and returns the events that belong to no answer, in their order.
+    /// A held event comes back later. An event that cannot be part of an answer gives the held
+    /// events back first, except a resize or a focus event: it goes alone, and the hold stays.
+    pub fn read(&mut self, event: Event, now: Instant) -> Vec<Event> {
         let Some(bytes) = answer_bytes(&event) else {
             let mut events = if passes_the_hold(&event) {
                 Vec::new()
@@ -198,15 +153,12 @@ impl AnswerKeys {
                 self.release()
             };
             events.push(event);
-            return KeyRead {
-                events,
-                ..KeyRead::default()
-            };
+            return events;
         };
         self.held.push((event, bytes.len()));
         let held_bytes: usize = self.held.iter().map(|&(_, count)| count).sum();
         let mut keys = Vec::new();
-        let answers = self.reader.read(&bytes, &mut keys);
+        self.reader.read(&bytes, &mut keys);
         // The reader gives the key bytes back from the front and keeps the start of an answer
         // at the end. The bytes between belong to an answer.
         let mut given = keys.len();
@@ -231,10 +183,7 @@ impl AnswerKeys {
         if !self.held.is_empty() {
             self.held_since.get_or_insert(now);
         }
-        KeyRead {
-            events: kept_events(released),
-            answers,
-        }
+        kept_events(released)
     }
 
     /// Ends the hold when it is [`ANSWER_WAIT`] old at `now`, after the input went quiet.

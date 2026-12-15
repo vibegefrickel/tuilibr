@@ -14,19 +14,13 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
 
-use crate::pictures::kitty::{
-    answers::{Answer, AnswerKeys},
-    query::LateAnswers,
-};
+use crate::pictures::kitty::{answers::AnswerKeys, query::LateAnswers};
 
-/// The result of one read: the events for the keys, in their order, and the Kitty error answers
-/// that the read removed from the keys.
+/// The result of one read: the events for the keys, in their order.
 #[derive(Debug, Default)]
 pub struct Filtered {
     /// The events that belong to no answer. A held event comes back with a later read.
     pub events: Vec<Event>,
-    /// The whole Kitty error answers that the read ended. An app can log them.
-    pub answers: Vec<Answer>,
 }
 
 /// The time in which a late answer of the start queries can still come.
@@ -82,10 +76,9 @@ impl LateAnswerFilter {
     /// Reads one event at `now`. A whole Kitty answer never pays for the OSC 10 answer.
     pub fn read(&mut self, event: Event, now: Instant) -> Filtered {
         self.expire(now);
-        let read = self.keys.read(event, now);
+        let events = self.keys.read(event, now);
         Filtered {
-            events: self.pass(read.events),
-            answers: read.answers,
+            events: self.pass(events),
         }
     }
 
@@ -95,7 +88,6 @@ impl LateAnswerFilter {
         let events = self.keys.release_stale(now);
         Filtered {
             events: self.pass(events),
-            answers: Vec::new(),
         }
     }
 
@@ -104,7 +96,6 @@ impl LateAnswerFilter {
         let events = self.keys.release();
         Filtered {
             events: self.pass(events),
-            answers: Vec::new(),
         }
     }
 

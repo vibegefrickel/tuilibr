@@ -682,7 +682,9 @@ impl Screen {
 
     /// The terminal lost the picture `id`, for example after the app deleted it itself. The
     /// next flush that places it sends it again. The terminal can still hold it, so its id moves
-    /// to `maybe_stored`, and the next write deletes it before its new transfer.
+    /// to `maybe_stored`, and the next write deletes it before its new transfer. Only tests call
+    /// it.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn lost(&mut self, id: u32) {
         if self.forget(id) {
             self.maybe_stored.insert(id);
