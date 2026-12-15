@@ -2,26 +2,27 @@
 
 ## Handoff
 
-- Date: 2026-12-07
-- Commit: 4c0a396 (the tag `v0.2.0` is on b6c5682 on origin)
-- Done: the third audit (`4c0a396`): eight fixes with tests, rows in `CHANGELOG.md`
-  ("Unreleased / Fixed"). The five apps pass `just check` against it with no change.
-- Done (uncommitted): a keyframe run without a frame in 5 s ends the job.
-- Done (uncommitted): the fourth round. Two new checks: `decode/mutations.rs` (damaged files, no
-  panic in 400 copies of each fixture) and 8,400 realistic `Spoken` lines. A run of the
-  real-file tests on `~/Pictures/phewr-test`. Its fixes: `Freitag, 4.12.`, the RW2 size without
-  sips, steady probe budget tests, a 200 ms frame wait in the loop tests, strict screen fixtures,
-  tests that check what they claim, test files that a failed test removes, one copy of each test
-  helper, and the sRGB note of the JXL reference in `docs/pictures.md`.
-- Done (uncommitted, on `667e956`): the fifth audit. 13 fixes with tests and 4 small fixes, rows
-  in `CHANGELOG.md` ("Unreleased / Breaking" and "Fixed"). The new fixture is
-  `tests/fixtures/hdr/pq-alpha.avif`. Nine unused public items are private or test-only now.
+- Date: 2026-12-15
+- Commit: ffe1718 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Done: herdr is gone from the crate and the five apps (`d7e48a9`, and `dotfiles-84` in the
+  apps). The maintainer uses Ghostty with Rex only.
+- Done: a focus gain sends nothing, `DisplayOptions::offset` sends `X=` and `Y=`, and
+  `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`). Each app call site follows.
+- Done: the orchestrator commits its own work (`0f70f51`, `AGENTS.md`, "Git rules").
+- Done: `LoopPlayer::pixels_of` is gone, with its callers in schnattr and phewr (`ffe1718`). In
+  youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
+  as its limit. `CHANGELOG.md` has the rows of this session.
 - Open (agent): none.
-- Open (user): commit the uncommitted work, see `git status`. Start an app in Terminal.app one
-  time: the start must not wait for a key press. No app session ran `just check` against the
-  fifth audit yet.
-- Later: the test run of the maintainer and the test matrix, see the section "Later".
-- Health on 2026-12-07: `just check` passes (938, 299 and 803 tests). No worker runs.
+- Open (user): push each repository. Remove the merged branch `focus-and-offsets`.
+- Open (user), decisions. No part has a known defect. (1) schnattr runs without the self check,
+  so a picture that the terminal drops comes back only after a resize or a clear. (2) The tick
+  path (`Loops::Ticks`) is a fallback: Ghostty 1.4.0 plays the Kitty animation. Read `loops:` in
+  the help of phewr in Rex before a removal. (3) `DisplayOptions::offset` can replace the whole
+  cells of `pad_for_grid`. The engine cannot send an offset yet, and the thumbnail cache needs a
+  new version. (4) The test matrix names Kitty, WezTerm and Terminal.app, but not Rex.
+- Later: the test run of the maintainer (items 1 to 3) and the test matrix, see "Later".
+- Health on 2026-12-15: `just check` passes (933, 299 and 798 tests). No worker runs. No real
+  terminal showed the focus change and the 192 MB budget yet.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
