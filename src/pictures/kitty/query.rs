@@ -392,7 +392,7 @@ fn parse_cell_size_report(answer: &[u8]) -> Option<(u32, u32)> {
 }
 
 fn cell_pixel_size(ws: &crossterm::terminal::WindowSize) -> (u32, u32) {
-    // tmux and SSH can report 0 pixels with valid columns and rows. A zero report gets an 8x16
+    // SSH can report 0 pixels with valid columns and rows. A zero report gets an 8x16
     // cell, not a 1x1 cell.
     let w = if ws.columns > 0 && ws.width > 0 {
         u32::from(ws.width) / u32::from(ws.columns)
