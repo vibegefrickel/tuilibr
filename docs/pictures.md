@@ -101,10 +101,9 @@ crate, not the fixtures of an app.
 
 `test-support` also builds the test-only items of the module that the app tests use:
 
-- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count`,
-  `Screen::with_pass_bytes` and `self_checks`, `Placements::cells` and `places`,
-  `PictureStore::placed` and `self_checks`, `TerminalImages::len` and `is_empty`,
-  `protocol::temp_file_paths`, `protocol::detect_transfer`.
+- `GraphicsOutput::Buffer` with `buffer` and `take_bytes`, `Screen::stored_count` and
+  `with_pass_bytes`, `Placements::cells` and `places`, `PictureStore::placed`,
+  `TerminalImages::len` and `is_empty`, `protocol::temp_file_paths`, `protocol::detect_transfer`.
 - `FrameStream::try_next`, `PooledFrame::unpooled`, `Samples::NV12`.
 - `ThumbJob::new`, `JobQueue::len`, the `PartialEq` of a `JobQueue` with an array of jobs.
 - `ThumbnailCache::capacity`, `parked_count` and `bytes`, `disk_cache::PathCounter` with
@@ -158,15 +157,11 @@ These rules make the output fast and keep every picture on screen:
    transfer. Each such picture goes out again before it shows, so its old pixels have no use.
 6. **Recovery.** After a resize, a clear or the end of an overlay, the next passes send the
    pictures on screen again. The byte cap applies.
-7. **Self check.** The layer can place and transfer with `q=1`. Then the terminal answers an
-   error for a picture that it does not hold (`ENOENT`) and for a refused transfer. The layer
-   reads an `ENOENT` and sends that picture again. After that transfer, an `ENOENT` counts only
-   after a new placement without pixels. An earlier `ENOENT` answers a placement before the
-   transfer, for example over a slow link. The store notes a refusal for the app
-   (`AnswerNote`). Without the self check, each transfer and placement goes out with `q=2`. The
-   answers come as key events of crossterm, and `kitty::answers` finds them there.
-8. **Pixel offsets.** `DisplayOptions::offset` sends `X=` and `Y=` with a direct placement. The
-   engine places whole cells: a box copy has whole cells, padded with transparent pixels.
+7. **Silent writes.** Each transfer and each placement goes out with `q=2`, so the terminal
+   answers nothing. Only the start probes get an answer. A late answer comes as key events of
+   crossterm, and `kitty::answers` removes it there.
+8. **No pixel offsets.** No `X=` or `Y=`. A box copy has whole cells, padded with transparent
+   pixels.
 9. **Synchronized update.** One update around the cells of ratatui and the picture writes of a
    frame.
 10. **One update per frame.** An app writes the loop frames (`kitty::loops::place_loop_frame`,
@@ -359,7 +354,8 @@ The pages stay in phewr. Each one says at its top that the code is in `tuilibr::
 
 Each app, in each terminal, with each scenario:
 
-- Terminals: Ghostty, Kitty, WezTerm, Terminal.app (text only), SSH to the same Mac.
+- Terminals: Ghostty and Rex. They are two standalone terminals. No other terminal emulator has
+  support (the maintainer, 2026-12-15).
 - Scenarios: the first start, ten scrolls up and down, a resize, and a focus change to another
   app and back. The other scenarios are the help overlay, a chat or folder with more than 500
   pictures, and the quit.
@@ -370,8 +366,7 @@ The maintainer runs the scenarios that need a real terminal. The workers write t
 
 Results:
 
-- youtr (2026-11-16): every scenario passed in Ghostty. The maintainer decided not to test Kitty
-  and WezTerm in youtr. Terminal.app, SSH and the measures are open.
+- youtr (2026-11-16): every scenario passed in Ghostty. Rex and the measures are open.
 - phewr and schnattr: open.
 
 ## The test run of the maintainer
@@ -380,12 +375,7 @@ The tests need a real terminal. Run each app from a shell in the terminal named.
 next to the item. Send the notes to the tuilibr session. "Green" means: no picture stays away and
 no key is lost.
 
-1. **The loss limit** (`MAX_LOSSES` 3 in `LOSS_WINDOW` 10 s). The item needs an app with the
-   self check: youtr or glisr. In the Ghostty config, set `image-storage-limit` to 16 MB, below
-   the 59 MB of the 256 thumbnails of youtr. Open youtr and scroll ten pages. The transfers must
-   stop after three lost pictures in ten seconds, and come back ten seconds later. Remove the
-   setting after the test.
-2. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
+1. **The scenarios of phase 7**, for phewr and schnattr, in Ghostty. No picture can stay away
    after any of them:
    - The first start.
    - Ten scrolls up and down.
@@ -394,13 +384,13 @@ no key is lost.
    - The help overlay, open and closed.
    - A folder or a chat with more than 500 pictures (`~/Pictures/iphone-20250401`, 678 pictures).
    - The quit.
-3. **The loops of `pictures::motion`**, in Ghostty. In phewr, repeat steps 9, 10 and 14 of
+2. **The loops of `pictures::motion`**, in Ghostty. In phewr, repeat steps 9, 10 and 14 of
    `~/Pictures/phewr-test/TESTS.md`: every video, animated and Live cell must loop after its
    still. In schnattr, open a chat with a GIF, a video, an animated WebP sticker and a TGS sticker.
    Each preview must loop, and `l` or `o` must open the file in phewr. No loop can stop or leave
    a picture away. Seen on 2026-11-20: MP4s, GIFs and TGS stickers loop in schnattr. Open: the
    tile grid with a scroll that stops the loops, a Live Photo, and phewr.
-4. **The OSC 4 answers**, in Ghostty. Kitty is out of scope. Run this in zsh:
+3. **The OSC 4 answers**, in Ghostty. Run this in zsh:
    `old=$(stty -g); stty -echo -icanon min 0 time 10; printf '\e]4;1;?\a';
    a=$(dd bs=256 count=1 2>/dev/null); stty $old; print -r -- ${(q)a}`. A `read -t` does not
    work: its time limit stops at the first byte. The answer must show `4;1;rgb:` and the red of
@@ -410,9 +400,9 @@ no key is lost.
 
 ## Decisions of the maintainer about the module
 
-- The self check (`q=1`) is a choice of the app (`Screen::with_self_check`). youtr and glisr turn
-  it on. schnattr and phewr place with `q=2`, phewr since 2026-12-15. phewr keeps `d=A` on an
-  overlay, a resize and the quit, no `hide()` and no focus reports.
+- Each app places and transfers with `q=2` (2026-12-15). The self check (`q=1`) and its loss
+  limit left the crate. A picture that the terminal drops comes back after a resize or a clear.
+  phewr keeps `d=A` on an overlay, a resize and the quit, no `hide()` and no focus reports.
 - `t=t` needs two conditions: the probe answer is OK, and the terminal deleted the probe file. The
   file name contains `tty-graphics-protocol`. A terminal that keeps the files leaves them in
   `$TMPDIR` (626 MB on 2026-11-11), and the maintainer deletes them by hand.
@@ -450,13 +440,12 @@ no key is lost.
 - A cache hit sets the mtime of a file that is older than one day, so the prune removes the files
   that the app read least recently, not the files that it wrote first.
 - A focus gain sends nothing (2026-12-14). Ghostty keeps the pictures of an app that does not
-  have the focus. The self check sends a picture again after an `ENOENT`. schnattr and phewr
-  run without the self check: there, a dropped picture comes back after a resize or a clear.
-- An error other than `ENOENT` hides a picture until it moves: the layer sends no retry. The
-  realistic trigger is `ENOSPC` from a full storage quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps
-  each app below the quota of Ghostty (320 MB per surface). The rest of 113 MiB holds the
-  transfers of one pass and one picture outside the record, 85 MiB of RGBA at most. A retry needs
-  a cap of one per picture, and never for `EINVAL`, or a full terminal gets the same transmit on
-  every frame. The budget was 128 MB until 2026-12-14. Before the budget grows again, read this
-  decision again.
+  have the focus.
+- The layer reads no error of the terminal and sends no retry. A refused transfer hides its
+  picture until a resize or a clear. The realistic trigger is `ENOSPC` from a full storage
+  quota. `TERMINAL_IMAGE_BUDGET` (192 MB) keeps each app below the quota of Ghostty (320 MB per
+  surface). The rest of 113 MiB holds the transfers of one pass and one picture outside the
+  record, 85 MiB of RGBA at most. The image limit of Rex is not known: the budget comes from the
+  quota of Ghostty. The budget was 128 MB until 2026-12-14. Before the budget grows again, read
+  this decision again.
 - No release before Q1 2027, no Homebrew release. The users clone and build.

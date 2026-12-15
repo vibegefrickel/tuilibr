@@ -293,7 +293,7 @@ All tests use plain asserts. The frame tests use `TestBackend`.
 
 ## Facts without a proof
 
-The OSC 4 answers and the icon colours have a proof since 2026-11-21 (item 4 of the test run in
+The OSC 4 answers and the icon colours have a proof since 2026-11-21 (item 3 of the test run in
 `docs/pictures.md`). Ghostty ends its answer with BEL. Kitty is out of scope.
 
 - The look of the icons in a real terminal. The decision on the weights came from contact sheets

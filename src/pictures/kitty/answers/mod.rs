@@ -1,7 +1,8 @@
-//! The answers of the terminal for the self check.
+//! The Kitty answers of the terminal in the input of an app.
 //!
-//! With `q=1` on a placement, the terminal answers only an error, for example
-//! `ESC _ G i=7,p=1;ENOENT: image not found ESC \` for a picture that it does not hold.
+//! The engine sends each transfer and each placement with `q=2`, so the terminal answers only
+//! the start probes. An answer that comes late looks like `ESC _ G i=7;OK ESC \` or
+//! `ESC _ G i=7;ENOENT: image not found ESC \`.
 //!
 //! [`AnswerReader`] finds these answers in the bytes that an app reads and gives the other bytes
 //! back untouched. [`AnswerKeys`] does the same for the key events of crossterm, because crossterm
@@ -28,13 +29,6 @@ pub struct Answer {
     pub id: u32,
     /// The message, for example `ENOENT: image not found`.
     pub error: String,
-}
-
-impl Answer {
-    /// True when the terminal does not hold the picture (`ENOENT`).
-    pub fn is_missing(&self) -> bool {
-        self.error.starts_with("ENOENT")
-    }
 }
 
 /// Finds the Kitty answers in a stream of input bytes. An answer can arrive in pieces across

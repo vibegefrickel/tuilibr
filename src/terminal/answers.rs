@@ -19,13 +19,13 @@ use crate::pictures::kitty::{
     query::LateAnswers,
 };
 
-/// The result of one read: the events for the keys, in their order, and the Kitty answers for
-/// `Screen::answer`. The app handles the answers before the events of the same read.
+/// The result of one read: the events for the keys, in their order, and the Kitty error answers
+/// that the read removed from the keys.
 #[derive(Debug, Default)]
 pub struct Filtered {
     /// The events that belong to no answer. A held event comes back with a later read.
     pub events: Vec<Event>,
-    /// The whole Kitty answers that the read ended, for the self check of the screen.
+    /// The whole Kitty error answers that the read ended. An app can log them.
     pub answers: Vec<Answer>,
 }
 

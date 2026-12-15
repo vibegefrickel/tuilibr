@@ -1,14 +1,12 @@
 //! The frame engine with a fake writer: the bytes of a send and a place, the diff, the deletes,
 //! the recovery after a clear, the budget, the byte cap of a pass, the
-//! order of the screen, the pixel format, the layers and the self check.
+//! order of the screen, the pixel format and the layers.
 
-use super::{LOSS_WINDOW, MAX_LOSSES, Placements, Screen, Update};
-use crate::pictures::kitty::answers::{Answer, AnswerReader};
+use super::{Placements, Screen, Update};
 use crate::pictures::kitty::protocol::{Crop, temp_file_paths};
 use crate::pictures::kitty::{KittyBackend, Pixels, Transfer};
 use ratatui::layout::Rect;
 use std::io::Write;
-use std::time::{Duration, Instant};
 
 const RGB: [u8; 12] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const BEGIN: &str = "\x1b[?2026h\x1b7";
@@ -81,11 +79,6 @@ fn placed(id: u32, placement: u32, cells: Rect) -> String {
         cells.width,
         cells.height
     )
-}
-
-/// The transfer of [`sent`] with the self check: the terminal answers an error (`q=1`).
-fn sent_checked(id: u32, placement: u32, cells: Rect) -> String {
-    sent(id, placement, cells).replace("q=2", "q=1")
 }
 
 /// The delete of the picture `id` with its placements (`d=I`).
@@ -822,274 +815,21 @@ fn an_uncapped_update_sends_every_picture() {
     assert!(screen.waiting().is_empty());
 }
 
-/// The `ENOENT` answer of the terminal for the placement `placement` of the picture `id`.
-fn missing(id: u32, placement: u32) -> Answer {
-    let bytes = format!("\x1b_Gi={id},p={placement};ENOENT: image not found\x1b\\");
-    let mut keys = Vec::new();
-    let answers = AnswerReader::default().read(bytes.as_bytes(), &mut keys);
-    assert!(keys.is_empty());
-    answers.into_iter().next().unwrap()
-}
-
 #[test]
-fn the_self_check_places_with_error_answers() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(4, 2, 10, 5);
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{END}", sent_checked(7, 1, cells)),
-        "a transfer asks for the error answers too"
-    );
-    let moved = Rect::new(4, 9, 10, 5);
-    assert_eq!(
-        update(&mut screen, &[(7, moved)], &[]),
-        format!("{BEGIN}{}{END}", placed(7, 1, moved).replace("q=2", "q=1")),
-        "a placement asks for the error answers"
-    );
-}
-
-#[test]
-fn a_missing_picture_goes_out_again_at_the_next_flush() {
-    let mut screen = Screen::default().with_self_check(true);
+fn a_lost_picture_goes_out_again_at_the_next_flush() {
+    let mut screen = Screen::default();
     let cells = Rect::new(0, 0, 4, 2);
     let other = Rect::new(5, 0, 4, 2);
     update(&mut screen, &[(7, cells), (8, other)], &[]);
-    let moved = Rect::new(0, 3, 4, 2);
-    update(&mut screen, &[(7, moved), (8, other)], &[]);
-    assert!(!screen.has_lost());
 
-    assert!(screen.answer(&missing(7, 1)), "the terminal lost 7");
-    assert!(screen.has_lost());
+    screen.lost(7);
     assert!(!screen.stores(7));
     assert_eq!(
-        update(&mut screen, &[(7, moved), (8, other)], &[]),
-        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, moved)),
+        update(&mut screen, &[(7, cells), (8, other)], &[]),
+        format!("{BEGIN}{}{}{END}", deleted(7), sent(7, 1, cells)),
         "only the lost picture goes out, after its delete, with its place"
     );
-    assert!(!screen.has_lost(), "the flush wrote the frame");
-    assert_eq!(update(&mut screen, &[(7, moved), (8, other)], &[]), "");
-}
-
-#[test]
-fn an_answer_for_an_unknown_picture_changes_nothing() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    update(&mut screen, &[], &[7]);
-
-    assert!(!screen.answer(&missing(7, 1)), "the screen deleted 7");
-    assert!(!screen.answer(&missing(9, 1)), "the screen never held 9");
-    assert!(!screen.has_lost());
-    let mut other_error = missing(8, 1);
-    other_error.error = "EINVAL: bad placement".to_owned();
-    update(&mut screen, &[(8, cells)], &[]);
-    assert!(!screen.answer(&other_error), "only ENOENT marks a loss");
-    assert!(screen.stores(8));
-    assert_eq!(update(&mut screen, &[(8, cells)], &[]), "");
-}
-
-/// The cells 3 rows below `cells`: a move there is a placement without pixels.
-const fn away(cells: Rect) -> Rect {
-    Rect::new(cells.x, cells.y + 3, cells.width, cells.height)
-}
-
-/// Loses the picture 7 on `cells` `MAX_LOSSES` times, one second apart from `start`, and sends
-/// it again after each loss. Each `ENOENT` follows a move, as in a terminal. At the end the
-/// picture is on `away(cells)`. Returns the time of the last loss.
-fn lose_to_the_limit(screen: &mut Screen, cells: Rect, start: Instant) -> Instant {
-    let mut now = start;
-    for loss in 0..MAX_LOSSES {
-        if loss > 0 {
-            now += Duration::from_secs(1);
-        }
-        update(screen, &[(7, away(cells))], &[]);
-        assert!(screen.answer_at(&missing(7, 1), now), "loss {loss}");
-        assert_eq!(
-            update(screen, &[(7, cells)], &[]),
-            format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells)),
-            "loss {loss} sends 7 again"
-        );
-    }
-    update(screen, &[(7, away(cells))], &[]);
-    now
-}
-
-#[test]
-fn an_enoent_before_the_new_transfer_changes_nothing() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    update(&mut screen, &[(7, away(cells))], &[]);
-    update(&mut screen, &[(7, cells)], &[]);
-    assert!(
-        screen.answer(&missing(7, 1)),
-        "the answer to the first move"
-    );
-    update(&mut screen, &[(7, cells)], &[]);
-    assert!(
-        !screen.answer(&missing(7, 1)),
-        "the answer to the second move came after the new transfer"
-    );
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        "",
-        "no second transfer"
-    );
-    update(&mut screen, &[(7, away(cells))], &[]);
-    assert!(
-        screen.answer(&missing(7, 1)),
-        "a move after the transfer counts"
-    );
-}
-
-#[test]
-fn an_enoent_before_the_new_transfer_changes_nothing_after_a_frame_off_screen() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    update(&mut screen, &[(7, away(cells))], &[]);
-    update(&mut screen, &[(7, cells)], &[]);
-    assert!(
-        screen.answer(&missing(7, 1)),
-        "the answer to the first move"
-    );
-    update(&mut screen, &[], &[]);
-    update(&mut screen, &[(7, cells)], &[]);
-    assert!(
-        !screen.answer(&missing(7, 1)),
-        "the answer to the second move came after the new transfer"
-    );
-}
-
-#[test]
-fn an_enoent_before_the_new_transfer_of_a_crop_changes_nothing() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 1, 6, 3);
-    let crop_frame = |screen: &mut Screen, y| {
-        let mut frame = Placements::default();
-        frame.place_crop(
-            7,
-            cells,
-            Crop {
-                x: 0,
-                y,
-                width: 2,
-                height: 1,
-            },
-        );
-        flush(screen, &mut frame, &[], |_| Some(picture(&RGB, false)))
-    };
-    crop_frame(&mut screen, 0);
-    crop_frame(&mut screen, 1);
-    crop_frame(&mut screen, 0);
-    assert!(
-        screen.answer(&missing(7, 1)),
-        "the answer to the first move"
-    );
-    assert!(
-        crop_frame(&mut screen, 1).contains("a=t,"),
-        "the new transfer"
-    );
-    assert!(
-        !screen.answer(&missing(7, 1)),
-        "the answer to the second move came after the new transfer"
-    );
-    crop_frame(&mut screen, 0);
-    assert!(
-        screen.answer(&missing(7, 1)),
-        "a move after the transfer counts"
-    );
-}
-
-#[test]
-fn a_picture_that_keeps_getting_lost_stops_going_out() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    let last = lose_to_the_limit(&mut screen, cells, Instant::now());
-
-    let next = last + Duration::from_secs(1);
-    assert!(!screen.answer_at(&missing(7, 1), next), "above the limit");
-    assert!(!screen.has_lost());
-    assert!(screen.stores(7));
-    assert_eq!(
-        update(&mut screen, &[(7, away(cells))], &[]),
-        "",
-        "no new transfer"
-    );
-}
-
-#[test]
-fn a_loss_after_the_window_sends_again() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    let start = Instant::now();
-    lose_to_the_limit(&mut screen, cells, start);
-
-    assert!(
-        screen.answer_at(&missing(7, 1), start + LOSS_WINDOW),
-        "the first loss left the window"
-    );
-    assert!(screen.has_lost());
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells))
-    );
-}
-
-#[test]
-fn a_held_picture_goes_out_again_after_the_window() {
-    let mut screen = Screen::default().with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    let start = Instant::now();
-    let last = lose_to_the_limit(&mut screen, cells, start);
-    assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
-
-    assert_eq!(
-        screen.next_held_release(),
-        Some(start + LOSS_WINDOW),
-        "the app can wake at the end of the window"
-    );
-    let early = LOSS_WINDOW.checked_sub(Duration::from_millis(1)).unwrap();
-    screen.release_held_losses(start + early);
-    assert!(!screen.has_lost(), "the window did not end");
-    assert_eq!(update(&mut screen, &[(7, away(cells))], &[]), "");
-
-    screen.release_held_losses(start + LOSS_WINDOW);
-    assert!(screen.has_lost(), "no new ENOENT is necessary");
-    assert_eq!(
-        update(&mut screen, &[(7, cells)], &[]),
-        format!("{BEGIN}{}{}{END}", deleted(7), sent_checked(7, 1, cells))
-    );
-    screen.release_held_losses(start + LOSS_WINDOW * 2);
-    assert!(!screen.has_lost(), "one release per held loss");
-    assert_eq!(screen.next_held_release(), None);
-}
-
-#[test]
-fn a_picture_that_the_screen_forgets_is_held_no_longer() {
-    // The budget holds two pictures of 16 bytes.
-    let mut screen = Screen::with_budget(40).with_self_check(true);
-    let cells = Rect::new(0, 0, 4, 2);
-    update(&mut screen, &[(7, cells)], &[]);
-    let start = Instant::now();
-    let last = lose_to_the_limit(&mut screen, cells, start);
-    assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
-    assert!(screen.next_held_release().is_some());
-    // Two other pictures push picture 7 out of the budget.
-    update(&mut screen, &[(1, cells), (2, away(cells))], &[]);
-    assert_eq!(screen.next_held_release(), None, "the trim ends the hold");
-    screen.release_held_losses(start + LOSS_WINDOW);
-    assert!(!screen.has_lost());
-
-    let mut screen = Screen::default().with_self_check(true);
-    update(&mut screen, &[(7, cells)], &[]);
-    let last = lose_to_the_limit(&mut screen, cells, start);
-    assert!(!screen.answer_at(&missing(7, 1), last), "above the limit");
-    screen.cleared();
-    assert_eq!(screen.next_held_release(), None, "a clear ends the hold");
+    assert_eq!(update(&mut screen, &[(7, cells), (8, other)], &[]), "");
 }
 
 #[test]

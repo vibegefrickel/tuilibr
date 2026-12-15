@@ -41,7 +41,7 @@ fn frame(store: &mut PictureStore<IconKey>, cell: CellSize, shade: Shade) -> Opt
 
 #[test]
 fn the_adapter_renders_once_per_key() {
-    let mut store = PictureStore::new(DIRECT, false);
+    let mut store = PictureStore::new(DIRECT);
     assert_eq!(frame(&mut store, CELL, Shade::Bright), Some((4, 2)));
     assert_eq!(transmits(&mut store), 1);
     assert_eq!(frame(&mut store, CELL, Shade::Bright), Some((4, 2)));
@@ -84,7 +84,7 @@ fn the_adapter_renders_once_per_key() {
 
 #[test]
 fn a_new_palette_is_a_new_key() {
-    let mut store = PictureStore::new(DIRECT, false);
+    let mut store = PictureStore::new(DIRECT);
     assert_eq!(frame(&mut store, CELL, Shade::Bright), Some((4, 2)));
     assert_eq!(transmits(&mut store), 1);
     let mut slots = [None; 16];
@@ -108,7 +108,7 @@ fn a_new_palette_is_a_new_key() {
 
 #[test]
 fn the_adapter_has_no_stand_in_and_gives_the_glyph() {
-    let mut store: PictureStore<IconKey> = PictureStore::new(DIRECT, false);
+    let mut store: PictureStore<IconKey> = PictureStore::new(DIRECT);
     let mut picture = IconPicture::new(
         &mut store,
         CELL,

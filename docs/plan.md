@@ -3,29 +3,25 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 5922774 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
-- Done: the crate and the five apps support Ghostty with Rex only (`d7e48a9`).
-- Done: a focus gain sends nothing, `DisplayOptions::offset` sends `X=` and `Y=`, and
-  `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`). Each app call site follows.
+- Commit: 41bf0e4 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
+  standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
+- Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
+- Done: `LoopPlayer::pixels_of` is gone (`ffe1718`). In youtr and glisr, the focus reports are off.
+- Done, by the decisions of the maintainer on 2026-12-15: the self check and the loss limit are
+  gone from the crate, youtr and glisr. Each app places with `q=2`. `DisplayOptions::offset` is
+  gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
 - Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`). The
   orchestrator commits. Only the maintainer pushes.
-- Done: no file of the six repositories names tmux or zellij (`2c2750b`, schnattr `e63b24d`).
-  schnattr has no multiplexer detection: `responsible()` names the terminal app only.
-- Done: `LoopPlayer::pixels_of` is gone, with its callers in schnattr and phewr (`ffe1718`). In
-  youtr and glisr, the focus reports are off. The zoom test of phewr uses the 320 MB of Ghostty
-  as its limit. `CHANGELOG.md` has the rows of this session.
-- Open (agent): none.
-- Open (user): push each repository.
-- Open (user), decisions. No part has a known defect. (1) schnattr and phewr run without the
-  self check (phewr since `364c2f3`). There, a picture that the terminal drops comes back only
-  after a resize or a clear. Only youtr and glisr use the self check of the engine. (2) The tick
-  path (`Loops::Ticks`) is a fallback: Ghostty 1.4.0 and Rex 1.0.1 answer the animation probe
-  with OK. Nobody saw yet that Rex plays the animation. (3) The whole cells of `pad_for_grid`
-  stay: `c=` and `r=` scale to whole cells only, so a preview and a loop frame need them. An
-  offset can replace the padding of a sharp thumbnail only. (4) The test matrix names no Rex.
-- Later: the test run of the maintainer (items 1 to 3) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes (933, 299 and 798 tests). No worker runs. No real
-  terminal showed the focus change and the 192 MB budget yet.
+- Open (agent): if Rex plays a loop, remove the tick path (`Loops::Ticks`). Wait for the
+  maintainer: Ghostty 1.4.0 and Rex 1.0.1 answer the animation probe with OK, and nobody saw
+  the animation in Rex yet.
+- Open (user): push each repository. Open one loop in phewr in a Rex window and report if it
+  moves.
+- Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
+- Health on 2026-12-15: `just check` passes (918, 299 and 783 tests). No worker runs. No real
+  terminal showed the focus change and the 192 MB budget yet. The image limit of Rex is not
+  known. A picture that a terminal drops comes back only after a resize or a clear.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
@@ -38,11 +34,11 @@ orchestrates the work across the apps.
 
 The work that waits, by the decision of the maintainer (2026-11-19):
 
-- **The test run of the maintainer.** It has four items for a real terminal. The checklist is in
-  `docs/pictures.md`, "The test run of the maintainer". The OSC 4 item passed on 2026-11-21. The
-  other three items wait for the maintainer at the terminal.
-- **The test matrix of the picture module** (Ghostty, Kitty, WezTerm, Terminal.app, SSH).
-  The matrix is in `docs/pictures.md`, "The test matrix".
+- **The test run of the maintainer.** It has three items for a real terminal. The checklist is
+  in `docs/pictures.md`, "The test run of the maintainer". The OSC 4 item passed on 2026-11-21.
+  The other two items wait for the maintainer at the terminal.
+- **The test matrix of the picture module** (Ghostty and Rex). The matrix is in
+  `docs/pictures.md`, "The test matrix".
 
 ## Decisions of the maintainer
 

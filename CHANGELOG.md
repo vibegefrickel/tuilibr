@@ -15,16 +15,12 @@ raises the patch version.
   with `insert_stamped`.
 - A relative value of the root variable of `AppDirs::from_vars` is an error
   (`<VARIABLE> is not an absolute path`). Before, the folders moved with the working folder.
-- After a new transfer of a lost picture, `Screen::answer` ignores each `ENOENT` for it until a
-  placement without pixels goes out. A test that sends an `ENOENT` after a new transfer must
-  move the picture first.
 - A weekday name of two letters (`so`, `do`, `mo`) counts in `Spoken::parse` only at the start
   of the line, after a lead word (`am So`) or with a dot (`So.`). Each weekday name can end in a
   dot.
 - `scaled_down_size` rounds each side. The thumbnail cache key is now `thumbnail-v25`.
 - `terminal::install_panic_hook` is gone. Call `install_panic_hook_with` with the worker hook
   of the app. No app called it.
-- `Screen::answer_at` is private. No app called it.
 - Two `TextField` values with the same text and cursor are equal, also after a draw of one of
   them.
 - `loop_file::try_save_loop` needs `test-support`. Only tests called it.
@@ -45,12 +41,18 @@ raises the patch version.
   focus gain sends nothing. Remove the call from the event loop of the app.
 - `LoopPlayer::pixels_of` is gone. Only the focus resend asked for the pixels of a loop frame.
 - `chosen_loops` takes two arguments: the override value and the config value.
-- `DisplayOptions` has the new field `offset`. A full struct literal must set it.
 - `TERMINAL_IMAGE_BUDGET` is 192 MB, not 128 MB.
+- The self check and the loss limit are gone. Each transfer and each placement goes out with
+  `q=2`, and the terminal answers nothing. `Screen::with_self_check`, `Screen::answer`,
+  `Screen::release_held_losses`, `Screen::next_held_release`, `Screen::has_lost` and
+  `Screen::self_checks` are gone.
+- `PictureStore::new` takes the backend only. `PictureStore::answer`, `has_lost`,
+  `next_held_release` and `self_checks` are gone, and so is `AnswerNote`. Remove the calls from
+  the event loop of the app.
+- `protocol::place_as_to` has no `errors` argument.
+- `Answer::is_missing` is gone.
 
 ### Added
-
-- `DisplayOptions::offset` sends the pixel offset of a placement (`X=`, `Y=`).
 
 - `frame::test_ground` (`test-support`) sets the ground for one test and resets it at the end.
   Tests that set the ground then also run under plain `cargo test`.
@@ -69,8 +71,6 @@ raises the patch version.
 - `buffer::find` counted the chars of the needle, not its graphemes.
 - A file that changed during the decode of its loop kept the frames of the old content under
   the key of the new content.
-- After a crop transfer or a frame off screen, a stale `ENOENT` of a lost picture still counted
-  as a new loss.
 - `prepare_on_thread` panicked when no thread could start. The receiver now gets a disconnect.
 - A clip that ends before the length in its header ran two ffmpeg starts for each later seek
   point. The run now stops at the first point without a frame.

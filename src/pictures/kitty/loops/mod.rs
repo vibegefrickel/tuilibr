@@ -102,7 +102,6 @@ const fn hidden_frame(id: u32) -> DisplayOptions {
         cell_box: None,
         columns: None,
         rows: None,
-        offset: (0, 0),
         below_backgrounds: false,
         transmit_only: true,
         transient: true,

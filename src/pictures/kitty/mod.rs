@@ -1,5 +1,5 @@
 //! The Kitty graphics output: the writer, the transfer medium, the loop path, the pixels and the
-//! frame engine ([`screen`]), and the answers of the terminal for its self check ([`answers`]).
+//! frame engine ([`screen`]), and the Kitty answers of the terminal in the input ([`answers`]).
 pub mod answers;
 pub mod loops;
 pub mod placement;
@@ -84,9 +84,6 @@ pub struct DisplayOptions {
     /// Scale to this many rows (`r=`), and the terminal takes the columns from the aspect ratio.
     /// `cell_box` and `columns` win.
     pub rows: Option<u16>,
-    /// The pixel offset (`X=`, `Y=`) of the picture in its first cell. Each value must be below
-    /// the size of a cell. A transfer without a placement sends none.
-    pub offset: (u16, u16),
     /// Draw the picture below the cells with a background color (`z=` [`BELOW_BACKGROUNDS`]), so
     /// that a text badge with a background shows on top of the picture.
     pub below_backgrounds: bool,
@@ -415,7 +412,6 @@ mod tests {
                     cell_box: Some((5, 3)),
                     columns: None,
                     rows: None,
-                    offset: (0, 0),
                     below_backgrounds: false,
                     transmit_only: false,
                     transient: false,
@@ -424,7 +420,7 @@ mod tests {
             .unwrap();
         protocol::delete_all_to(&mut out).unwrap();
         protocol::clear_placements_to(&mut out).unwrap();
-        protocol::place_as_to(&mut out, (9, 1), (2, 1), None, false, false).unwrap();
+        protocol::place_as_to(&mut out, (9, 1), (2, 1), None, false).unwrap();
 
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains(",i=7,"));

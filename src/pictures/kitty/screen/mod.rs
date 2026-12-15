@@ -12,30 +12,15 @@
 //!
 //! The terminal keeps each sent picture until a delete. Above the budget of the store, the
 //! engine deletes the oldest pictures that the frame does not show. After a clear or a resize,
-//! the next flushes send the pictures of the frame again.
-//!
-//! The self check ([`Screen::with_self_check`]) places and transfers with `q=1`. The terminal
-//! then answers an error for a placement of a picture that it does not hold, and for a refused
-//! transfer. The app reads the answers ([`super::answers`]) and hands each one to
-//! [`Screen::answer`]. The next flush sends the lost picture again.
+//! the next flushes send the pictures of the frame again. Each transfer and each placement is
+//! silent (`q=2`): the terminal answers nothing.
 
-use super::answers::Answer;
 use super::protocol::{self, Crop};
 use super::terminal_images::{TERMINAL_IMAGE_BUDGET, TerminalImages};
 use super::{DisplayOptions, EMIT_PASS_BYTES, KittyBackend, Pixels};
 use ratatui::layout::Rect;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io::{self, Write};
-use std::time::{Duration, Instant};
-
-/// The most losses of one picture within `LOSS_WINDOW` that the screen answers with a new
-/// transfer. When the store of the terminal is smaller than the budget, each transfer can evict
-/// another picture on the screen. Without the limit, each `ENOENT` brings the next transfer at the
-/// speed of the round trip.
-const MAX_LOSSES: usize = 3;
-
-/// The time within which `MAX_LOSSES` losses of one picture stop its new transfers.
-const LOSS_WINDOW: Duration = Duration::from_secs(10);
 
 /// The marks of a synchronized update, for the apps that import them from here.
 pub use crate::terminal::{BEGIN_SYNC, END_SYNC};
@@ -309,19 +294,6 @@ pub struct Screen {
     pass_bytes: usize,
     /// The pictures of the last flush that wait for a later pass, in the order of the frame.
     waiting: Vec<u32>,
-    /// The placements ask for the error answers of the terminal (`q=1`).
-    self_check: bool,
-    /// The terminal lost a picture since the last flush.
-    lost_any: bool,
-    /// The times of the recent losses by picture id, within `LOSS_WINDOW`.
-    losses: BTreeMap<u32, Vec<Instant>>,
-    /// The pictures whose `ENOENT` the loss limit ignored, with the end of their window. After
-    /// that end, [`Screen::release_held_losses`] marks them lost, and the next flush sends them.
-    held: BTreeMap<u32, Instant>,
-    /// The pictures that went out again after a loss or a clear and got no placement without
-    /// pixels since. An `ENOENT` for one of them answers a placement before the transfer. An id
-    /// stays also while its picture is off screen. `forget` removes it.
-    sent_again: BTreeSet<u32>,
 }
 
 impl Default for Screen {
@@ -341,84 +313,7 @@ impl Screen {
             size: None,
             pass_bytes: EMIT_PASS_BYTES,
             waiting: Vec::new(),
-            self_check: false,
-            lost_any: false,
-            losses: BTreeMap::new(),
-            held: BTreeMap::new(),
-            sent_again: BTreeSet::new(),
         }
-    }
-
-    /// The same screen with the self check on or off. With the self check, each placement and
-    /// each transfer asks for the error answers of the terminal (`q=1`, no `OK`), and the app
-    /// hands them to [`Screen::answer`]. Without it, the terminal answers nothing (`q=2`).
-    #[must_use]
-    pub const fn with_self_check(mut self, on: bool) -> Self {
-        self.self_check = on;
-        self
-    }
-
-    /// Reads an answer of the terminal. An `ENOENT` for a stored picture marks it lost, and the
-    /// next flush that places it sends its pixels again. An answer for a picture that the screen
-    /// no longer stores changes nothing. After a new transfer of a lost picture, its `ENOENT`
-    /// counts again only after a placement without pixels: an earlier `ENOENT` answers an older
-    /// placement. Returns `true` when the screen lost a picture.
-    pub fn answer(&mut self, answer: &Answer) -> bool {
-        self.answer_at(answer, Instant::now())
-    }
-
-    /// `Screen::answer` with the clock of the loss limit. After `MAX_LOSSES` losses of a picture
-    /// within `LOSS_WINDOW`, its next `ENOENT` changes nothing, so a test needs no sleep.
-    fn answer_at(&mut self, answer: &Answer, now: Instant) -> bool {
-        if !answer.is_missing()
-            || !self.store.contains(answer.id)
-            || self.sent_again.contains(&answer.id)
-        {
-            return false;
-        }
-        self.losses.retain(|_, times| {
-            times.retain(|&at| now.saturating_duration_since(at) < LOSS_WINDOW);
-            !times.is_empty()
-        });
-        let times = self.losses.entry(answer.id).or_default();
-        if let Some(&oldest) = times.first()
-            && times.len() >= MAX_LOSSES
-        {
-            self.held.insert(answer.id, oldest + LOSS_WINDOW);
-            return false;
-        }
-        times.push(now);
-        self.lost(answer.id);
-        true
-    }
-
-    /// Marks each picture lost whose `ENOENT` the loss limit ignored and whose window ended at
-    /// `now`. Without this, the cell stays empty until a new placement brings a new `ENOENT`.
-    pub fn release_held_losses(&mut self, now: Instant) {
-        let due: Vec<u32> = self
-            .held
-            .iter()
-            .filter(|&(_, &end)| end <= now)
-            .map(|(&id, _)| id)
-            .collect();
-        for id in due {
-            self.held.remove(&id);
-            if self.store.contains(id) {
-                self.lost(id);
-            }
-        }
-    }
-
-    /// The earliest end of a held loss. The app adds it to the wait of its event loop and draws
-    /// at that time, so the release of the loss does not wait for the next draw.
-    pub fn next_held_release(&self) -> Option<Instant> {
-        self.held.values().min().copied()
-    }
-
-    /// True when the terminal lost a picture since the last flush. The app then writes a frame
-    /// soon, so the lost picture shows again.
-    pub const fn has_lost(&self) -> bool {
-        self.lost_any
     }
 
     /// `Screen::flush` into an update that the app opened, after its own
@@ -432,7 +327,6 @@ impl Screen {
         pixels: impl FnMut(u32) -> Option<Pixels<'a>>,
     ) -> io::Result<()> {
         let frame = std::mem::take(frame);
-        self.lost_any = false;
         // A picture of `maybe_stored` gets a new transfer before it shows again, so its old
         // pixels have no use. The delete goes before each transfer of this frame. An id leaves
         // the set only after its delete is out, so a failed write keeps the rest for the next
@@ -440,7 +334,6 @@ impl Screen {
         while let Some(&id) = self.maybe_stored.first() {
             protocol::delete_image_to(update, id)?;
             self.maybe_stored.remove(&id);
-            self.sent_again.insert(id);
         }
         for &id in deleted {
             if self.store.contains(id) {
@@ -477,8 +370,6 @@ impl Screen {
             .collect();
         for id in self.store.over_budget(&keep) {
             self.placed.retain(|&(placed, _), _| placed != id);
-            self.held.remove(&id);
-            self.sent_again.remove(&id);
             protocol::delete_image_to(update, id)?;
         }
         Ok(())
@@ -644,7 +535,6 @@ impl Screen {
                 },
                 backend.transfer(),
                 &std::env::temp_dir(),
-                self.self_check,
             )?;
             update.add_pixel_bytes(data.data.len());
             self.record(id, stored_size(data));
@@ -656,12 +546,7 @@ impl Screen {
                 (cells.width, cells.height),
                 shown.crop,
                 below_backgrounds,
-                self.self_check,
             )?;
-            // The `a=p` of a crop after its own transfer is not a placement without pixels.
-            if send.is_none() {
-                self.sent_again.remove(&id);
-            }
         }
         self.store.touch(id);
         self.placed.insert((id, placement), shown);
@@ -688,12 +573,6 @@ impl Screen {
     /// The pixel bytes that the terminal stores at most.
     pub const fn budget(&self) -> usize {
         self.store.budget()
-    }
-
-    /// True when the placements ask for the error answers of the terminal.
-    #[cfg(any(test, feature = "test-support"))]
-    pub const fn self_checks(&self) -> bool {
-        self.self_check
     }
 
     /// The pictures that the terminal stores now.
@@ -725,8 +604,6 @@ impl Screen {
     fn forget_all(&mut self) {
         self.store.clear();
         self.maybe_stored.clear();
-        self.sent_again.clear();
-        self.held.clear();
         self.placed.clear();
         self.waiting.clear();
     }
@@ -735,8 +612,6 @@ impl Screen {
     /// terminal did not store it.
     fn forget(&mut self, id: u32) -> bool {
         self.placed.retain(|&(placed, _), _| placed != id);
-        self.held.remove(&id);
-        self.sent_again.remove(&id);
         let stored = self.store.contains(id);
         self.store.remove(id);
         stored
@@ -805,14 +680,13 @@ impl Screen {
         update.finish()
     }
 
-    /// The terminal lost the picture `id`, for example after an error answer. The next flush
-    /// that places it sends it again. The terminal can still hold it, so its id moves to
-    /// `maybe_stored`, and the next write deletes it before its new transfer.
+    /// The terminal lost the picture `id`, for example after the app deleted it itself. The
+    /// next flush that places it sends it again. The terminal can still hold it, so its id moves
+    /// to `maybe_stored`, and the next write deletes it before its new transfer.
     pub fn lost(&mut self, id: u32) {
         if self.forget(id) {
             self.maybe_stored.insert(id);
         }
-        self.lost_any = true;
     }
 }
 

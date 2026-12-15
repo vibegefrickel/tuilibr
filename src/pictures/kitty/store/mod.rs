@@ -19,7 +19,6 @@ use ratatui::layout::Rect;
 
 use super::KittyBackend;
 use super::Pixels;
-use super::answers::Answer;
 use super::protocol::Crop;
 use super::screen::{Placements, Screen};
 use crate::pictures::shape::copies::Bitmap;
@@ -34,20 +33,6 @@ struct Ready {
     bitmap: Bitmap,
     /// The number of the last frame that placed the picture, 0 before the first place.
     placed: u64,
-}
-
-/// What an answer of the terminal means for the app, so the app can log it once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AnswerNote {
-    /// The terminal lost a stored picture (`ENOENT`). The next flush that places it sends it
-    /// again.
-    Lost,
-    /// The first refusal of a picture, or a changed one: worth one warning.
-    NewRefusal,
-    /// The same refusal again, because a moved picture brings it back with each draw.
-    SameRefusal,
-    /// An answer for a picture that the store does not track.
-    Ignored,
 }
 
 /// The work of one load. The app moves it into its task and calls `finish` there. A loader that
@@ -111,8 +96,6 @@ pub struct PictureStore<K: Hash + Eq> {
     failed: HashMap<K, Instant>,
     /// `None`: a failed key never loads again.
     retry_after: Option<Duration>,
-    /// The last refusal of the terminal for each Kitty id, so the log gets one line per error.
-    refused: HashMap<u32, String>,
     results: Results<K>,
 }
 
@@ -122,7 +105,6 @@ impl<K: Hash + Eq> std::fmt::Debug for PictureStore<K> {
             .field("pictures", &self.ready.len())
             .field("in_flight", &self.in_flight.len())
             .field("failed", &self.failed.len())
-            .field("refused", &self.refused.len())
             .field("frame_number", &self.frame_number)
             .finish_non_exhaustive()
     }
@@ -130,9 +112,8 @@ impl<K: Hash + Eq> std::fmt::Debug for PictureStore<K> {
 
 impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// A store without a capacity and without a retry. `backend` is the transfer medium of the
-    /// start queries. With `self_check`, each placement and each transfer asks the terminal for
-    /// its errors, so a lost picture goes out again and a refused transfer gets a note.
-    pub fn new(backend: KittyBackend, self_check: bool) -> Self {
+    /// start queries.
+    pub fn new(backend: KittyBackend) -> Self {
         Self {
             backend,
             ready: LruCache::unbounded(),
@@ -141,11 +122,10 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
             evicted: Vec::new(),
             frame: Placements::default(),
             frame_number: 1,
-            screen: Screen::default().with_self_check(self_check),
+            screen: Screen::default(),
             in_flight: HashSet::new(),
             failed: HashMap::new(),
             retry_after: None,
-            refused: HashMap::new(),
             results: Results::default(),
         }
     }
@@ -326,13 +306,6 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// frame did not place loses its placement, and a picture that left the store leaves the
     /// terminal.
     pub fn flush(&mut self, out: &mut impl io::Write) -> io::Result<()> {
-        self.flush_at(out, Instant::now())
-    }
-
-    /// `PictureStore::flush` with the clock of the loss limit, so a test needs no sleep. A picture
-    /// whose losses the screen held, and whose window ended at `now`, is lost and goes out again.
-    fn flush_at(&mut self, out: &mut impl io::Write, now: Instant) -> io::Result<()> {
-        self.screen.release_held_losses(now);
         self.frame_number += 1;
         let Self {
             ready,
@@ -374,48 +347,6 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
         !self.screen.waiting().is_empty()
     }
 
-    /// The terminal lost a picture since the last flush, so the app must draw again soon.
-    pub const fn has_lost(&self) -> bool {
-        self.screen.has_lost()
-    }
-
-    /// The earliest end of a held loss. The app adds it to the wait of its event loop and draws
-    /// at that time, so the release of the loss does not wait for the next draw.
-    pub fn next_held_release(&self) -> Option<Instant> {
-        self.screen.next_held_release()
-    }
-
-    /// Whether each placement asks the terminal for its errors, for the tests of an app.
-    #[cfg(any(test, feature = "test-support"))]
-    pub const fn self_checks(&self) -> bool {
-        self.screen.self_checks()
-    }
-
-    /// Takes an answer of the terminal. An `ENOENT` marks the picture lost. Any other error is
-    /// a refusal, and the note tells the app whether it is new.
-    pub fn answer(&mut self, answer: &Answer) -> AnswerNote {
-        if answer.is_missing() {
-            return if self.screen.answer(answer) {
-                AnswerNote::Lost
-            } else {
-                AnswerNote::Ignored
-            };
-        }
-        if !self.keys.contains_key(&answer.id) {
-            return AnswerNote::Ignored;
-        }
-        let new = self
-            .refused
-            .insert(answer.id, answer.error.clone())
-            .as_ref()
-            != Some(&answer.error);
-        if new {
-            AnswerNote::NewRefusal
-        } else {
-            AnswerNote::SameRefusal
-        }
-    }
-
     /// The terminal keeps a picture until a delete. When the app quits, it deletes all
     /// pictures.
     pub fn delete_all(&mut self, out: &mut impl io::Write) -> io::Result<()> {
@@ -425,7 +356,6 @@ impl<K: Clone + Hash + Eq> PictureStore<K> {
     /// Marks the picture for the delete of the next flush.
     fn forget(&mut self, ready: &Ready) {
         self.keys.remove(&ready.id);
-        self.refused.remove(&ready.id);
         self.evicted.push(ready.id);
     }
 

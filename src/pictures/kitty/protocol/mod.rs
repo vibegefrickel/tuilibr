@@ -31,23 +31,21 @@ pub fn transmit_to<W: Write + ?Sized>(
     opts: &DisplayOptions,
     transfer: Transfer,
 ) -> io::Result<()> {
-    transmit_in(out, pixels, opts, transfer, &std::env::temp_dir(), false)
+    transmit_in(out, pixels, opts, transfer, &std::env::temp_dir())
 }
 
-/// [`transmit_to`] with the temp file directory. A test makes the write fail. With `errors`,
-/// the terminal answers an error for a refused transfer (`q=1`), else it answers nothing (`q=2`).
+/// [`transmit_to`] with the temp file directory. A test makes the write fail.
 pub(crate) fn transmit_in<W: Write + ?Sized>(
     out: &mut W,
     pixels: Pixels<'_>,
     opts: &DisplayOptions,
     transfer: Transfer,
     temp_dir: &Path,
-    errors: bool,
 ) -> io::Result<()> {
     with_opaque_as_rgb(pixels, transfer, |pixels| {
         let keys = Keys {
-            first: &|format| header_keys(pixels, opts, format, errors),
-            chunk: if errors { "q=1," } else { "q=2," },
+            first: &|format| header_keys(pixels, opts, format),
+            chunk: "q=2,",
         };
         write_pixels(out, pixels, &keys, transfer, temp_dir)
     })
@@ -192,9 +190,8 @@ const fn raw_format(pixels: Pixels<'_>) -> u32 {
 }
 
 /// The keys of every transmission: the format, the size, the id and the cell box.
-fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: bool) -> String {
+fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32) -> String {
     let (w, h) = pixels.dimensions();
-    let quiet = if errors { 1 } else { 2 };
     let id_part = opts.id.map_or_default(|id| format!(",i={id}"));
     let placement_part = opts
         .placement
@@ -204,10 +201,6 @@ fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: b
         (None, None, Some(rows)) => format!(",r={rows}"),
         (cell_box, _, _) => cell_box_keys(cell_box),
     };
-    let offset_part = match opts.offset {
-        (x, y) if !opts.transmit_only && (x, y) != (0, 0) => format!(",X={x},Y={y}"),
-        _ => String::new(),
-    };
     let action = if opts.transmit_only { 't' } else { 'T' };
     let hint = if opts.transient { ",N=1" } else { "" };
     let layer = if opts.below_backgrounds {
@@ -216,7 +209,7 @@ fn header_keys(pixels: Pixels<'_>, opts: &DisplayOptions, format: u32, errors: b
         String::new()
     };
     format!(
-        "a={action},q={quiet},C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{offset_part}{layer}{hint}"
+        "a={action},q=2,C=1,f={format},s={w},v={h}{id_part}{placement_part}{box_part}{layer}{hint}"
     )
 }
 
@@ -352,16 +345,14 @@ pub struct Crop {
 /// With `crop`, only that rectangle of the image shows, scaled to the box.
 ///
 /// A second place with the same ids moves the placement. `C=1` keeps the text cursor fixed.
-/// `below_backgrounds` puts the picture under the cell backgrounds ([`BELOW_BACKGROUNDS`]). With
-/// `errors`, the terminal answers an error (`q=1`), for example `ENOENT` for an image that it does
-/// not hold. Else it answers nothing (`q=2`).
+/// `below_backgrounds` puts the picture under the cell backgrounds ([`BELOW_BACKGROUNDS`]). The
+/// terminal answers nothing (`q=2`).
 pub fn place_as_to<W: Write + ?Sized>(
     out: &mut W,
     (id, placement): (u32, u32),
     cell_box: (u16, u16),
     crop: Option<Crop>,
     below_backgrounds: bool,
-    errors: bool,
 ) -> io::Result<()> {
     let crop = crop.map_or_default(|crop| {
         format!(
@@ -374,11 +365,10 @@ pub fn place_as_to<W: Write + ?Sized>(
     } else {
         String::new()
     };
-    let quiet = if errors { 1 } else { 2 };
     apc(
         out,
         format_args!(
-            "a=p,q={quiet},C=1,i={id},p={placement}{}{crop}{layer}",
+            "a=p,q=2,C=1,i={id},p={placement}{}{crop}{layer}",
             cell_box_keys(Some(cell_box))
         ),
         b"",

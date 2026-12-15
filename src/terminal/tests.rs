@@ -547,7 +547,7 @@ mod late_answers {
     fn kitty_answers_leave_the_foreground_owed() {
         let now = Instant::now();
         let mut filter = owing(true);
-        // Three self check answers come through `AnswerKeys`: they pay for no OSC 10 answer.
+        // Three Kitty answers come through `AnswerKeys`: they pay for no OSC 10 answer.
         let three = format!("{KITTY}{KITTY}{KITTY}");
         assert!(passed(&mut filter, answer_keys(&three), now).is_empty());
         assert_eq!(filter.owed(), LateAnswers { foreground: true });
@@ -633,7 +633,7 @@ mod late_answers {
     }
 
     #[test]
-    fn the_self_check_answers_come_out_for_the_screen() {
+    fn the_error_answers_come_out_of_the_filter() {
         let now = Instant::now();
         let mut filter = owing(false);
         let missing = "\x1b_Gi=7;ENOENT:image not found\x1b\\";
@@ -642,7 +642,7 @@ mod late_answers {
             answers.extend(filter.read(event, now).answers);
         }
         assert_eq!(answers.len(), 1);
-        assert!(answers[0].is_missing());
+        assert_eq!(answers[0].id, 7);
     }
 }
 

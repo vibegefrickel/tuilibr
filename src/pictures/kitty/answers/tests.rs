@@ -25,7 +25,6 @@ fn read_once(bytes: &[u8]) -> (Vec<Answer>, Vec<u8>) {
 fn reads_a_whole_answer() {
     let (answers, keys) = read_once(MISSING);
     assert_eq!(answers, vec![missing(4_000_000_001)]);
-    assert!(answers[0].is_missing());
     assert!(keys.is_empty());
 }
 
@@ -43,10 +42,10 @@ fn ignores_ok() {
 }
 
 #[test]
-fn other_errors_are_answers_but_not_missing() {
+fn other_errors_are_answers_too() {
     let (answers, _) = read_once(b"\x1b_Gi=3;EINVAL: bad placement\x1b\\");
     assert_eq!(answers.len(), 1);
-    assert!(!answers[0].is_missing());
+    assert_eq!(answers[0].error, "EINVAL: bad placement");
 }
 
 #[test]
