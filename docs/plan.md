@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 85d6ad2 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: bac6de6 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
@@ -16,11 +16,10 @@
 - Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
   `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
   the pictures again. schnattr names only Ghostty and Rex as terminals.
-- Open (agent): none.
-- Open (user), decision: the tick path (`Loops::Ticks`). Rex 1.0.1 plays a loop of phewr (the
-  maintainer, 2026-12-15), so phewr does not need it. schnattr sets `Loops::Ticks` in code and
-  plays its timeline loops through it. youtr and glisr set it to skip the animation probe.
-- Open (user): push each repository.
+- Decision of the maintainer on 2026-12-15: schnattr moves to the animation of the terminal,
+  then the tick path (`Loops::Ticks`) leaves the crate and the apps. See "Next".
+- Open (agent): stage 2 of "Next", after the maintainer saw the schnattr loops in Ghostty and Rex.
+- Open (user): push each repository. After stage 1, do the terminal test of "Next".
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
 - Health on 2026-12-15: `just check` passes (913, 299 and 778 tests). No worker runs. No real
   terminal showed the focus change and the 192 MB budget yet. The image limit of Rex is not
@@ -32,6 +31,45 @@ file is the master of the plan. Each app session reads it before it changes a sh
 
 The tuilibr session owns the crate code and the picture module. The schnattr session
 orchestrates the work across the apps.
+
+## Next: the loops play through the animation only
+
+Decision of the maintainer on 2026-12-15. Rex 1.0.1 and Ghostty 1.4.0 play a loop of phewr
+through the Kitty animation. schnattr still sets `Loops::Ticks` in code.
+
+**Stage 1: schnattr plays through the animation.** The schnattr session does it. It compiles
+against the crate of today.
+
+1. In `src/tui/mod.rs`, `query_start` sets `loops: None`, so the animation probe decides.
+2. The loop tests of `src/tui/images/` take `Loops::Animation`: one id per loop, no frame change
+   at a wake. Add two tests: a moved box sends one `a=p` and no pixels, and a pane that gets the
+   focus back places its loop without pixels.
+3. `docs/plan.md` 5.6 and `AGENTS.md` of schnattr say that the terminal moves the frames.
+
+The loop code of schnattr reads `backend.loops()` already. The limit of 4 loops, the stop of a
+hidden box and the still before the first frame need no new code.
+
+**The terminal test of the maintainer**, in Ghostty and in Rex, after stage 1:
+
+- A video, a GIF and a TGS sticker loop in the timeline.
+- A scroll line by line moves a loop without a flicker and without a restart.
+- A loop in a dimmed pane shows its still. It plays again when the pane gets the focus.
+- Four videos on screen loop at the same time. Their frames no longer change in the same tick.
+- After ten minutes with loops, no box is empty.
+
+**Stage 2: the tick path leaves the crate and the apps.** The tuilibr session does it in a
+worktree, after the terminal test passed.
+
+1. tuilibr: `Loops`, `chosen_loops`, `describe_loops`, the loop clock and the tick tests go.
+   `StartOptions::loops` is a `bool`: `true` sends the animation probe. `KittyBackend::animates()`
+   replaces `loops()`. After a failed probe, a loop shows its still only. About 400 lines go.
+2. schnattr: `loops: true`, no clock and no `tick` argument in its draw. About 80 lines.
+3. phewr: the config key `loops`, `PHEWR_KITTY_LOOPS` and the tick tests go.
+4. youtr and glisr: `loops: false`, so they send no animation probe.
+
+Open points that only a real terminal answers: an animation whose first placement comes one
+flush after its last frame, the phase of a moved placement, an animation without a placement
+that the terminal drops first, and the bytes that Rex counts for an animation.
 
 ## Later
 
