@@ -3,11 +3,10 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 4ba4d42 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 0d0f388 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
-- Done: a focus gain sends nothing, and `TERMINAL_IMAGE_BUDGET` is 192 MB (`12a8b6a`, `1b659a2`).
-- Done: `LoopPlayer::pixels_of` is gone (`ffe1718`). In youtr and glisr, the focus reports are off.
+- Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
 - Done, by the decisions of the maintainer on 2026-12-15: the self check and the loss limit are
   gone from the crate, youtr and glisr. Each app places with `q=2`. `DisplayOptions::offset` is
   gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
@@ -16,16 +15,17 @@
 - Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
   `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
   the pictures again. schnattr names only Ghostty and Rex as terminals.
-- Decision of the maintainer on 2026-12-15: schnattr moves to the animation of the terminal,
-  then the tick path (`Loops::Ticks`) leaves the crate and the apps. See "Next".
+- Done: stage 1 of "Next": schnattr plays its loops through the Kitty animation (schnattr
+  `6d11cbf`). Then the tick path (`Loops::Ticks`) leaves the crate and the apps.
 - Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`. About 20 public items
   are private now.
 - Open (agent): stage 2 of "Next", after the maintainer saw the schnattr loops in Ghostty and Rex.
-- Open (user): push each repository. After stage 1, do the terminal test of "Next".
+- Open (user): run `just install` in each app and push the six repositories. Do the terminal
+  test of "Next" in Ghostty and Rex. It blocks stage 2.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes (913, 299 and 778 tests). No worker runs. No real
-  terminal showed the focus change and the 192 MB budget yet. The image limit of Rex is not
-  known. A picture that a terminal drops comes back only after a resize or a clear.
+- Health on 2026-12-15: `just check` passes here (917, 296 and 782 tests) and in the five apps.
+  No worker runs. No real terminal showed the changes of this day yet. The image limit of Rex is
+  not known. A picture that a terminal drops comes back only after a resize or a clear.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
@@ -39,8 +39,7 @@ orchestrates the work across the apps.
 Decision of the maintainer on 2026-12-15. Rex 1.0.1 and Ghostty 1.4.0 play a loop of phewr
 through the Kitty animation. schnattr still sets `Loops::Ticks` in code.
 
-**Stage 1: schnattr plays through the animation.** The schnattr session does it. It compiles
-against the crate of today.
+**Stage 1: schnattr plays through the animation.** Done in schnattr `6d11cbf` (2026-12-15).
 
 1. In `src/tui/mod.rs`, `query_start` sets `loops: None`, so the animation probe decides.
 2. The loop tests of `src/tui/images/` take `Loops::Animation`: one id per loop, no frame change
