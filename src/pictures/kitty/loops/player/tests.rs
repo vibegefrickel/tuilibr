@@ -120,7 +120,7 @@ fn every_box_on_screen_loops() {
             player.ready(loop_of(ticket, 2));
         }
     }
-    assert!(shown.iter().all(|key| player.ids_of(key).len() == 1));
+    assert!(shown.iter().all(|key| player.id_of(key).is_some()));
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn a_hidden_box_cancels_its_job_and_its_loop_leaves_the_terminal() {
     show(&mut player, &[1, 2]);
     let job = start(&mut player).pop().unwrap();
     assert_eq!(job.key, 2);
-    let ids = player.ids_of(&1).to_vec();
+    let ids = vec![player.id_of(&1).unwrap()];
     assert_eq!(ids, vec![1000]);
 
     show(&mut player, &[3]);
@@ -149,14 +149,14 @@ fn a_hidden_box_cancels_its_job_and_its_loop_leaves_the_terminal() {
         job.cancel().load(Ordering::Relaxed),
         "the job of box 2 stops"
     );
-    assert!(player.ids_of(&1).is_empty());
+    assert!(player.id_of(&1).is_none());
     let text = flush(&mut player, &mut screen, &[3]);
     for id in ids {
         assert!(text.contains(&format!("a=d,d=I,i={id}")), "{text}");
         assert!(!screen.stores(id));
     }
     player.ready(loop_of(job, 2));
-    assert!(player.ids_of(&2).is_empty(), "the late result goes away");
+    assert!(player.id_of(&2).is_none(), "the late result goes away");
     assert!(!player.pending());
 }
 
@@ -172,7 +172,7 @@ fn a_result_of_an_old_job_goes_away() {
     player.ready(old.finish(LoopOutcome::Cancelled));
     assert!(player.pending(), "the new job of the same box runs");
     player.ready(loop_of(new, 2));
-    assert_eq!(player.ids_of(&1).len(), 1);
+    assert!(player.id_of(&1).is_some());
 
     // A result of a job before a clear goes away: the flag of the new job stays its own.
     show(&mut player, &[2]);
@@ -182,10 +182,10 @@ fn a_result_of_an_old_job_goes_away() {
     show(&mut player, &[2]);
     let after = start(&mut player).pop().unwrap();
     player.ready(loop_of(before, 2));
-    assert!(player.ids_of(&2).is_empty());
+    assert!(player.id_of(&2).is_none());
     assert!(!after.cancel().load(Ordering::Relaxed));
     player.ready(loop_of(after, 2));
-    assert_eq!(player.ids_of(&2).len(), 1);
+    assert!(player.id_of(&2).is_some());
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn fewer_than_two_frames_fail_and_a_cancel_leaves_the_box_free() {
     let cancelled = tickets.next().unwrap();
     player.ready(cancelled.finish(LoopOutcome::Cancelled));
     assert!(!player.pending());
-    assert!(player.ids_of(&0).is_empty() && player.ids_of(&1).is_empty());
+    assert!(player.id_of(&0).is_none() && player.id_of(&1).is_none());
     assert_eq!(keys(&start(&mut player)), vec![2], "only the cancelled box");
 }
 
@@ -233,7 +233,7 @@ fn a_loop_over_the_budget_goes_stale_and_tries_again_on_its_return() {
     show(&mut player, &[1]);
     let ticket = start(&mut player).pop().unwrap();
     player.ready(loop_of(ticket, 3));
-    let ids = player.ids_of(&1).to_vec();
+    let ids = vec![player.id_of(&1).unwrap()];
     let mut out = Vec::new();
     let mut update = Update::new(&mut out);
     let mut frame = Placements::default();
@@ -265,7 +265,7 @@ fn a_loop_sends_one_animation_and_needs_no_wake_once_placed() {
 
     let mut screen = Screen::default();
     let text = flush(&mut player, &mut screen, &[1]);
-    assert_eq!(player.ids_of(&1), &[1000]);
+    assert_eq!(player.id_of(&1), Some(1000));
     assert_eq!(text.matches("a=t").count(), 1, "{text}");
     assert_eq!(text.matches("a=f").count(), 2, "{text}");
     assert_eq!(text.matches("N=1").count(), 3, "{text}");
@@ -288,7 +288,7 @@ fn a_dimmed_box_keeps_its_loop_and_shows_its_still() {
     let text = flush(&mut player, &mut screen, &[1]);
     assert!(text.contains("a=d,d=i,i=1000"), "{text}");
     assert!(!player.is_playing(&1));
-    assert_eq!(player.ids_of(&1).len(), 1, "the loop stays");
+    assert!(player.id_of(&1).is_some(), "the loop stays");
     assert!(!player.needs_send());
     assert_eq!(player.next_wake(), None);
 }
@@ -341,7 +341,8 @@ fn loops_wait_while_stills_wait() {
 #[test]
 fn a_hold_counts_only_for_the_held_box() {
     let mut player = player(LoopLimits::default());
-    let mut screen = Screen::default();
+    // One screen for both boxes, with a byte cap that lets the stills wait.
+    let mut screen = Screen::default().with_pass_bytes(1);
     show(&mut player, &[1]);
     let ticket = start(&mut player).pop().unwrap();
     player.ready(loop_of(ticket, 3));
@@ -352,21 +353,20 @@ fn a_hold_counts_only_for_the_held_box() {
     show(&mut player, &[1, 2]);
     let ticket = start(&mut player).pop().unwrap();
     player.ready(loop_of(ticket, 2));
-    let mut waiting = Screen::default().with_pass_bytes(1);
     let mut frame = Placements::default();
     frame.place(10, Rect::new(0, 0, 1, 1));
     frame.place(11, Rect::new(0, 1, 1, 1));
     let still = RgbaImage::new(2, 2);
-    waiting
+    screen
         .flush(&mut Vec::new(), backend(), &mut frame, &[], |_| {
             Some((&still).into())
         })
         .unwrap();
-    assert_eq!(waiting.waiting(), &[11]);
+    assert_eq!(screen.waiting(), &[11]);
     let mut out = Vec::new();
     let mut update = Update::new(&mut out);
     player
-        .send_frames(&mut update, &mut waiting, backend(), &mut frame, 0)
+        .send_frames(&mut update, &mut screen, backend(), &mut frame, 0)
         .unwrap();
     drop(update);
     assert!(out.is_empty(), "box 2 waits for the stills");
@@ -399,11 +399,11 @@ fn forget_where_drops_the_matching_keys() {
     player.ready(loop_of(tickets.next().unwrap(), 2));
     player.ready(loop_of(tickets.next().unwrap(), 2));
     let third = tickets.next().unwrap();
-    let ids = player.ids_of(&1).to_vec();
+    let ids = vec![player.id_of(&1).unwrap()];
     player.forget_where(|&key| key != 2);
     assert!(third.cancel().load(Ordering::Relaxed));
     assert_eq!(player.take_stale(), ids);
-    assert_eq!(player.ids_of(&2).len(), 1);
+    assert!(player.id_of(&2).is_some());
     assert_eq!(keys(&start(&mut player)), vec![1, 3]);
 }
 
@@ -418,6 +418,19 @@ fn forget_placements_places_again_without_pixels() {
     let text = flush(&mut player, &mut screen, &[1]);
     assert!(!text.contains("a=t"), "{text}");
     assert!(text.contains("a=p,q=2,C=1,i=1000"), "{text}");
+    assert!(player.is_playing(&1));
+}
+
+#[test]
+fn a_loop_goes_out_again_after_a_clear_and_its_old_id_is_not_deleted() {
+    let (mut player, mut screen, _) = playing();
+    screen.cleared();
+    player.forget_placements();
+    show(&mut player, &[1]);
+    let text = flush(&mut player, &mut screen, &[1]);
+    assert!(text.contains("a=t,") && text.contains("i=1000,"), "{text}");
+    assert!(!text.contains("a=d,d=I,i=1000"), "{text}");
+    assert!(screen.stores(1000));
     assert!(player.is_playing(&1));
 }
 
@@ -556,11 +569,11 @@ fn the_budget_counts_every_stored_loop_before_a_send() {
     // The job of the lower box ends first, and its loop goes out.
     player.ready(loop_of(second, 3));
     flush(&mut player, &mut screen, &[1, 2]);
-    assert!(player.ids_of(&2).iter().all(|&id| screen.stores(id)));
+    assert!(player.id_of(&2).is_some_and(|id| screen.stores(id)));
     // The upper box comes later. Its loop does not fit beside the stored one.
     show(&mut player, &[1, 2]);
     player.ready(loop_of(first, 3));
-    let ids = player.ids_of(&1).to_vec();
+    let ids = vec![player.id_of(&1).unwrap()];
     let mut out = Vec::new();
     let mut update = Update::new(&mut out);
     let mut frame = Placements::default();

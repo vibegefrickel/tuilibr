@@ -159,7 +159,7 @@ pub struct Session {
     mouse: bool,
     /// The terminal is in raw mode on the alternate screen right now.
     active: bool,
-    /// The session holds no terminal: `suspend` and `resume` only change `active`. Only the
+    /// The session holds no terminal: a lend and `resume` only change `active`. Only the
     /// test session of `detached` sets it.
     detached: bool,
 }
@@ -190,7 +190,8 @@ impl Session {
     /// An active session that holds no terminal, so that a test of the app calls `set_mouse_to`
     /// on a `Vec` without a tty.
     ///
-    /// `suspend`, `resume`, `restore` and the drop change no terminal and write nothing.
+    /// `lend`, `lend_keeping`, `resume`, `restore` and the drop change no terminal and write
+    /// nothing.
     #[cfg(any(test, feature = "test-support"))]
     pub const fn detached(modes: Modes) -> Self {
         Self {

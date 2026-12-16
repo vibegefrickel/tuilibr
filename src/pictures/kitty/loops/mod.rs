@@ -11,7 +11,7 @@ pub mod player;
 
 use super::screen::{Placements, Screen};
 use super::{DisplayOptions, KittyBackend, protocol};
-use crate::pictures::motion::clock::CellLoop;
+use crate::pictures::motion::cell_loop::CellLoop;
 use ratatui::layout::Rect;
 use std::io::{self, Write};
 
@@ -80,7 +80,7 @@ mod tests {
     use crate::pictures::jobs::thumbnail_cache::GridPicture;
     use crate::pictures::kitty::screen::{Placements, Screen};
     use crate::pictures::kitty::{KittyBackend, Transfer};
-    use crate::pictures::motion::clock::CellLoop;
+    use crate::pictures::motion::cell_loop::CellLoop;
     use image::{Rgba, RgbaImage};
     use ratatui::layout::Rect;
     use std::time::Duration;

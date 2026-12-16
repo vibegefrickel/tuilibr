@@ -2,7 +2,7 @@
 
 use crate::pictures::decode::color::{jpeg_coefficient_bytes, jpeg_color, jpeg_multi_scan};
 use crate::pictures::decode::extensions;
-use crate::pictures::decode::raster::turns_quarter;
+use crate::pictures::decode::raster::{peak_bytes, turns_quarter};
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES, reserve_pixels};
 use crate::pictures::resize::{rgb_resize_is_fastest, scaled_down_size};
 use image::metadata::Orientation;
@@ -127,14 +127,10 @@ fn decompress(
     };
     let pitch = scaled.width * format.size();
     let bytes = scaled.height.saturating_mul(pitch);
-    // The header sets the size: a small file can claim 65500 x 65500 pixels. A quarter turn
-    // builds a second buffer of the same size while the first one is still alive.
-    let reserved = u64::try_from(bytes).unwrap_or(u64::MAX);
-    reserve_pixels(if turned {
-        reserved.saturating_mul(2)
-    } else {
-        reserved
-    })?;
+    // The header sets the size: a small file can claim 65500 x 65500 pixels. The fit for the
+    // screen takes the RGB or RGBA buffer as it is.
+    let decoded = u64::try_from(bytes).unwrap_or(u64::MAX);
+    reserve_pixels(peak_bytes(decoded, None, turned))?;
     let mut image = turbojpeg::Image {
         pixels: vec![0u8; bytes],
         width: scaled.width,

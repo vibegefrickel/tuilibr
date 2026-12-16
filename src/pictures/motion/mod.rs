@@ -11,7 +11,7 @@
 //! The rules of the loops are in `docs/pictures.md`.
 
 pub mod animation;
-pub mod clock;
+pub mod cell_loop;
 pub mod decoder;
 pub mod first_frame;
 pub mod frame_box;

@@ -17,6 +17,8 @@ raises the patch version.
   `show(key, false)`, and each box keeps its still.
 - `LoopLimits::max_loops` is gone. Every box on screen loops, and `max_jobs` caps the jobs.
 - `LoopIds::allocate` takes no count and gives one id. `used` gets the id, not a range.
+- `LoopPlayer::ids_of` is `LoopPlayer::id_of` and gives `Option<u32>`: a loop has one Kitty id.
+- The module `motion::clock` is `motion::cell_loop`. It holds `CellLoop` only.
 - `motion::clock::LoopClock` is gone. `CellLoop` holds one Kitty `id` and a `placed` flag. Its
   clock parts (`id_count`, `start_at`, `id_at`, `next_change`, `animation`) are gone.
 - `LoopPlayer::with_clock` and `LoopPlayer::due` are gone. `begin_frame()`, `ready(result)` and
@@ -99,8 +101,12 @@ raises the patch version.
 ### Fixed
 
 - A picture with a quarter turn in its EXIF data held two pixel buffers but counted one against
-  the limit of 512 MiB. The `image` route and the libjpeg-turbo route now reserve both. A gray
-  picture reserves its own samples for the turn, not the RGBA bytes.
+  the limit of 512 MiB. The `image` route, the libjpeg-turbo route and the turn of a sips result
+  now count both. Above the limit, a sips result stays unturned.
+- The `image` route counted a gray or 16-bit picture as its RGBA copy only. The fit for the
+  screen holds the decoded buffer and the copy at the same time, so the reserve now counts both.
+- A lost animation of a visible loop showed its still for one pass before it went out again. It
+  now goes out with the next flush.
 - A failed write of `Screen::write_frame` lost the delete of a trimmed picture, of a retired
   earlier form, of a gone placement, or of the earlier form after a failed transfer of the new
   form. The next frame now sends it.

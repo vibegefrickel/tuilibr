@@ -188,7 +188,7 @@ src/pictures/motion/
   loop_frames.rs  the frames of a loop: `LoopFrames`, `decode_loop`, `loop_of`
   lottie.rs     the TGS stickers and Lottie JSON: `lottie_still`, `lottie_loop`, no ffmpeg
   loop_file.rs  the loop file of the disk cache, and `load_or_decode`
-  clock.rs      `CellLoop`: the frames, the Kitty id and the gaps of the loop of one cell
+  cell_loop.rs  `CellLoop`: the frames, the Kitty id and the gaps of the loop of one cell
   loop_ids.rs   `LoopIds`, the Kitty ids of the loops inside a range of the app
 src/pictures/kitty/loops/
   mod.rs        the write of one loop as a Kitty animation, and its placement
@@ -235,8 +235,8 @@ The rules of the loops:
    the animation probe gets no `N` key, because the protocol does not say that a terminal keeps
    an unplaced image.
 3. **The pixels.** The frames go out as RGBA. `Pixels::opaque_rgb` copies an opaque frame.
-4. **A lost animation.** A lost animation of a visible loop gives the still and a new transfer of
-   the loop. The trim of the terminal store keeps the animation of a visible loop.
+4. **A lost animation.** A lost animation of a visible loop goes out again with the next flush.
+   The trim of the terminal store keeps the animation of a visible loop.
 5. **A video loop.** The loop has 12 frames over the whole clip, 333 ms each, from one keyframe
    run (`-skip_frame nokey`). A clip of at most 20 s with fewer than 12 keyframes decodes at a
    constant rate. A clip above 60 s seeks to 12 points.
@@ -308,7 +308,7 @@ The rules of the player:
    held loop, `needs_send` gives `false`, and `next_wake` gives `HOLD_WAKE` (83 ms), not zero. So
    the app does not spin while the stills go out. The app draws again for the stills, because
    `Screen::waiting()` is not empty.
-6. **The terminal player.** The terminal plays each loop as one Kitty animation under one id,
+6. **The Kitty animation.** The terminal plays each loop as one Kitty animation under one id,
    with `N=1` (rule 2 of the loops).
 7. **The order.** The jobs start in the order of `show`, the order of the screen.
 
@@ -413,8 +413,12 @@ no key is lost.
   pixels without a conversion.
 - Every decode route caps its pixel buffer at 512 MB (`image::Limits`), also libjpeg-turbo, the
   JPEG preview fallback, libheif and its embedded thumbnails. A small file whose header claims a
-  huge size fails before the allocation. On the `image` route and the JXL route, a gray or
-  1-bit image reserves 4 bytes per pixel, the size of its RGBA copy for the screen.
+  huge size fails before the allocation. The `image` route reserves the peak of the decode: the
+  decoded buffer, plus its RGBA copy for the screen when the layout is not 8-bit RGBA. A quarter
+  turn needs a second decoded buffer, and the reserve takes the larger of the two peaks.
+  libjpeg-turbo and the turn of a sips result use the same rule (`raster::peak_bytes`). Above the
+  limit, a sips result stays unturned. On the JXL route, a gray or 1-bit image reserves 4 bytes
+  per pixel, the size of its RGBA copy for the screen.
   libjpeg-turbo refuses a JPEG file above 512 MB before it reads the file. A multi-scan JPEG
   (progressive, or a first scan with fewer components than the frame) also reserves its
   coefficients at the sampled size of each component, at any scale, and stops after 500 scans.

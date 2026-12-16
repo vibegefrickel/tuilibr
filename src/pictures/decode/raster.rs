@@ -8,7 +8,7 @@ use crate::pictures::decode::color::{self, SourceColor};
 use exif::{In, Tag};
 use image::error::{ParameterError, ParameterErrorKind};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
+use image::{ColorType, DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 use std::io;
 use std::path::Path;
 
@@ -181,11 +181,12 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let orientation =
         orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
     let color = color.unwrap_or_else(|| icc_color(&mut decoder));
-    reserve_decode(
-        decode_bytes(decoder.total_bytes(), (width, height)),
+    let rgba = (decoder.color_type() != ColorType::Rgba8).then(|| rgba_bytes((width, height)));
+    image::Limits::default().reserve(peak_bytes(
         decoder.total_bytes(),
-        orientation,
-    )?;
+        rgba,
+        turns_quarter(orientation),
+    ))?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     Ok(Decoded {
@@ -196,25 +197,32 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     })
 }
 
-/// Reserves the decode bytes against one allocation limit. A quarter turn builds a second
-/// buffer of the decoder samples while the first one is still alive, so it reserves them again.
-fn reserve_decode(
-    bytes: u64,
-    decoder_bytes: u64,
-    orientation: Orientation,
-) -> image::ImageResult<()> {
-    let mut limits = image::Limits::default();
-    limits.reserve(bytes)?;
-    if turns_quarter(orientation) {
-        limits.reserve(decoder_bytes)?;
+/// The most bytes that a decode holds at one time. `decoded` is the buffer of the decoder. The
+/// fit for the screen copies a buffer of another layout into `rgba` bytes while the decoded one
+/// lives. A quarter turn builds a second decoded buffer before the first one goes.
+pub(super) fn peak_bytes(decoded: u64, rgba: Option<u64>, turned: bool) -> u64 {
+    let fit = decoded.saturating_add(rgba.unwrap_or(0));
+    if turned {
+        fit.max(decoded.saturating_mul(2))
+    } else {
+        fit
     }
-    Ok(())
 }
 
-/// The bytes that the decode needs. The fit for the screen copies a gray or 1-bit image into
-/// RGBA, with 4 bytes per pixel, but the decoder counts only its own samples.
-fn decode_bytes(decoder_bytes: u64, (width, height): (u32, u32)) -> u64 {
-    decoder_bytes.max((u64::from(width) * u64::from(height)).saturating_mul(4))
+/// The bytes of an 8-bit RGBA copy of `width` x `height` pixels.
+fn rgba_bytes((width, height): (u32, u32)) -> u64 {
+    (u64::from(width) * u64::from(height)).saturating_mul(4)
+}
+
+/// True when the allocation limit allows the quarter turn of `image` and its fit for the screen.
+#[cfg(feature = "sips")]
+pub(super) fn turn_fits(image: &DynamicImage) -> bool {
+    let decoded = u64::try_from(image.as_bytes().len()).unwrap_or(u64::MAX);
+    let rgba =
+        (image.color() != ColorType::Rgba8).then(|| rgba_bytes((image.width(), image.height())));
+    image::Limits::default()
+        .reserve(peak_bytes(decoded, rgba, true))
+        .is_ok()
 }
 
 /// The color data that `image` does not read: the PNG `cICP`, `sRGB`, `gAMA` and `cHRM`
@@ -279,12 +287,11 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::{
-        JPEG_HEAD_BYTES, add_file_color, decode_bytes, decode_oriented, decode_raster,
-        header_dimensions, jpeg_head_size, reserve_decode,
+        JPEG_HEAD_BYTES, add_file_color, decode_oriented, decode_raster, header_dimensions,
+        jpeg_head_size, peak_bytes,
     };
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
-    use image::metadata::Orientation;
     use image::{ImageFormat, ImageReader};
     use std::path::Path;
 
@@ -304,27 +311,28 @@ mod tests {
     }
 
     #[test]
-    fn a_gray_image_reserves_its_rgba_copy() {
-        // 20000 x 20000 gray samples fit the limit, the RGBA copy of 1.6 GB does not.
-        let gray = 20_000 * 20_000;
-        image::Limits::default().reserve(gray).unwrap();
-        let bytes = decode_bytes(gray, (20_000, 20_000));
-        assert!(image::Limits::default().reserve(bytes).is_err());
-        assert_eq!(decode_bytes(gray * 8, (20_000, 20_000)), gray * 8);
+    fn a_gray_image_counts_its_samples_and_its_rgba_copy() {
+        // 11000 x 11000 gray samples and their RGBA copy live at the same time: 605 MB.
+        let gray: u64 = 11_000 * 11_000;
+        let peak = peak_bytes(gray, Some(gray * 4), false);
+        assert_eq!(peak, gray * 5);
+        assert!(image::Limits::default().reserve(peak).is_err());
+        // The turn of the gray samples is smaller than the fit, so the turn changes nothing.
+        assert_eq!(peak_bytes(gray, Some(gray * 4), true), peak);
     }
 
     #[test]
-    fn a_quarter_turn_reserves_its_second_buffer() {
-        // 300 MB fit the limit of 512 MiB one time, not two times.
+    fn a_quarter_turn_counts_its_second_buffer() {
+        // 300 MB of RGBA fit the limit of 512 MiB one time, not two times.
         let bytes = 300_000_000;
-        reserve_decode(bytes, bytes, Orientation::NoTransforms).unwrap();
-        reserve_decode(bytes, bytes, Orientation::Rotate180).unwrap();
-        for turn in [Orientation::Rotate90, Orientation::Rotate270FlipH] {
-            assert!(reserve_decode(bytes, bytes, turn).is_err(), "{turn:?}");
-        }
-        reserve_decode(bytes / 2, bytes / 2, Orientation::Rotate90).unwrap();
-        // A gray picture turns its own samples, a quarter of the RGBA bytes of the fit.
-        reserve_decode(bytes, bytes / 4, Orientation::Rotate90).unwrap();
+        let one = peak_bytes(bytes, None, false);
+        assert_eq!(one, bytes);
+        image::Limits::default().reserve(one).unwrap();
+        let turned = peak_bytes(bytes, None, true);
+        assert_eq!(turned, bytes * 2);
+        assert!(image::Limits::default().reserve(turned).is_err());
+        // A 16-bit picture turns 8 bytes per pixel, more than the fit to RGBA adds.
+        assert_eq!(peak_bytes(bytes, Some(bytes / 2), true), bytes * 2);
     }
 
     const RED: [u8; 4] = [255, 0, 0, 255];

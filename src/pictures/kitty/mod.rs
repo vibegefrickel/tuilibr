@@ -245,7 +245,7 @@ impl KittyBackend {
         Self { animates, ..self }
     }
 
-    /// The terminal player needs [`Transfer::TempFile`].
+    /// The medium of the transfers.
     pub const fn transfer(self) -> Transfer {
         self.transfer
     }

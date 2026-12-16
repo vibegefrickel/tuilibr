@@ -7,7 +7,7 @@
 
 use crate::pictures::decode::embedded_jpeg::{self, EmbeddedJpeg};
 use crate::pictures::decode::extensions::{self, argument_path};
-use crate::pictures::decode::raster::{add_file_color, decode_oriented};
+use crate::pictures::decode::raster::{add_file_color, decode_oriented, turn_fits, turns_quarter};
 use crate::pictures::decode::{Decoded, MAX_PIXEL_BYTES};
 use crate::pictures::names::{app_name, remove_stale_files};
 use crate::pictures::resize::{scaled_down_size, scaled_up_to};
@@ -101,12 +101,13 @@ fn turned_like(path: &Path, mut developed: Decoded, jpeg: &EmbeddedJpeg) -> Deco
     else {
         return developed;
     };
-    if preview_turns(size, jpeg)
+    let turns = preview_turns(size, jpeg)
         || (extensions::has_extension(path, &["raf", "arw"])
             && aspect_is_blind(size, (jpeg.width, jpeg.height), exif)
             && flip_gap(path, &developed.image, jpeg, orientation)
-                .is_some_and(|gap| gap > FLIP_MARGIN))
-    {
+                .is_some_and(|gap| gap > FLIP_MARGIN));
+    // A quarter turn builds a second buffer. Above the limit, the picture stays unturned.
+    if turns && (!turns_quarter(orientation) || turn_fits(&developed.image)) {
         developed.image.apply_orientation(orientation);
     }
     developed

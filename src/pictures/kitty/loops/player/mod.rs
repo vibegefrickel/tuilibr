@@ -20,7 +20,7 @@
 //! 5. **The wake.** [`LoopPlayer::next_wake`] is zero while a loop waits for its transfer or its
 //!    first placement. A loop that [`LoopPlayer::send_frames`] held back because stills wait gives
 //!    no zero wake: it wakes after [`HOLD_WAKE`]. A playing loop needs no wake.
-//! 6. **The terminal player.** The terminal plays each loop as one Kitty animation under one id.
+//! 6. **The Kitty animation.** The terminal plays each loop as one Kitty animation under one id.
 //! 7. **The order.** The jobs start in the order of `show`, the order of the screen.
 //!
 //! Two gates keep the cores for the stills: the app calls [`LoopPlayer::start_jobs`] only when
@@ -38,7 +38,7 @@ use super::{place_loop_frame, transmit_loop_to};
 use crate::pictures::jobs::thumbnail_cache::GridPicture;
 use crate::pictures::kitty::screen::{Placements, Screen, Update};
 use crate::pictures::kitty::{EMIT_PASS_BYTES, KittyBackend};
-use crate::pictures::motion::clock::CellLoop;
+use crate::pictures::motion::cell_loop::CellLoop;
 use crate::pictures::motion::loop_ids::LoopIds;
 use job::MIN_FRAMES;
 use ratatui::layout::Rect;
@@ -408,11 +408,9 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
         self.loops.get(key).is_some_and(|cell| cell.placed)
     }
 
-    /// The Kitty id of the loop of `key` as a slice, empty without a loop.
-    pub fn ids_of(&self, key: &K) -> &[u32] {
-        self.loops
-            .get(key)
-            .map_or(&[], |cell| std::slice::from_ref(&cell.id))
+    /// The Kitty id of the loop of `key`, `None` without a loop.
+    pub fn id_of(&self, key: &K) -> Option<u32> {
+        self.loops.get(key).map(|cell| cell.id)
     }
 
     /// True when the box `key` plays in this frame.
@@ -484,7 +482,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     }
 }
 
-/// True when the terminal holds the animation of `cell`: it is placed, or the screen stores it.
+/// True when the terminal holds the animation of `cell`.
 fn is_stored(cell: &CellLoop, screen: &Screen) -> bool {
-    cell.placed || screen.stores(cell.id)
+    screen.stores(cell.id)
 }
