@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 596120a (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: e91beb1 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
@@ -19,8 +19,7 @@
   review fixes of that change: `LoopLimits` has `max_jobs` only, and a clipped cell in phewr
   starts no loop. The audit of 2026-12-16: one reserve rule for each decode route,
   `LoopPlayer::id_of`, and the module `motion::cell_loop`.
-- Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`. About 20 public items
-  are private now.
+- Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`.
 - Open (agent): none.
 - Open (user): run `just install` in each app and push the six repositories.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
