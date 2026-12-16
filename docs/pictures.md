@@ -235,8 +235,10 @@ The rules of the loops:
    the animation probe gets no `N` key, because the protocol does not say that a terminal keeps
    an unplaced image.
 3. **The pixels.** The frames go out as RGBA. `Pixels::opaque_rgb` copies an opaque frame.
-4. **A lost animation.** A lost animation of a visible loop goes out again with the next flush.
-   The trim of the terminal store keeps the animation of a visible loop.
+4. **A lost animation.** A lost animation of a visible loop goes out again with the next flush
+   that calls `send_frames`. `needs_send` counts the loop as placed until a frame places its
+   still, so an app that gates its pass with `needs_send` sends it one frame later. The trim of
+   the terminal store keeps the animation of a visible loop.
 5. **A video loop.** The loop has 12 frames over the whole clip, 333 ms each, from one keyframe
    run (`-skip_frame nokey`). A clip of at most 20 s with fewer than 12 keyframes decodes at a
    constant rate. A clip above 60 s seeks to 12 points.
@@ -416,15 +418,17 @@ no key is lost.
   huge size fails before the allocation. The `image` route reserves the peak of the decode: the
   decoded buffer, plus its RGBA copy for the screen when the layout is not 8-bit RGBA. A quarter
   turn needs a second decoded buffer, and the reserve takes the larger of the two peaks.
-  libjpeg-turbo and the turn of a sips result use the same rule (`raster::peak_bytes`). Above the
-  limit, a sips result stays unturned. On the JXL route, a gray or 1-bit image reserves 4 bytes
+  libjpeg-turbo and the turn of a sips result use the same rule (`raster::peak_bytes`). An 8-bit
+  RGB picture counts the copy only when the fit makes one: for the zoom, and for a box that is
+  less than 2x smaller than the picture. When the turn of a sips result does not fit the limit,
+  the upright embedded JPEG shows. On the JXL route, a gray or 1-bit image reserves 4 bytes
   per pixel, the size of its RGBA copy for the screen.
   libjpeg-turbo refuses a JPEG file above 512 MB before it reads the file. A multi-scan JPEG
   (progressive, or a first scan with fewer components than the frame) also reserves its
   coefficients at the sampled size of each component, at any scale, and stops after 500 scans.
   These refusals have the kind `QuotaExceeded`, and the raster route then skips the `image`
-  fallback. The sips zoom lowers its `-Z` side, so that the temp TIFF stays below 512 MB at
-  8 bytes per pixel. A sips size query that times out stops the zoom. The walk over
+  fallback. The sips zoom lowers its `-Z` side, so that the decode of the temp TIFF stays below
+  512 MB at 12 bytes per pixel: a 16-bit RGBA TIFF, or a 16-bit RGB TIFF with a quarter turn. A sips size query that times out stops the zoom. The walk over
   the top-level boxes of a HEIF file (the `meta` search) and of a CR3 file stops after 1024
   boxes.
 - A colour profile of 10 MiB or more converts as sRGB, as moxcms refuses it. The transform

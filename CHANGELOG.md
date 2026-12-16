@@ -102,11 +102,19 @@ raises the patch version.
 
 - A picture with a quarter turn in its EXIF data held two pixel buffers but counted one against
   the limit of 512 MiB. The `image` route, the libjpeg-turbo route and the turn of a sips result
-  now count both. Above the limit, a sips result stays unturned.
+  now count both. When the turn of a sips result does not fit the limit, the upright embedded
+  JPEG shows.
 - The `image` route counted a gray or 16-bit picture as its RGBA copy only. The fit for the
   screen holds the decoded buffer and the copy at the same time, so the reserve now counts both.
-- A lost animation of a visible loop showed its still for one pass before it went out again. It
-  now goes out with the next flush.
+  An 8-bit RGB picture counts the copy only for the zoom: the grid keeps RGB at a downscale of
+  2x or more, so a 100 MP RGB panorama still shows in the grid.
+- The sips zoom counted 8 bytes per pixel for its full size. A 16-bit RGB TIFF holds 10 bytes
+  per pixel at its peak, and 12 with a quarter turn, so a 60 MP 16-bit zoom failed. The zoom now
+  counts 12 bytes per pixel and lowers its `-Z` side to that.
+- The loop player asks only the screen whether the terminal holds a loop. In an app that calls
+  `send_frames` on each flush, a lost animation goes out with the next flush. In an app that
+  gates its pass with `needs_send`, the loop counts as placed until the next frame places its
+  still, and the pass after that frame sends it again.
 - A failed write of `Screen::write_frame` lost the delete of a trimmed picture, of a retired
   earlier form, of a gone placement, or of the earlier form after a failed transfer of the new
   form. The next frame now sends it.

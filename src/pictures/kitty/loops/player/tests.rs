@@ -425,7 +425,6 @@ fn forget_placements_places_again_without_pixels() {
 fn a_loop_goes_out_again_after_a_clear_and_its_old_id_is_not_deleted() {
     let (mut player, mut screen, _) = playing();
     screen.cleared();
-    player.forget_placements();
     show(&mut player, &[1]);
     let text = flush(&mut player, &mut screen, &[1]);
     assert!(text.contains("a=t,") && text.contains("i=1000,"), "{text}");

@@ -5,6 +5,7 @@ use super::turbo::{decode_jpeg_turbo, is_jpeg};
 use crate::pictures::decode;
 use crate::pictures::decode::Decoded;
 use crate::pictures::decode::color::{self, SourceColor};
+use crate::pictures::resize::{rgb_resize_is_fastest, scaled_down_size};
 use exif::{In, Tag};
 use image::error::{ParameterError, ParameterErrorKind};
 use image::metadata::Orientation;
@@ -27,21 +28,28 @@ pub fn decode_jpeg_bytes(
         Err(error) if error.kind() == io::ErrorKind::QuotaExceeded => return Err(error),
         Err(_) => {}
     }
-    #[cfg(not(feature = "turbo"))]
-    let _ = target;
-    decode_bytes_with_image(data, container_orientation)
+    decode_bytes_with_image(data, target, container_orientation)
 }
 
 /// The `image` fallback of `decode_jpeg_bytes`, with the JPEG color tags of the turbo path.
 #[cfg(all(feature = "sips", target_os = "macos"))]
-fn decode_bytes_with_image(data: &[u8], container_orientation: Option<u8>) -> io::Result<Decoded> {
+fn decode_bytes_with_image(
+    data: &[u8],
+    target: Option<(u32, u32)>,
+    container_orientation: Option<u8>,
+) -> io::Result<Decoded> {
     let reader = ImageReader::new(io::Cursor::new(data))
         .with_guessed_format()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let jpeg = reader.format() == Some(ImageFormat::Jpeg);
     let override_with = container_orientation.and_then(Orientation::from_exif);
-    decode_oriented(reader, override_with, jpeg.then(|| color::jpeg_color(data)))
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    decode_oriented(
+        reader,
+        override_with,
+        jpeg.then(|| color::jpeg_color(data)),
+        target,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 /// The shown size from the header, after the EXIF orientation. `open` takes the format from the
@@ -114,8 +122,6 @@ pub(super) const fn turns_quarter(orientation: Orientation) -> bool {
 pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     // libjpeg-turbo rejects some JPEG variants that `image` accepts. If the fallback fails too,
     // the error names both.
-    #[cfg(not(feature = "turbo"))]
-    let _ = target;
     #[cfg(feature = "turbo")]
     let turbo_error = if is_jpeg(path) {
         match decode_jpeg_turbo(path, target) {
@@ -140,7 +146,7 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
         ));
     }
 
-    match decode_oriented(reader, None, None) {
+    match decode_oriented(reader, None, None, target) {
         Ok(mut decoded) => {
             add_file_color(&mut decoded, path, format);
             Ok(decoded)
@@ -164,11 +170,13 @@ pub(super) fn decode_raster(path: &Path, target: Option<(u32, u32)>) -> io::Resu
 /// decode applies that EXIF orientation. `color` holds the color of a JPEG, read from its tags,
 /// else the decoder gives it. A float image (EXR, HDR) maps to 8 bit. The allocation limit of
 /// `ImageReader::decode` applies in each case. An image without pixels is an error, because the
-/// color conversion and the Kitty layer need a width and a height.
+/// color conversion and the Kitty layer need a width and a height. `target` is the box of the
+/// fit, `None` for the zoom: it decides whether the fit copies the picture into RGBA.
 pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     reader: ImageReader<R>,
     orientation: Option<Orientation>,
     color: Option<SourceColor>,
+    target: Option<(u32, u32)>,
 ) -> image::ImageResult<Decoded> {
     let mut decoder = reader.into_decoder()?;
     let (width, height) = decoder.dimensions();
@@ -181,12 +189,14 @@ pub(crate) fn decode_oriented<R: io::BufRead + io::Seek>(
     let orientation =
         orientation.unwrap_or_else(|| decoder.orientation().unwrap_or(Orientation::NoTransforms));
     let color = color.unwrap_or_else(|| icc_color(&mut decoder));
-    let rgba = (decoder.color_type() != ColorType::Rgba8).then(|| rgba_bytes((width, height)));
-    image::Limits::default().reserve(peak_bytes(
-        decoder.total_bytes(),
-        rgba,
-        turns_quarter(orientation),
-    ))?;
+    let turned = turns_quarter(orientation);
+    let shown = if turned {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let rgba = rgba_copy(decoder.color_type(), shown, target);
+    image::Limits::default().reserve(peak_bytes(decoder.total_bytes(), rgba, turned))?;
     let mut img = DynamicImage::from_decoder(decoder)?;
     img.apply_orientation(orientation);
     Ok(Decoded {
@@ -209,17 +219,24 @@ pub(super) fn peak_bytes(decoded: u64, rgba: Option<u64>, turned: bool) -> u64 {
     }
 }
 
-/// The bytes of an 8-bit RGBA copy of `width` x `height` pixels.
-fn rgba_bytes((width, height): (u32, u32)) -> u64 {
-    (u64::from(width) * u64::from(height)).saturating_mul(4)
+/// The bytes of the 8-bit RGBA copy that the fit makes of a picture of `color` and of `size`
+/// (as shown), for the box `target`. RGBA needs no copy. The grid keeps RGB at a downscale of 2x
+/// or more, the rule of `DecodedImage::fit_within`. The zoom (`None`) copies RGB into RGBA.
+fn rgba_copy(color: ColorType, size: (u32, u32), target: Option<(u32, u32)>) -> Option<u64> {
+    let keeps_rgb =
+        || target.is_some_and(|box_px| rgb_resize_is_fastest(size, scaled_down_size(size, box_px)));
+    match color {
+        ColorType::Rgba8 => None,
+        ColorType::Rgb8 if keeps_rgb() => None,
+        _ => Some((u64::from(size.0) * u64::from(size.1)).saturating_mul(4)),
+    }
 }
 
-/// True when the allocation limit allows the quarter turn of `image` and its fit for the screen.
+/// True when the allocation limit allows the quarter turn of `image` and its fit into `target`.
 #[cfg(feature = "sips")]
-pub(super) fn turn_fits(image: &DynamicImage) -> bool {
+pub(super) fn turn_fits(image: &DynamicImage, target: Option<(u32, u32)>) -> bool {
     let decoded = u64::try_from(image.as_bytes().len()).unwrap_or(u64::MAX);
-    let rgba =
-        (image.color() != ColorType::Rgba8).then(|| rgba_bytes((image.width(), image.height())));
+    let rgba = rgba_copy(image.color(), (image.height(), image.width()), target);
     image::Limits::default()
         .reserve(peak_bytes(decoded, rgba, true))
         .is_ok()
@@ -288,7 +305,7 @@ pub fn orientation_from_bytes(data: &[u8]) -> Option<u8> {
 mod tests {
     use super::{
         JPEG_HEAD_BYTES, add_file_color, decode_oriented, decode_raster, header_dimensions,
-        jpeg_head_size, peak_bytes,
+        jpeg_head_size, peak_bytes, rgba_copy,
     };
     use crate::pictures::decode::color::{SourceColor, jpeg_with_color_space};
     use crate::pictures::test_support::{fixture, test_dir};
@@ -319,6 +336,32 @@ mod tests {
         assert!(image::Limits::default().reserve(peak).is_err());
         // The turn of the gray samples is smaller than the fit, so the turn changes nothing.
         assert_eq!(peak_bytes(gray, Some(gray * 4), true), peak);
+    }
+
+    #[test]
+    fn an_rgb_picture_counts_its_rgba_copy_only_where_the_fit_makes_one() {
+        use image::ColorType;
+        // A 100 MP RGB panorama: 300 MB of samples.
+        let size = (12_500, 8000);
+        let rgb: u64 = 12_500 * 8000 * 3;
+        // The grid keeps RGB at a downscale of 2x or more: 300 MB, within the limit.
+        let grid = rgba_copy(ColorType::Rgb8, size, Some((400, 300)));
+        assert_eq!(grid, None);
+        image::Limits::default()
+            .reserve(peak_bytes(rgb, grid, false))
+            .unwrap();
+        // The zoom copies RGB into RGBA: 700 MB.
+        let zoom = rgba_copy(ColorType::Rgb8, size, None);
+        assert_eq!(zoom, Some(12_500 * 8000 * 4));
+        assert!(
+            image::Limits::default()
+                .reserve(peak_bytes(rgb, zoom, false))
+                .is_err()
+        );
+        // A box close to the picture size makes the fit copy RGB into RGBA too.
+        assert!(rgba_copy(ColorType::Rgb8, size, Some((10_000, 7000))).is_some());
+        assert_eq!(rgba_copy(ColorType::Rgba8, size, None), None);
+        assert!(rgba_copy(ColorType::L8, size, Some((400, 300))).is_some());
     }
 
     #[test]
@@ -405,7 +448,7 @@ mod tests {
     fn file_color_reads_tiff_and_jpeg_tags() {
         let open = |path: &Path| {
             let reader = ImageReader::open(path).unwrap().with_guessed_format();
-            decode_oriented(reader.unwrap(), None, None).unwrap()
+            decode_oriented(reader.unwrap(), None, None, None).unwrap()
         };
         let dir = test_dir();
         let jpeg = dir.path().join("adobe.jpg");
@@ -454,7 +497,7 @@ mod tests {
         let sof = jpeg.windows(2).position(|m| m == [0xFF, 0xC0]).unwrap();
         // 65500 x 65500 pixels.
         jpeg[sof + 5..sof + 9].copy_from_slice(&[0xFF, 0xDC, 0xFF, 0xDC]);
-        let error = decode_bytes_with_image(&jpeg, None).unwrap_err();
+        let error = decode_bytes_with_image(&jpeg, None, None).unwrap_err();
         assert!(
             error.to_string().to_lowercase().contains("limit"),
             "{error}"
@@ -466,7 +509,7 @@ mod tests {
     fn jpeg_bytes_read_the_adobe_rgb_mark() {
         use super::decode_bytes_with_image;
         let adobe = jpeg_with_color_space(0xFFFF, "R03");
-        let decoded = decode_bytes_with_image(&adobe, None).unwrap();
+        let decoded = decode_bytes_with_image(&adobe, None, None).unwrap();
         assert_eq!(decoded.color, SourceColor::AdobeRgb);
     }
 

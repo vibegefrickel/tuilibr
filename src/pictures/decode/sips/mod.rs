@@ -87,13 +87,18 @@ fn corrected(
         // sips develops some RW2 files black, and a smaller picture beats a black one.
         return embedded_jpeg::decode(path, jpeg, target).unwrap_or(developed);
     }
-    turned_like(path, developed, jpeg)
+    turned_like(path, developed, jpeg, target)
 }
 
 /// sips ignores the orientation of RAF and ARW files. A result with the turned aspect stays,
 /// because sips turned it already. The aspect cannot show a flip or a square turn: the pixel
 /// compare decides there.
-fn turned_like(path: &Path, mut developed: Decoded, jpeg: &EmbeddedJpeg) -> Decoded {
+fn turned_like(
+    path: &Path,
+    mut developed: Decoded,
+    jpeg: &EmbeddedJpeg,
+    target: Option<(u32, u32)>,
+) -> Decoded {
     let size = (developed.image.width(), developed.image.height());
     let Some((exif, orientation)) = jpeg
         .orientation
@@ -106,10 +111,14 @@ fn turned_like(path: &Path, mut developed: Decoded, jpeg: &EmbeddedJpeg) -> Deco
             && aspect_is_blind(size, (jpeg.width, jpeg.height), exif)
             && flip_gap(path, &developed.image, jpeg, orientation)
                 .is_some_and(|gap| gap > FLIP_MARGIN));
-    // A quarter turn builds a second buffer. Above the limit, the picture stays unturned.
-    if turns && (!turns_quarter(orientation) || turn_fits(&developed.image)) {
-        developed.image.apply_orientation(orientation);
+    if !turns {
+        return developed;
     }
+    // A quarter turn builds a second buffer. Above the limit, the upright embedded JPEG shows.
+    if turns_quarter(orientation) && !turn_fits(&developed.image, target) {
+        return embedded_jpeg::decode(path, jpeg, target).unwrap_or(developed);
+    }
+    developed.image.apply_orientation(orientation);
     developed
 }
 
@@ -223,7 +232,7 @@ pub fn decode(path: &Path, target: Option<(u32, u32)>) -> io::Result<Decoded> {
     ]);
     run(&args)?;
     let reader = ImageReader::open(tiff.path())?.with_guessed_format()?;
-    let mut decoded = decode_oriented(reader, None, None)
+    let mut decoded = decode_oriented(reader, None, None, target)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     add_file_color(&mut decoded, tiff.path(), Some(ImageFormat::Tiff));
     if extensions::has_extension(path, &["pdf"]) {
@@ -264,9 +273,10 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
     })
 }
 
-/// The longest side `side` of the output, lowered so that the buffer of the whole picture (the
-/// `stored` aspect) stays within `MAX_PIXEL_BYTES`. The count is 8 bytes per pixel: sips keeps the
-/// bit depth of the source, and a 16-bit RGBA TIFF is the largest.
+/// The longest side `side` of the output, lowered so that the peak of the decode of the whole
+/// picture (the `stored` aspect) stays within `MAX_PIXEL_BYTES`. sips keeps the bit depth of the
+/// source. The count is 12 bytes per pixel: the peak of a 16-bit RGBA TIFF, and of a 16-bit RGB
+/// TIFF with a quarter turn, under `raster::peak_bytes`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -275,7 +285,7 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
 fn capped_side(stored: (u32, u32), side: u32) -> u32 {
     let longest = f64::from(stored.0.max(stored.1).max(1));
     let scale = f64::from(side) / longest;
-    let bytes = f64::from(stored.0) * f64::from(stored.1) * 8.0 * scale * scale;
+    let bytes = f64::from(stored.0) * f64::from(stored.1) * 12.0 * scale * scale;
     let cap = MAX_PIXEL_BYTES as f64;
     if bytes <= cap {
         return side;

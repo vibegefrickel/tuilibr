@@ -675,14 +675,21 @@ fn program_within_limit_gives_output() {
 #[test]
 fn capped_side_keeps_the_buffer_within_the_cap() {
     use crate::pictures::decode::MAX_PIXEL_BYTES;
-    // 20000 x 20000 x 8 bytes is 3.2 GB.
+    // 20000 x 20000 x 12 bytes is 4.8 GB.
     let side = capped_side((20_000, 20_000), 20_000);
-    assert!(u64::from(side) * u64::from(side) * 8 <= MAX_PIXEL_BYTES);
-    assert!(side > 8000);
+    assert!(u64::from(side) * u64::from(side) * 12 <= MAX_PIXEL_BYTES);
+    assert!(side > 6000);
     // A 16-bit PSD of 20000 x 15000 stays below the cap too.
     let side = capped_side((20_000, 15_000), 20_000);
-    assert!(u64::from(side) * u64::from(side) * 3 / 4 * 8 <= MAX_PIXEL_BYTES);
-    // The aspect counts: 40000 x 1000 is 320 MB.
+    assert!(u64::from(side) * u64::from(side) * 3 / 4 * 12 <= MAX_PIXEL_BYTES);
+    // A 60 MP 16-bit zoom (9504 x 6336) gets a smaller side. Its peak with a quarter turn,
+    // 12 bytes per pixel, stays within the cap, so the turn fits too.
+    let side = capped_side((9504, 6336), 9504);
+    assert!(side < 9504);
+    let pixels = u64::from(side) * (u64::from(side) * 6336 / 9504);
+    assert!(pixels * 12 <= MAX_PIXEL_BYTES, "{side}");
+    assert!(pixels > 40_000_000, "{side}");
+    // The aspect counts: 40000 x 1000 is 480 MB.
     assert_eq!(capped_side((40_000, 1000), 40_000), 40_000);
     // A small image and a small side stay as they are.
     assert_eq!(capped_side((64, 32), 4096), 4096);
