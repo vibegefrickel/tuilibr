@@ -3,7 +3,7 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: e91beb1 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 2418505 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
@@ -23,7 +23,7 @@
 - Open (agent): none.
 - Open (user): run `just install` in each app and push the six repositories.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes here (909, 296 and 774 tests) and in the five apps.
+- Health on 2026-12-15: `just check` passes here (910, 296 and 775 tests) and in the five apps.
   No worker runs. Ghostty and Rex play the loops of schnattr (the maintainer). The image limit of
   Rex is not known. A picture that a terminal drops comes back only after a resize or a clear.
 
