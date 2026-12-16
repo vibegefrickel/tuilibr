@@ -118,7 +118,7 @@ fn encode_loop_file(frames: &LoopFrames) -> Option<Vec<u8>> {
 fn decode_loop_file(bytes: &[u8]) -> Option<LoopFrames> {
     let mut rest = bytes.strip_prefix(LOOP_MAGIC.as_slice())?;
     let count = take_u32(&mut rest)?;
-    // A loop of fewer than 2 frames never plays, and `CellLoop::id_at` needs 2.
+    // A loop of 1 frame is a still.
     if count < 2 {
         return None;
     }

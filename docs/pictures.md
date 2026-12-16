@@ -229,8 +229,8 @@ The rules of the loops:
 
 1. **The animation.** The terminal plays each loop as one Kitty animation (`a=f`, `a=a`). An app
    with loops sets `StartOptions::loops`, and the animation probe goes out. If the terminal
-   refuses the probe, `KittyBackend::animates` is false, the app calls no `show`, and each box
-   keeps its still. An app without loops sends no animation probe.
+   refuses the probe, `KittyBackend::animates` is false. The app then calls no `show`, or
+   `show(key, false)`, and each box keeps its still. An app without loops sends no animation probe.
 2. **The usage hint.** Every frame of an animation goes out with `N=1`. A terminal that refused
    the animation probe gets no `N` key, because the protocol does not say that a terminal keeps
    an unplaced image.
@@ -268,7 +268,9 @@ app. The app owns the threads, the result channel and the decode. Each frame, th
 steps:
 
 1. Call `begin_frame()`, then `show(key, play)` for each box that can loop, in the order of
-   the screen. If `KittyBackend::animates` is false, call no `show`.
+   the screen. If `KittyBackend::animates` is false, call no `show`, or `show(key, false)`. A
+   box that step 4 does not place gets no `show`: the player waits for its first placement, and
+   `next_wake` stays zero.
 2. Call `drop_hidden()`. If no still decodes, call `start_jobs(spawn)`.
 3. Call `send_frames(..)`, then give `take_stale()` to `Screen::write_frame` as the deletes.
 4. Call `place(key, ..)` for each box.
@@ -281,9 +283,8 @@ tells whether a job runs for a box, for a test of the app.
 
 The rules of the player:
 
-1. **The caps.** `LoopLimits::max_jobs` caps the running jobs, 4 by default. `max_loops` caps
-   the loops that play or decode together. It is `None` by default, and then every box on screen
-   loops. 30 loops of the phewr grid take about 3 % of one core. schnattr and phewr set `None`.
+1. **The cap.** `LoopLimits::max_jobs` caps the running jobs, 4 by default. Every box on screen
+   loops. 30 loops of the phewr grid take about 3 % of one core.
    A job whose ticket and result the app dropped frees its place at the next `start_jobs`, and
    its box fails for this visit. A job that `drop_hidden`, `forget_where` or `clear` cancels
    keeps its place until its result comes back or its thread ends, because its ffmpeg still

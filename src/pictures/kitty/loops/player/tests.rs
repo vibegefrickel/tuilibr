@@ -111,27 +111,7 @@ fn jobs_start_in_screen_order_up_to_max_jobs() {
 }
 
 #[test]
-fn max_loops_counts_loops_and_jobs() {
-    let limits = LoopLimits {
-        max_jobs: 4,
-        max_loops: Some(2),
-    };
-    let mut player = player(limits);
-    show(&mut player, &[1, 2, 3]);
-    let mut tickets = start(&mut player);
-    assert_eq!(keys(&tickets), vec![1, 2]);
-    let second = tickets.pop().unwrap();
-    player.ready(loop_of(tickets.pop().unwrap(), 2));
-    assert!(
-        start(&mut player).is_empty(),
-        "1 loop and 1 job fill the cap"
-    );
-    player.ready(second.finish(LoopOutcome::Failed));
-    assert_eq!(keys(&start(&mut player)), vec![3]);
-}
-
-#[test]
-fn without_max_loops_every_box_loops() {
+fn every_box_on_screen_loops() {
     let mut player = player(LoopLimits::default());
     let shown: Vec<u32> = (0..12).collect();
     show(&mut player, &shown);
@@ -210,10 +190,7 @@ fn a_result_of_an_old_job_goes_away() {
 
 #[test]
 fn a_cancelled_job_holds_its_slot_until_its_result_arrives() {
-    let limits = LoopLimits {
-        max_jobs: 1,
-        max_loops: None,
-    };
+    let limits = LoopLimits { max_jobs: 1 };
     let mut player = player(limits);
     show(&mut player, &[1]);
     let old = start(&mut player).pop().unwrap();
@@ -446,10 +423,7 @@ fn forget_placements_places_again_without_pixels() {
 
 #[test]
 fn cancel_jobs_keeps_them_counted_and_a_drop_cancels_them() {
-    let limits = LoopLimits {
-        max_jobs: 1,
-        max_loops: None,
-    };
+    let limits = LoopLimits { max_jobs: 1 };
     let mut player = player(limits);
     show(&mut player, &[1, 2]);
     let ticket = start(&mut player).pop().unwrap();
@@ -600,10 +574,7 @@ fn the_budget_counts_every_stored_loop_before_a_send() {
 
 #[test]
 fn a_dropped_ticket_frees_its_place_and_fails_its_box() {
-    let limits = LoopLimits {
-        max_jobs: 1,
-        max_loops: None,
-    };
+    let limits = LoopLimits { max_jobs: 1 };
     let mut player = player(limits);
     show(&mut player, &[1, 2]);
     let ticket = start(&mut player).pop().unwrap();

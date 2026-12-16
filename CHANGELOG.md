@@ -13,8 +13,10 @@ raises the patch version.
 - `StartOptions::loops` is a `bool`: `true` sends the animation probe. `protocol::detect_backend`
   takes the same `bool`. An app without loops passes `false`.
 - `KittyBackend::animates` and `with_animations` replace `loops` and `with_loops`.
-  `Start::for_kitty` plays animations. Without them, an app calls no `LoopPlayer::show`, and each
-  box keeps its still.
+  `Start::for_kitty` plays animations. Without them, an app calls no `LoopPlayer::show`, or
+  `show(key, false)`, and each box keeps its still.
+- `LoopLimits::max_loops` is gone. Every box on screen loops, and `max_jobs` caps the jobs.
+- `LoopIds::allocate` takes no count and gives one id. `used` gets the id, not a range.
 - `motion::clock::LoopClock` is gone. `CellLoop` holds one Kitty `id` and a `placed` flag. Its
   clock parts (`id_count`, `start_at`, `id_at`, `next_change`, `animation`) are gone.
 - `LoopPlayer::with_clock` and `LoopPlayer::due` are gone. `begin_frame()`, `ready(result)` and

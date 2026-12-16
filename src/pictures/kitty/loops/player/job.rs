@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-/// The fewest frames of a loop. A loop of 1 frame is a still, and `CellLoop::id_at` needs 2.
+/// The fewest frames of a loop. A loop of 1 frame is a still.
 pub(super) const MIN_FRAMES: usize = 2;
 
 /// What a loop job gives back to the player.

@@ -5,14 +5,12 @@
 //! frames of a finished job, sends each loop as one Kitty animation and places it. The terminal
 //! plays the frames. The app owns the threads, the channel of the results and the decode. The
 //! key `K` is a box of the app: a grid cell, or an attachment in a box size. An app on a terminal
-//! that does not play animations (`KittyBackend::animates`) calls no `show`: its boxes keep their
-//! stills.
+//! that does not play animations (`KittyBackend::animates`) calls no `show`, or
+//! `show(key, false)`: its boxes keep their stills.
 //!
 //! The rules of the player (`docs/pictures.md`, "The loop player"):
 //!
-//! 1. **The caps.** [`LoopLimits::max_jobs`] caps the running jobs. [`LoopLimits::max_loops`]
-//!    is an optional cap on the loops that play or decode together. Without it, every box on
-//!    screen loops.
+//! 1. **The cap.** [`LoopLimits::max_jobs`] caps the running jobs. Every box on screen loops.
 //! 2. **On screen only.** A box that the frame does not show is hidden. [`LoopPlayer::drop_hidden`]
 //!    cancels its job and moves its ids to the stale list.
 //! 3. **The results.** A loop needs at least 2 frames, else the box fails. A result of a job that
@@ -64,18 +62,13 @@ pub struct LoopLimits {
     /// The most jobs that run at a time. A job waits for ffmpeg most of the time. A cancelled job
     /// counts until its result comes back.
     pub max_jobs: usize,
-    /// The most loops that play or decode at a time. `None` loops every box on screen.
-    pub max_loops: Option<usize>,
 }
 
 impl Default for LoopLimits {
-    /// 4 jobs, as many as the thumbnail decodes, and no cap on the loops: 30 loops of a grid
+    /// 4 jobs, as many as the thumbnail decodes. Every box on screen loops: 30 loops of a grid
     /// take about 3 % of one core (measured).
     fn default() -> Self {
-        Self {
-            max_jobs: 4,
-            max_loops: None,
-        }
+        Self { max_jobs: 4 }
     }
 }
 
@@ -429,12 +422,7 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
 
     /// True while a job can start within the caps. A cancelled job still counts.
     fn has_room(&self) -> bool {
-        let jobs = self.running.len() + self.cancelled.len();
-        jobs < self.limits.max_jobs
-            && self
-                .limits
-                .max_loops
-                .is_none_or(|max| self.loops.len() + jobs < max)
+        self.running.len() + self.cancelled.len() < self.limits.max_jobs
     }
 
     /// True for a box without a loop, a job, a failure or a budget mark.
@@ -479,12 +467,12 @@ impl<K: Clone + Eq + Hash> LoopPlayer<K> {
     /// wait for their delete. If the range has no free id, the loop fails.
     fn insert(&mut self, key: K, frames: Vec<GridPicture>, delays: &[Duration]) {
         let (loops, stale) = (&self.loops, &self.stale);
-        let id = self.ids.allocate(1, |run| {
+        let id = self.ids.allocate(|id| {
             loops
                 .values()
-                .map(|cell| &cell.id)
-                .chain(stale)
-                .any(|id| run.contains(id))
+                .map(|cell| cell.id)
+                .chain(stale.iter().copied())
+                .any(|used| used == id)
         });
         let Some(id) = id else {
             self.failed.insert(key);

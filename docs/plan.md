@@ -3,26 +3,27 @@
 ## Handoff
 
 - Date: 2026-12-15
-- Commit: 14dd183 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Commit: 34df83a (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
 - Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
   standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
 - Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
 - Done, by the decisions of the maintainer on 2026-12-15: the self check and the loss limit are
   gone from the crate, youtr and glisr. Each app places with `q=2`. `DisplayOptions::offset` is
   gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
-- Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`). The
-  orchestrator commits. Only the maintainer pushes.
+- Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`).
 - Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
   `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
   the pictures again. schnattr names only Ghostty and Rex as terminals.
 - Done: the loops play through the Kitty animation only (decision 17). The tick path is gone
-  from the crate, schnattr, phewr, youtr and glisr. schnattr loops every box on screen.
+  from the crate, schnattr, phewr, youtr and glisr. schnattr loops every box on screen. The
+  review fixes of that change: `LoopLimits` has `max_jobs` only, and a clipped cell in phewr
+  starts no loop.
 - Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`. About 20 public items
   are private now.
 - Open (agent): none.
 - Open (user): run `just install` in each app and push the six repositories.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes here (909, 296 and 774 tests) and in the five apps.
+- Health on 2026-12-15: `just check` passes here (908, 296 and 773 tests) and in the five apps.
   No worker runs. Ghostty and Rex play the loops of schnattr (the maintainer). The image limit of
   Rex is not known. A picture that a terminal drops comes back only after a resize or a clear.
 
