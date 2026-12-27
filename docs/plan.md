@@ -2,30 +2,21 @@
 
 ## Handoff
 
-- Date: 2026-12-15
-- Commit: 2418505 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
-- Done: the crate and the five apps support the terminals Ghostty and Rex only. They are two
-  standalone terminals. No file names another terminal multiplexer (`d7e48a9`, `2c2750b`).
-- Done: a focus gain sends nothing, the focus reports are off, and the budget is 192 MB.
-- Done, by the decisions of the maintainer on 2026-12-15: the self check and the loss limit are
-  gone from the crate, youtr and glisr. Each app places with `q=2`. `DisplayOptions::offset` is
-  gone again, and the whole cells of `pad_for_grid` stay. The test matrix names Ghostty and Rex.
-- Done: `AGENTS.md` points to the one git rule in the global `CLAUDE.md` (`5922774`).
-- Done, from the review of `409cf31`: `Filtered` holds the events only, `Answer` is gone, and
-  `Screen::lost` is a `test-support` item. youtr and glisr each have a test that a resize sends
-  the pictures again. schnattr names only Ghostty and Rex as terminals.
-- Done: the loops play through the Kitty animation only (decision 17). The tick path is gone
-  from the crate, schnattr, phewr, youtr and glisr. schnattr loops every box on screen. The
-  review fixes of that change: `LoopLimits` has `max_jobs` only, and a clipped cell in phewr
-  starts no loop. The audit of 2026-12-16: one reserve rule for each decode route,
-  `LoopPlayer::id_of`, and the module `motion::cell_loop`.
-- Done: the 13 findings of the audit of 2026-12-15, see `CHANGELOG.md`.
-- Open (agent): none.
-- Open (user): run `just install` in each app and push the six repositories.
+- Date: 2026-12-28
+- Commit: 11cdb55 (the tag `v0.2.0` is on b6c5682 on origin, nothing later is on origin)
+- Done: the dotfiles force no static libjpeg-turbo (Dotfiles `92e8d01`). pkg-config links it
+  dynamically through the Homebrew `opt` path, so a `brew upgrade` breaks no build cache.
+- Done: `cargo update` in the apps, and the Rust 1.101 lint and the `moxcms@0.8.2` skip
+  (`24b40cb`, `4ef3cf3`, the same skip in each app).
+- Done: the 10 findings of the audit of 2026-12-27 (`48e6f96`) and the 3 findings of its
+  review (`11cdb55`), see `CHANGELOG.md`. libheif reserves each copy where it makes it,
+  `frame_interval` is at most 1 hour, and the sips zoom counts 12 bytes per pixel.
+- Open (agent): a test that the libheif copy reserve refuses a real peak above the cap.
+- Open (user): push the six repositories. Point `/opt/homebrew/bin/rex` to the Rex CLI with
+  `rex send --submit`, else rextrees `spawn.sh` fails.
 - Later: the test run of the maintainer (items 1 and 2) and the test matrix, see "Later".
-- Health on 2026-12-15: `just check` passes here (910, 296 and 775 tests) and in the five apps.
-  No worker runs. Ghostty and Rex play the loops of schnattr (the maintainer). The image limit of
-  Rex is not known. A picture that a terminal drops comes back only after a resize or a clear.
+- Health on 2026-12-28: `just check` passes here (914, 297 and 778 tests) and in the five apps
+  on `11cdb55`. No worker runs. The image limit of Rex is not known.
 
 tuilibr is one library crate with the terminal UI parts and the app plumbing that schnattr, youtr,
 phewr, agendr and glisr share. It replaces the copied modules and their sync recipes. This
