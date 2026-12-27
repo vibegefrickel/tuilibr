@@ -18,7 +18,7 @@ use crate::terminal::Palette;
 const ICON_SHARE: f32 = 0.62;
 
 /// The SVG text of `icon` in `weight`, byte for byte as upstream ships it.
-pub const fn svg(icon: Icon, weight: Weight) -> &'static str {
+pub(super) const fn svg(icon: Icon, weight: Weight) -> &'static str {
     let [regular, fill, duotone] = icon.files();
     match weight {
         Weight::Regular => regular,

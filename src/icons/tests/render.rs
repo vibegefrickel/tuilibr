@@ -8,7 +8,8 @@ use image::RgbaImage;
 use ratatui::style::Color;
 use resvg::usvg;
 
-use super::super::{Icon, IconKey, Look, Weight, render, svg};
+use super::super::render::svg;
+use super::super::{Icon, IconKey, Look, Weight, render};
 use crate::terminal::Palette;
 
 /// The folder and the file name of `icon` in `weight`, as upstream names them.

@@ -44,6 +44,7 @@ pub(crate) fn output_within(mut command: Command, timeout: Duration) -> io::Resu
         }
     };
     let deadline = Instant::now() + timeout;
+    let mut poll = FIRST_POLL;
     let status = loop {
         if let Some(status) = child.try_wait().map_err(named)? {
             break status;
@@ -60,7 +61,8 @@ pub(crate) fn output_within(mut command: Command, timeout: Duration) -> io::Resu
                 format!("{program} took more than {timeout:?}"),
             ));
         }
-        thread::sleep(OUTPUT_POLL);
+        thread::sleep(poll);
+        poll = (poll * 2).min(LAST_POLL);
     };
     // shortcut: the joins wait with no limit, so a grandchild that keeps a pipe open holds them.
     // Upgrade to a join with the rest of the deadline when a caller runs a program that forks.
@@ -71,8 +73,11 @@ pub(crate) fn output_within(mut command: Command, timeout: Duration) -> io::Resu
     })
 }
 
-/// A run takes some milliseconds, so the wait polls often.
-const OUTPUT_POLL: Duration = Duration::from_millis(1);
+/// Most runs take some milliseconds, so the wait starts with a short poll.
+const FIRST_POLL: Duration = Duration::from_millis(1);
+
+/// A run of seconds (a sips develop, an ffprobe walk) wakes at most 50 times a second.
+const LAST_POLL: Duration = Duration::from_millis(20);
 
 /// A full pipe must never block the child. The error tells that no thread can start.
 fn read_on_thread(

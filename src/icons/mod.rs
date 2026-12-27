@@ -6,9 +6,9 @@
 //! licence, see `assets/icons/LICENSE`. `docs/icons.md` holds the rules.
 //!
 //! The table part (`Icon`, `Weight`, `Look`) builds without a feature, so an app without pictures
-//! can show `Icon::glyph`. The feature `pictures` adds the SVG text (`svg`), the render at the
-//! pixel size of a box (`render`), the cache key (`IconKey`) and the adapter of the frame
-//! (`IconPicture`). The `PictureStore` of the app is the cache.
+//! can show `Icon::glyph`. The feature `pictures` adds the render at the pixel size of a box
+//! (`render`), the cache key (`IconKey`) and the adapter of the frame (`IconPicture`). The
+//! `PictureStore` of the app is the cache.
 //!
 //! A new icon is one row of the table and three files: `regular/<name>.svg`,
 //! `fill/<name>-fill.svg` and `duotone/<name>-duotone.svg`.
@@ -25,7 +25,7 @@ mod tests;
 #[cfg(feature = "pictures")]
 pub use picture::{IconKey, IconPicture};
 #[cfg(feature = "pictures")]
-pub use render::{render, svg};
+pub use render::render;
 
 /// Makes `Icon` with one variant per row, `Icon::ALL`, `name`, `glyph` and, under `pictures`, the
 /// SVG text of each weight.

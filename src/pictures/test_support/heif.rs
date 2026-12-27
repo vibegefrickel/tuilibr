@@ -25,7 +25,7 @@ pub fn solid_image(width: u32, height: u32, rgb: [u8; 3]) -> Image {
 }
 
 /// The encoding options with `orientation` for the item.
-pub fn options(orientation: ImageOrientation) -> EncodingOptions {
+fn options(orientation: ImageOrientation) -> EncodingOptions {
     let mut options = EncodingOptions::new().unwrap();
     options.set_image_orientation(orientation);
     options

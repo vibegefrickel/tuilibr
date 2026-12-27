@@ -104,7 +104,10 @@ fn moved_link_target(old: &Path, new: &Path) -> io::Result<Option<PathBuf>> {
     if target.is_absolute() {
         return Ok(None);
     }
-    Ok(old.parent().map(|folder| folder.join(target)))
+    // A relative `old` starts at the working folder, so its folder must be absolute first.
+    Ok(std::path::absolute(old)?
+        .parent()
+        .map(|folder| folder.join(target)))
 }
 
 /// Whether an entry is at `path`, without a follow of a link. An error other than `NotFound` is

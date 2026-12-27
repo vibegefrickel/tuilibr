@@ -117,7 +117,9 @@ impl Placements {
         crop: Option<Crop>,
         earlier: Option<u32>,
     ) {
-        if !self.hidden && !cells.is_empty() {
+        // Kitty reads a crop side of 0 as the full side, so an empty crop shows nothing.
+        let empty_crop = crop.is_some_and(|crop| crop.width == 0 || crop.height == 0);
+        if !self.hidden && !cells.is_empty() && !empty_crop {
             self.places.push(Place {
                 id,
                 cells,

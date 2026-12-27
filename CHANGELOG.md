@@ -92,6 +92,10 @@ raises the patch version.
   `visible`. Call `TextField::apply` with an `Edit`. `Edit::moves_only` and
   `Meridiem::twenty_four_hours` are private too.
 - `unicode-width` is a dev dependency only.
+- `protocol::transmit_to` is gone. `protocol::transmit_frame_to`, `protocol::animate_to`,
+  `protocol::delete_placement_to`, `protocol::place_as_to` and `icons::svg` are crate-private.
+  `KittyBackend`, `Screen`, `LoopPlayer` and `icons::render` stay the way to them.
+- `test_support::options` and `test_support::with_exif_thumbnail` are private.
 
 ### Added
 
@@ -100,6 +104,21 @@ raises the patch version.
 
 ### Fixed
 
+- The libheif route counted only the frame that libheif decodes. It now also counts the row copy
+  and, for a deep HDR image, the widened samples. A 10-bit AVIF with alpha held about three times
+  the limit of 512 MiB.
+- A multi-scan JPEG counted its coefficients and its pixel buffer one at a time. libjpeg-turbo
+  holds both, so the reserve now adds them.
+- The sips zoom counts 16 bytes per pixel, the peak of a 16-bit RGBA picture with a quarter turn.
+- A crafted animation with huge packet durations made `VideoInfo::frame_interval` panic, and the
+  sum of the durations overflowed. The interval is now `Duration::MAX` and the sum takes `f64`.
+- `move_once_with` with a relative `old` link moved it into a broken link and removed the old
+  link.
+- A crop with a side of 0 showed the whole picture, because Kitty reads 0 as the full side. Such
+  a place now shows nothing.
+- `output_within` polled the child every millisecond for the whole run. The poll now doubles up
+  to 20 ms.
+- A reader without a pause woke 20 times a second when idle. It now waits up to 1 second.
 - A picture with a quarter turn in its EXIF data held two pixel buffers but counted one against
   the limit of 512 MiB. The `image` route, the libjpeg-turbo route and the turn of a sips result
   now count both. When the turn of a sips result does not fit the limit, the upright embedded

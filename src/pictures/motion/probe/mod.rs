@@ -107,9 +107,9 @@ impl VideoInfo {
         self.rate == Rate::Animation
     }
 
-    /// The time of one frame at the pacing rate.
+    /// The time of one frame at the pacing rate. A crafted rate near 0 gives `Duration::MAX`.
     pub fn frame_interval(&self) -> Duration {
-        Duration::from_secs_f64(1.0 / self.fps)
+        Duration::try_from_secs_f64(1.0 / self.fps).unwrap_or(Duration::MAX)
     }
 }
 

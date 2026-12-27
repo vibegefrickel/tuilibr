@@ -236,9 +236,10 @@ impl Session {
         }
     }
 
-    /// Gives the terminal to a child process: the modes off, raw mode off, the cursor shown, the
-    /// screen left. `resume` takes it back. A second call changes nothing.
-    fn suspend(&mut self) -> io::Result<()> {
+    /// Gives the terminal back: the modes off, raw mode off, the cursor shown, the screen left.
+    /// The app deletes its pictures first. A lend to a child process runs it too, and `resume`
+    /// takes the terminal back. A second call changes nothing.
+    pub fn restore(&mut self) -> io::Result<()> {
         if !self.active {
             return Ok(());
         }
@@ -269,12 +270,6 @@ impl Session {
         HELD.store(true, Ordering::SeqCst);
         self.active = true;
         enter_to(&mut io::stdout(), self.modes())
-    }
-
-    /// Gives the terminal back at the end. The app deletes its pictures first. It runs the same
-    /// sequence as `suspend`. A second call changes nothing.
-    pub fn restore(&mut self) -> io::Result<()> {
-        self.suspend()
     }
 
     /// Lends the terminal to a child process, such as the editor of the user or a file picker, and
@@ -321,7 +316,7 @@ impl Session {
         terminal: &mut Terminal<B>,
         run: impl FnOnce() -> T,
     ) -> Result<T, LendError<T>> {
-        if let Err(error) = self.suspend() {
+        if let Err(error) = self.restore() {
             #[expect(
                 clippy::let_underscore_must_use,
                 reason = "the release error matters more than a failed take-back"

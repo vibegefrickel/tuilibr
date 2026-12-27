@@ -23,18 +23,8 @@ const CHUNK_SIZE: usize = 4096;
 /// The protocol reads a temp file only if its name holds this marker.
 const TEMP_FILE_MARKER: &str = "tty-graphics-protocol";
 
-/// Write `pixels` with the transmit-and-display action (`a=T`) through `transfer`. An opaque
-/// RGBA image goes out as RGB (`f=24`).
-pub fn transmit_to<W: Write + ?Sized>(
-    out: &mut W,
-    pixels: Pixels<'_>,
-    opts: &DisplayOptions,
-    transfer: Transfer,
-) -> io::Result<()> {
-    transmit_in(out, pixels, opts, transfer, &std::env::temp_dir())
-}
-
-/// [`transmit_to`] with the temp file directory. A test makes the write fail.
+/// Write `pixels` with the transmit-and-display action (`a=T`) through `transfer`, with the temp
+/// files in `temp_dir`. An opaque RGBA image goes out as RGB (`f=24`).
 pub(crate) fn transmit_in<W: Write + ?Sized>(
     out: &mut W,
     pixels: Pixels<'_>,
@@ -56,7 +46,7 @@ pub(crate) fn transmit_in<W: Write + ?Sized>(
 /// The temp file medium sends the frame in its own format, without the scan and the RGB copy.
 /// The direct and the PNG medium keep the RGB conversion. In a frame, `c=` and `r=` name frames,
 /// so the frame has no cell box and no base frame.
-pub fn transmit_frame_to<W: Write + ?Sized>(
+pub(crate) fn transmit_frame_to<W: Write + ?Sized>(
     out: &mut W,
     pixels: Pixels<'_>,
     id: u32,
@@ -82,7 +72,11 @@ pub fn transmit_frame_to<W: Write + ?Sized>(
 
 /// Run the animation `id` forever (`s=3`, `v=1`). The root frame gets its gap `root_gap_ms`
 /// here: its transmit has no gap key.
-pub fn animate_to<W: Write + ?Sized>(out: &mut W, id: u32, root_gap_ms: u32) -> io::Result<()> {
+pub(crate) fn animate_to<W: Write + ?Sized>(
+    out: &mut W,
+    id: u32,
+    root_gap_ms: u32,
+) -> io::Result<()> {
     apc(
         out,
         format_args!("a=a,q=2,i={id},r=1,z={}", root_gap_ms.max(1)),
@@ -323,7 +317,7 @@ pub fn delete_image_to<W: Write + ?Sized>(out: &mut W, id: u32) -> io::Result<()
 }
 
 /// Delete the placement `placement` of the image `id` and keep its pixels.
-pub fn delete_placement_to<W: Write + ?Sized>(
+pub(crate) fn delete_placement_to<W: Write + ?Sized>(
     out: &mut W,
     id: u32,
     placement: u32,
@@ -351,7 +345,7 @@ pub struct Crop {
 /// A second place with the same ids moves the placement. `C=1` keeps the text cursor fixed.
 /// `below_backgrounds` puts the picture under the cell backgrounds ([`BELOW_BACKGROUNDS`]). The
 /// terminal answers nothing (`q=2`).
-pub fn place_as_to<W: Write + ?Sized>(
+pub(crate) fn place_as_to<W: Write + ?Sized>(
     out: &mut W,
     (id, placement): (u32, u32),
     cell_box: (u16, u16),

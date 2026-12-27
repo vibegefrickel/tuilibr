@@ -110,6 +110,21 @@ fn a_link_with_a_relative_target_into_another_folder_points_to_the_same_entry() 
 }
 
 #[test]
+fn a_link_at_a_relative_path_moves_into_a_link_that_works() {
+    let (root, _old, new) = old_and_new();
+    let link = root.path().join("link");
+    symlink("old/a.txt", &link).unwrap();
+    // The same link as a path from the working folder, without a change of that folder.
+    let cwd = std::env::current_dir().unwrap();
+    let up: PathBuf = cwd.components().skip(1).map(|_| "..").collect();
+    let relative = up.join(link.strip_prefix("/").unwrap());
+    let moved = move_once_with(&relative, &new, two_volumes).unwrap();
+    assert!(matches!(moved, Moved::Renamed), "{moved:?}");
+    assert_eq!(read(&new), "a");
+    assert!(!present(&link));
+}
+
+#[test]
 fn on_one_volume_one_rename_moves_a_file() {
     let (_root, old, new) = old_and_new();
     let (old_file, new_file) = (old.join("a.txt"), new.join("a.txt"));

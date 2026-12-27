@@ -275,8 +275,8 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
 
 /// The longest side `side` of the output, lowered so that the peak of the decode of the whole
 /// picture (the `stored` aspect) stays within `MAX_PIXEL_BYTES`. sips keeps the bit depth of the
-/// source. The count is 12 bytes per pixel: the peak of a 16-bit RGBA TIFF, and of a 16-bit RGB
-/// TIFF with a quarter turn, under `raster::peak_bytes`.
+/// source. The count is 16 bytes per pixel: the peak of a 16-bit RGBA TIFF with a quarter turn,
+/// under `raster::peak_bytes`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
@@ -285,7 +285,7 @@ fn requested_side(path: &Path, target: Option<(u32, u32)>) -> io::Result<Option<
 fn capped_side(stored: (u32, u32), side: u32) -> u32 {
     let longest = f64::from(stored.0.max(stored.1).max(1));
     let scale = f64::from(side) / longest;
-    let bytes = f64::from(stored.0) * f64::from(stored.1) * 12.0 * scale * scale;
+    let bytes = f64::from(stored.0) * f64::from(stored.1) * 16.0 * scale * scale;
     let cap = MAX_PIXEL_BYTES as f64;
     if bytes <= cap {
         return side;

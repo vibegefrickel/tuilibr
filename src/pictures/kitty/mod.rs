@@ -268,7 +268,7 @@ impl KittyBackend {
             transient: options.transient && self.animates,
             ..*options
         };
-        protocol::transmit_to(out, pixels, &options, self.transfer)
+        protocol::transmit_in(out, pixels, &options, self.transfer, &std::env::temp_dir())
     }
 
     /// Add a frame of `gap_ms` milliseconds to the animation of the image `id`.

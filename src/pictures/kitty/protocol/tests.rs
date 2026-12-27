@@ -1,7 +1,7 @@
 //! The tests of the Kitty writes: the transmit through each medium and the animation frames.
 use super::{
     TEMP_FILE_MARKER, Transfer, animate_to, clear_placements_to, delete_all_to, delete_image_to,
-    delete_placement_to, place_as_to, temp_file_paths, transmit_frame_to, transmit_in, transmit_to,
+    delete_placement_to, place_as_to, temp_file_paths, transmit_frame_to, transmit_in,
 };
 use crate::pictures::kitty::{DisplayOptions, Pixels};
 use base64::Engine;
@@ -46,7 +46,7 @@ fn transmit(image: &RgbaImage, opts: &DisplayOptions, transfer: Transfer) -> Str
 
 fn transmit_pixels(pixels: Pixels<'_>, opts: &DisplayOptions, transfer: Transfer) -> String {
     let mut output = Vec::new();
-    transmit_to(&mut output, pixels, opts, transfer).unwrap();
+    transmit_in(&mut output, pixels, opts, transfer, &std::env::temp_dir()).unwrap();
     String::from_utf8(output).unwrap()
 }
 
@@ -496,7 +496,14 @@ fn empty_image_writes_nothing() {
     let empty = RgbaImage::new(0, 0);
     for transfer in [Transfer::Direct, Transfer::Png, Transfer::TempFile] {
         let mut output = Vec::new();
-        transmit_to(&mut output, (&empty).into(), &options(Some(3)), transfer).unwrap();
+        transmit_in(
+            &mut output,
+            (&empty).into(),
+            &options(Some(3)),
+            transfer,
+            &std::env::temp_dir(),
+        )
+        .unwrap();
         transmit_frame_to(&mut output, (&empty).into(), 3, 40, transfer, false).unwrap();
         assert!(output.is_empty(), "no bytes for an empty image");
     }

@@ -93,8 +93,9 @@ pub(super) fn preview_pixels(
     let sharp_size = fitted_size((primary.width(), primary.height()), target)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty cell"))?;
     let color = thumbnail_color(&thumbnail, source_color(&primary));
-    // A `thmb` item can claim 16384 x 16384 pixels.
-    super::reserve_decode(&thumbnail, 4)?;
+    // A `thmb` item can claim 16384 x 16384 pixels. The count holds the decoded frame and its
+    // row copy.
+    super::reserve_decode(&thumbnail, 8)?;
     let image = LibHeif::new()
         .decode(&thumbnail, ColorSpace::Rgb(RgbChroma::Rgba), None)
         .map_err(invalid)?;

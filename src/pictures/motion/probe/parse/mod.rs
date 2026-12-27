@@ -367,21 +367,22 @@ fn animation_timing(packets: &[Packet], stream: &Stream, limit: usize) -> Option
 fn timing_of(durations: &[i64], seconds_per_unit: f64, complete: bool) -> Option<Timing> {
     let walked = &durations[..durations.len().min(TIMING_PACKETS)];
     let step = walked.iter().fold(0, |step, &duration| gcd(step, duration));
-    let walked_total: i64 = walked.iter().sum();
-    let total: i64 = durations.iter().sum();
+    // A crafted file can claim durations near `i64::MAX`, so the sums take `f64`.
+    let walked_total: f64 = walked.iter().map(|&duration| duration as f64).sum();
+    let total: f64 = durations.iter().map(|&duration| duration as f64).sum();
     if step <= 0 || seconds_per_unit <= 0.0 {
         return None;
     }
     let step_fps = sanitize_fps(1.0 / (step as f64 * seconds_per_unit));
     let fps = if step_fps > MAX_ANIMATION_FPS {
-        let mean = sanitize_fps(walked.len() as f64 / (walked_total as f64 * seconds_per_unit));
+        let mean = sanitize_fps(walked.len() as f64 / (walked_total * seconds_per_unit));
         mean.min(MAX_ANIMATION_FPS)
     } else {
         step_fps
     };
     Some(Timing {
         fps,
-        duration: complete.then_some(total as f64 * seconds_per_unit),
+        duration: complete.then_some(total * seconds_per_unit),
     })
 }
 

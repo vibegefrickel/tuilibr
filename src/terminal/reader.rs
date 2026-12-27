@@ -85,6 +85,10 @@ mod filtered {
     /// The longest wait of one poll of a reader with a pause. A pause takes effect after it.
     pub(in crate::terminal) const POLL: Duration = Duration::from_millis(50);
 
+    /// The longest wait of one poll of a reader without a pause and without a held key. Nothing
+    /// waits for it, so an idle app wakes once a second only.
+    pub(in crate::terminal) const IDLE: Duration = Duration::from_secs(1);
+
     /// Waits at most `timeout` for one event of crossterm. `None` when no event came.
     fn poll_terminal(timeout: Duration) -> io::Result<Option<Event>> {
         if event::poll(timeout)? {
@@ -130,9 +134,10 @@ mod filtered {
             }
             held
         } else {
+            let longest = if pause.is_some() { POLL } else { IDLE };
             let timeout = filter
                 .wait(Instant::now())
-                .map_or(POLL, |wait| wait.min(POLL));
+                .map_or(longest, |wait| wait.min(POLL));
             match poll(timeout) {
                 Ok(Some(event)) => filter.read(event, Instant::now()),
                 Ok(None) => filter.release_stale(Instant::now()),
@@ -177,7 +182,7 @@ mod tests {
         use crate::pictures::kitty::query::LateAnswers;
         use crate::terminal::answers::{Filtered, LateAnswerFilter};
         use crate::terminal::reader::ReaderPause;
-        use crate::terminal::reader::filtered::{POLL, pass};
+        use crate::terminal::reader::filtered::{IDLE, POLL, pass};
 
         /// A key press of `character`.
         fn key(character: char) -> Event {
@@ -217,9 +222,9 @@ mod tests {
         }
 
         /// The timeout of the poll of one pass.
-        fn poll_timeout(filter: &mut LateAnswerFilter) -> Duration {
+        fn poll_timeout(filter: &mut LateAnswerFilter, pause: Option<&ReaderPause>) -> Duration {
             let mut timeout = None;
-            one_pass(filter, None, |wait| {
+            one_pass(filter, pause, |wait| {
                 timeout = Some(wait);
                 Ok(None)
             });
@@ -229,7 +234,17 @@ mod tests {
         #[test]
         fn the_poll_waits_no_longer_than_the_held_keys_or_the_poll_step() {
             let mut idle = LateAnswerFilter::default();
-            assert_eq!(poll_timeout(&mut idle), POLL, "no held key");
+            assert_eq!(
+                poll_timeout(&mut idle, None),
+                IDLE,
+                "no held key and no pause"
+            );
+            let pause = ReaderPause::default();
+            assert_eq!(
+                poll_timeout(&mut idle, Some(&pause)),
+                POLL,
+                "a pause waits for the poll"
+            );
 
             // A key that can start an answer waits for the rest of the answer.
             let mut holding = LateAnswerFilter::new(LateAnswers { foreground: false });
@@ -237,7 +252,7 @@ mod tests {
                 .checked_sub(ANSWER_WAIT.saturating_sub(Duration::from_millis(10)))
                 .unwrap();
             assert!(holding.read(alt('_'), read).events.is_empty());
-            let timeout = poll_timeout(&mut holding);
+            let timeout = poll_timeout(&mut holding, None);
             assert!(timeout <= Duration::from_millis(10), "{timeout:?}");
             assert!(timeout < POLL);
         }

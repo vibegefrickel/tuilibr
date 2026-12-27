@@ -73,7 +73,7 @@ pub(super) fn decode_jpeg_turbo_bytes(
     let header = decompressor
         .read_header(data)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    reserve_multi_scan(&mut decompressor, &header, data)?;
+    let coefficients = reserve_multi_scan(&mut decompressor, &header, data)?;
 
     // libjpeg-turbo ignores the EXIF orientation.
     let orientation = container_orientation
@@ -101,7 +101,7 @@ pub(super) fn decode_jpeg_turbo_bytes(
     let rgb =
         target.is_some_and(|box_px| rgb_resize_is_fastest(size, scaled_down_size(size, box_px)));
     let turned = orientation.is_some_and(turns_quarter);
-    let mut img = decompress(&mut decompressor, data, scaled, rgb, turned)?;
+    let mut img = decompress(&mut decompressor, data, scaled, rgb, turned, coefficients)?;
     if let Some(orientation) = orientation {
         img.apply_orientation(orientation);
     }
@@ -119,6 +119,7 @@ fn decompress(
     scaled: turbojpeg::DecompressHeader,
     rgb: bool,
     turned: bool,
+    coefficients: u64,
 ) -> io::Result<DynamicImage> {
     let format = if rgb {
         turbojpeg::PixelFormat::RGB
@@ -128,9 +129,18 @@ fn decompress(
     let pitch = scaled.width * format.size();
     let bytes = scaled.height.saturating_mul(pitch);
     // The header sets the size: a small file can claim 65500 x 65500 pixels. The fit for the
-    // screen takes the RGB or RGBA buffer as it is.
+    // screen takes the RGB or RGBA buffer as it is. libjpeg-turbo holds the `coefficients` of a
+    // multi-scan JPEG while it writes this buffer.
     let decoded = u64::try_from(bytes).unwrap_or(u64::MAX);
-    reserve_pixels(peak_bytes(decoded, None, turned))?;
+    reserve_pixels(peak_bytes(decoded, None, turned).saturating_add(coefficients)).map_err(
+        |e| {
+            if coefficients > 0 {
+                io::Error::new(io::ErrorKind::QuotaExceeded, e)
+            } else {
+                e
+            }
+        },
+    )?;
     let mut image = turbojpeg::Image {
         pixels: vec![0u8; bytes],
         width: scaled.width,
@@ -158,19 +168,21 @@ const MAX_SCANS: u32 = 500;
 /// the frame) before libjpeg-turbo allocates its DCT coefficients. libjpeg-turbo holds them for
 /// the whole image at the sampled size of each component, at any DCT scale. The refusal has the
 /// kind `QuotaExceeded`, and the raster route then skips the `image` fallback: that fallback
-/// decodes at full size, without these caps.
+/// decodes at full size, without these caps. The result is the coefficient bytes, 0 for one
+/// interleaved scan.
 fn reserve_multi_scan(
     decompressor: &mut turbojpeg::Decompressor,
     header: &turbojpeg::DecompressHeader,
     data: &[u8],
-) -> io::Result<()> {
+) -> io::Result<u64> {
     let Some(bytes) = multi_scan_bytes(header, data) else {
-        return Ok(());
+        return Ok(0);
     };
     reserve_pixels(bytes).map_err(|e| io::Error::new(io::ErrorKind::QuotaExceeded, e))?;
     decompressor
         .set_scan_limit(MAX_SCANS)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    Ok(bytes)
 }
 
 /// The coefficient bytes of a multi-scan JPEG. `None` for one interleaved scan, which needs no
@@ -332,6 +344,15 @@ mod tests {
         // 4:4:4 keeps 2 bytes per sample of each component.
         let data = jpeg_claiming(12_000, true);
         assert_eq!(jpeg_coefficient_bytes(&data), Some(12_000 * 12_000 * 3 * 2));
+    }
+
+    #[test]
+    fn the_reserve_adds_the_coefficients_to_the_pixels() {
+        // 13000 x 7000 at 4:2:0: the coefficients take 273 MB and the RGBA zoom 364 MB. Each one
+        // passes the cap alone, and libjpeg-turbo holds both at the same time.
+        let data = jpeg_claiming_sampled((13_000, 7_000), turbojpeg::Subsamp::Sub2x2, true);
+        let result = decode_jpeg_turbo_bytes(&data, None, None);
+        assert_eq!(error_kind(result), Some(io::ErrorKind::QuotaExceeded));
     }
 
     #[test]

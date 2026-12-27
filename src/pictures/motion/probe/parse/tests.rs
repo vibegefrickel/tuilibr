@@ -427,6 +427,21 @@ fn fast_animation_uses_mean_rate() {
 }
 
 #[test]
+fn huge_packet_durations_give_no_panic() {
+    // A time base of 4/1 with durations of 5e18 units: the rate is about 5e-20 fps, and the sum
+    // of the durations overflows an `i64`.
+    let json = GIF
+        .replace(r#""duration":10}"#, r#""duration":5000000000000000000}"#)
+        .replace(r#""duration":50}"#, r#""duration":5000000000000000000}"#)
+        .replace(r#""duration":20}"#, r#""duration":5000000000000000000}"#)
+        .replace(r#""time_base":"1/100""#, r#""time_base":"4/1""#);
+    let info = parse(json.as_bytes(), Some(10)).unwrap();
+    assert!(info.fps > 0.0 && info.fps < 1e-19, "{info:?}");
+    assert_eq!(info.frame_interval(), Duration::MAX);
+    assert!(info.duration >= 0.0, "{info:?}");
+}
+
+#[test]
 fn common_delay_gives_rate() {
     assert_eq!(gcd(10, 50), 10);
     assert_eq!(gcd(0, 20), 20);

@@ -49,6 +49,8 @@ fn open_heif_context(path: &Path) -> io::Result<libheif_rs::HeifContext<'static>
 }
 
 /// libheif decodes the full frame, whatever the target. The header can claim 16384 x 16384.
+/// `bytes_per_pixel` counts each buffer that lives at the peak: the decoded frame, and the row
+/// copy of `heif_plane_pixels` for a padded stride or for the full size.
 fn reserve_decode(handle: &libheif_rs::ImageHandle, bytes_per_pixel: u64) -> io::Result<()> {
     reserve_pixels(decoded_bytes(
         handle.width(),
@@ -94,7 +96,8 @@ pub(super) fn decode_with_libheif(
     } else {
         RgbChroma::Rgba
     };
-    reserve_decode(&handle, 4)?;
+    // The decoded frame and its row copy, 4 bytes per pixel each.
+    reserve_decode(&handle, 8)?;
     let image = LibHeif::new()
         .decode(&handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;
@@ -136,7 +139,8 @@ fn decode_deep(
     } else {
         (RgbChroma::HdrRgbLe, Layout::Rgb16)
     };
-    reserve_decode(handle, 8)?;
+    // The decoded frame, its row copy and the widened samples, 8 bytes per pixel each.
+    reserve_decode(handle, 24)?;
     let image = LibHeif::new()
         .decode(handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;

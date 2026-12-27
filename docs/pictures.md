@@ -418,7 +418,9 @@ no key is lost.
   huge size fails before the allocation. The `image` route reserves the peak of the decode: the
   decoded buffer, plus its RGBA copy for the screen when the layout is not 8-bit RGBA. A quarter
   turn needs a second decoded buffer, and the reserve takes the larger of the two peaks.
-  libjpeg-turbo and the turn of a sips result use the same rule (`raster::peak_bytes`). An 8-bit
+  libjpeg-turbo and the turn of a sips result use the same rule (`raster::peak_bytes`). libheif
+  counts its decoded frame and the row copy (8 bytes per pixel), and a deep HDR image also its
+  widened samples (24 bytes per pixel). An 8-bit
   RGB picture counts the copy only when the fit makes one: for the zoom, and for a box that is
   less than 2x smaller than the picture. When the turn of a sips result does not fit the limit,
   the upright embedded JPEG shows. On the JXL route, a gray or 1-bit image reserves 4 bytes
@@ -426,9 +428,11 @@ no key is lost.
   libjpeg-turbo refuses a JPEG file above 512 MB before it reads the file. A multi-scan JPEG
   (progressive, or a first scan with fewer components than the frame) also reserves its
   coefficients at the sampled size of each component, at any scale, and stops after 500 scans.
+  The reserve of its pixel buffer adds the coefficients, because libjpeg-turbo holds both.
   These refusals have the kind `QuotaExceeded`, and the raster route then skips the `image`
   fallback. The sips zoom lowers its `-Z` side, so that the decode of the temp TIFF stays below
-  512 MB at 12 bytes per pixel: a 16-bit RGBA TIFF, or a 16-bit RGB TIFF with a quarter turn. A sips size query that times out stops the zoom. The walk over
+  512 MB at 16 bytes per pixel: a 16-bit RGBA TIFF with a quarter turn. A sips size query that
+  times out stops the zoom. The walk over
   the top-level boxes of a HEIF file (the `meta` search) and of a CR3 file stops after 1024
   boxes.
 - A colour profile of 10 MiB or more converts as sRGB, as moxcms refuses it. The transform

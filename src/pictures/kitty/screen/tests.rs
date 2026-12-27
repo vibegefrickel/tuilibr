@@ -212,6 +212,32 @@ fn a_picture_in_two_places_gets_two_placements() {
 }
 
 #[test]
+fn a_crop_with_a_zero_side_places_nothing() {
+    let cells = Rect::new(0, 0, 10, 1);
+    let mut frame = Placements::default();
+    let flat = Crop {
+        x: 0,
+        y: 40,
+        width: 200,
+        height: 0,
+    };
+    frame.place_crop(7, cells, flat);
+    frame.place_crop(
+        8,
+        cells,
+        Crop {
+            width: 0,
+            height: 10,
+            ..flat
+        },
+    );
+    assert!(
+        frame.places().is_empty(),
+        "Kitty shows the whole picture for a side of 0"
+    );
+}
+
+#[test]
 fn an_overlay_hides_every_picture_of_the_frame() {
     let mut screen = Screen::default();
     update(&mut screen, &[(7, Rect::new(0, 0, 4, 2))], &[]);

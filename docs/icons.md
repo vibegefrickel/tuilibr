@@ -36,7 +36,7 @@ impl Look {
 const ICON_SHARE: f32 = 0.62;  // in render.rs, private: the icon side on a ground
 
 // tuilibr::icons, feature `pictures`
-pub const fn svg(icon: Icon, weight: Weight) -> &'static str;
+pub(crate) const fn svg(icon: Icon, weight: Weight) -> &'static str;  // the upstream SVG text
 pub fn render(icon: Icon, look: Look, palette: &Palette, size: (u32, u32)) -> Option<Bitmap>;
 pub struct IconKey {
     pub icon: Icon, pub look: Look, pub size: (u32, u32), pub dimmed: bool, pub palette: Palette,

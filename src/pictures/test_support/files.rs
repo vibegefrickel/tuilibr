@@ -60,7 +60,7 @@ pub fn with_exif_orientation(jpeg: &[u8], orientation: u32) -> Vec<u8> {
 }
 
 /// `with_exif_orientation` and an IFD1 that holds the JPEG `thumbnail`, as a camera writes it.
-pub fn with_exif_thumbnail(jpeg: &[u8], orientation: u32, thumbnail: &[u8]) -> Vec<u8> {
+fn with_exif_thumbnail(jpeg: &[u8], orientation: u32, thumbnail: &[u8]) -> Vec<u8> {
     // IFD0 with one entry is 18 bytes and starts at 8, IFD1 with two entries is 30 bytes.
     let (ifd1, data) = (8 + 18, 8 + 18 + 30);
     let mut tiff = vec![b'I', b'I', 42, 0, 8, 0, 0, 0];

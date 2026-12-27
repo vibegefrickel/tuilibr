@@ -119,7 +119,7 @@ fn modes_that_are_off_write_nothing_of_their_own() {
 }
 
 /// Holds the test that sets `HELD` apart from the tests that suspend a session: under plain
-/// `cargo test` the tests of one process run in parallel, and the flag decides what `suspend`
+/// `cargo test` the tests of one process run in parallel, and the flag decides what `restore`
 /// writes.
 fn session_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -156,7 +156,7 @@ fn the_mouse_goes_off_and_on_once_each() {
 fn a_suspended_session_turns_the_mouse_on_at_the_resume_only() {
     let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
-    session.suspend().unwrap();
+    session.restore().unwrap();
     let mut out = Vec::new();
     session.set_mouse_to(&mut out, true).unwrap();
     assert!(out.is_empty(), "no terminal to write to");
@@ -811,7 +811,7 @@ fn a_detached_session_reports_its_active_state() {
     let _lock = session_lock();
     let mut session = Session::detached(Modes::default());
     assert!(session.is_active());
-    session.suspend().unwrap();
+    session.restore().unwrap();
     assert!(!session.is_active());
     session.resume().unwrap();
     assert!(session.is_active());
