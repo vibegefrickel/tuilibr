@@ -437,7 +437,11 @@ fn huge_packet_durations_give_no_panic() {
         .replace(r#""time_base":"1/100""#, r#""time_base":"4/1""#);
     let info = parse(json.as_bytes(), Some(10)).unwrap();
     assert!(info.fps > 0.0 && info.fps < 1e-19, "{info:?}");
-    assert_eq!(info.frame_interval(), Duration::MAX);
+    let interval = info.frame_interval().as_secs_f64();
+    assert!((interval - 3600.0).abs() < 1e-6, "{interval}");
+    // A player adds the interval to an `Instant` and multiplies it by the frame count.
+    let due = std::time::Instant::now() + info.frame_interval().mul_f64(1000.0);
+    assert!(due > std::time::Instant::now());
     assert!(info.duration >= 0.0, "{info:?}");
 }
 

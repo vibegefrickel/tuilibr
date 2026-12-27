@@ -1,5 +1,6 @@
 //! The interleaved plane of a libheif image, fitted into its box.
 
+use crate::pictures::decode::reserve_pixels;
 use crate::pictures::resize::{Layout, resize_region, scaled_down_size};
 use image::{RgbImage, RgbaImage};
 use std::io;
@@ -58,6 +59,8 @@ pub(super) fn heif_plane_pixels(
         return Ok((dst, resized));
     }
 
+    // The copy lives next to the decoded frame, so the reserve counts both.
+    reserve_pixels(u64::try_from(plane.data.len() + row_bytes * h as usize).unwrap_or(u64::MAX))?;
     let mut pixels = Vec::with_capacity(row_bytes * h as usize);
     for y in 0..h as usize {
         let start = y * plane.stride;

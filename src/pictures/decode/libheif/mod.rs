@@ -49,8 +49,6 @@ fn open_heif_context(path: &Path) -> io::Result<libheif_rs::HeifContext<'static>
 }
 
 /// libheif decodes the full frame, whatever the target. The header can claim 16384 x 16384.
-/// `bytes_per_pixel` counts each buffer that lives at the peak: the decoded frame, and the row
-/// copy of `heif_plane_pixels` for a padded stride or for the full size.
 fn reserve_decode(handle: &libheif_rs::ImageHandle, bytes_per_pixel: u64) -> io::Result<()> {
     reserve_pixels(decoded_bytes(
         handle.width(),
@@ -96,8 +94,7 @@ pub(super) fn decode_with_libheif(
     } else {
         RgbChroma::Rgba
     };
-    // The decoded frame and its row copy, 4 bytes per pixel each.
-    reserve_decode(&handle, 8)?;
+    reserve_decode(&handle, 4)?;
     let image = LibHeif::new()
         .decode(&handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;
@@ -139,20 +136,21 @@ fn decode_deep(
     } else {
         (RgbChroma::HdrRgbLe, Layout::Rgb16)
     };
-    // The decoded frame, its row copy and the widened samples, 8 bytes per pixel each.
-    reserve_decode(handle, 24)?;
+    reserve_decode(handle, 8)?;
     let image = LibHeif::new()
         .decode(handle, ColorSpace::Rgb(chroma), None)
         .map_err(invalid)?;
-    let bits = image
+    let (bits, decoded) = image
         .planes()
         .interleaved
-        .map_or(16, |plane| plane.bits_per_pixel);
+        .map_or((16, 0), |plane| (plane.bits_per_pixel, plane.data.len()));
     // The resize multiplies each color by alpha with 65535 as full alpha. A sample of 10 bits
     // then keeps about 17 levels. So an image with alpha stays at its full size here, and
     // `Decoded::tone_mapped` fits the wide samples.
     let fit = target.filter(|_| !alpha);
     let ((w, h), bytes) = heif_plane_pixels(&image, fit, layout)?;
+    // The widened samples take as many bytes as `bytes`, and the decoded frame still lives.
+    reserve_pixels(u64::try_from(decoded + 2 * bytes.len()).unwrap_or(u64::MAX))?;
     // libheif writes little-endian samples, and `fast_image_resize` keeps the machine byte order,
     // little-endian on each target of the module.
     let samples: Vec<u16> = bytes

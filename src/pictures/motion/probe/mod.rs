@@ -107,11 +107,15 @@ impl VideoInfo {
         self.rate == Rate::Animation
     }
 
-    /// The time of one frame at the pacing rate. A crafted rate near 0 gives `Duration::MAX`.
+    /// The time of one frame at the pacing rate, at most 1 hour. A player adds it to an
+    /// `Instant`, so a crafted rate near 0 must not give a huge interval.
     pub fn frame_interval(&self) -> Duration {
-        Duration::try_from_secs_f64(1.0 / self.fps).unwrap_or(Duration::MAX)
+        Duration::from_secs_f64(1.0 / self.fps.max(MIN_FPS))
     }
 }
+
+/// The slowest pacing rate: one frame per hour.
+const MIN_FPS: f64 = 1.0 / 3600.0;
 
 /// The packets of the timing walk. The walk runs on the UI thread before the first frame.
 const TIMING_PACKETS: usize = 16;
