@@ -256,7 +256,7 @@ fn fraction(text: &str) -> Option<f64> {
     let (numerator, denominator) = text.split_once('/')?;
     let numerator: f64 = numerator.parse().ok()?;
     let denominator: f64 = denominator.parse().ok()?;
-    (numerator > 0.0 && denominator > 0.0).then(|| numerator / denominator)
+    (numerator > 0.0 && denominator > 0.0).then_some(numerator / denominator)
 }
 
 /// The pacing rate from `r_frame_rate` (`real`) and `avg_frame_rate` (`average`), and whether
